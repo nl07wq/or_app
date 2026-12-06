@@ -2,11 +2,83 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:or_app/core/widgets/presentation_capabilities.dart';
 import 'package:or_app/features/system/widgets/operation_sequence_overlay.dart';
 import 'package:or_app/features/themes/base_camp/base_camp_presentation.dart';
 import 'package:or_app/features/themes/base_camp/widgets/base_camp_communication_motion.dart';
 
 void main() {
+  for (final baseCamp in [false, true]) {
+    testWidgets(
+      'switching to CLASSIC releases active report effects, BASE CAMP=$baseCamp',
+      (tester) async {
+        final decorative = ValueNotifier(true);
+        final task = Completer<void>();
+        var returned = false;
+        await tester.pumpWidget(
+          MaterialApp(
+            builder: (_, child) => ValueListenableBuilder(
+              valueListenable: decorative,
+              child: child,
+              builder: (_, enabled, child) => PresentationCapabilities(
+                decorativeEffects: enabled,
+                child: child!,
+              ),
+            ),
+            home: Builder(
+              builder: (context) {
+                final content = Scaffold(
+                  body: Builder(
+                    builder: (context) => TextButton(
+                      child: const Text('START'),
+                      onPressed: () async {
+                        await OperationSequenceOverlay.run<void>(
+                          context,
+                          operationMode: OperationSequenceMode.debrief,
+                          task: () => task.future,
+                        );
+                        returned = true;
+                      },
+                    ),
+                  ),
+                );
+                return baseCamp
+                    ? BaseCampScreenEntry(
+                        screen: BaseCampScreen.morning,
+                        child: content,
+                      )
+                    : content;
+              },
+            ),
+          ),
+        );
+        await tester.tap(find.text('START'));
+        await tester.pump();
+        if (baseCamp) {
+          task.complete();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 50));
+          expect(find.byType(BaseCampCommunicationMotion), findsOneWidget);
+        } else {
+          expect(find.byType(OperationSequenceOverlay), findsOneWidget);
+        }
+        decorative.value = false;
+        await tester.pump();
+        expect(find.byType(OperationSequenceOverlay), findsNothing);
+        expect(find.byType(BaseCampCommunicationMotion), findsNothing);
+        if (!baseCamp) {
+          expect(returned, isFalse);
+          task.complete();
+        }
+        await tester.pump();
+        await tester.pump();
+        expect(returned, isTrue);
+        await tester.pumpWidget(const SizedBox.shrink());
+        decorative.dispose();
+      },
+    );
+  }
+
   testWidgets('fast operation exposes skip and never shows Sandbox controls', (
     tester,
   ) async {

@@ -1140,9 +1140,10 @@ class _DashboardPageState extends State<DashboardPage> {
                                     controller: _scrollController,
                                     padding: EdgeInsets.fromLTRB(
                                       AppSpacing.lg,
+                                      // Scaffold includes the AppBar in the
+                                      // body inset when extending behind it.
                                       MediaQuery.paddingOf(context).top +
-                                          kToolbarHeight +
-                                          AppSpacing.lg,
+                                          AppSpacing.md,
                                       AppSpacing.lg,
                                       AppSpacing.lg,
                                     ),
@@ -2392,6 +2393,7 @@ class _DailyCommandSummaryCard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
+          key: const ValueKey('daily-command-status-row'),
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
@@ -2415,9 +2417,12 @@ class _DailyCommandSummaryCard extends StatelessWidget {
             ),
           ],
         ),
-        AppSpacing.gapMD,
-        _DailyCommandAmbientMonitor(status: model.operationStatus),
-        AppSpacing.gapMD,
+        if (PresentationCapabilities.decorationsOf(context)) ...[
+          AppSpacing.gapMD,
+          _DailyCommandAmbientMonitor(status: model.operationStatus),
+          AppSpacing.gapMD,
+        ] else
+          AppSpacing.gapLG,
         DailyCommandItem(
           icon: Icons.flag_outlined,
           label: 'COMMANDER INTENT',
@@ -2556,7 +2561,6 @@ class _DailyCommandAmbientMonitor extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = _monitorColorFor(status);
-    final decorations = PresentationCapabilities.decorationsOf(context);
     return Container(
       key: const ValueKey('daily-command-ambient-monitor'),
       decoration: BoxDecoration(
@@ -2585,17 +2589,7 @@ class _DailyCommandAmbientMonitor extends StatelessWidget {
               right: DailyCommandAmbientHudGeometry.horizontalPadding,
               top: DailyCommandAmbientHudGeometry.verticalPadding,
               height: OperationAmbientAnimation.height,
-              child: decorations
-                  ? OperationAmbientAnimation(status: status)
-                  : Center(
-                      child: Icon(
-                        Icons.circle,
-                        color: color,
-                        size: 12,
-                        semanticLabel:
-                            status?.name ?? 'Operation status unavailable',
-                      ),
-                    ),
+              child: OperationAmbientAnimation(status: status),
             ),
             Positioned(
               key: const ValueKey('daily-command-ambient-monitor-identifier'),

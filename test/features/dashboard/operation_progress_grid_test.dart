@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:or_app/core/widgets/presentation_capabilities.dart';
+import 'package:or_app/features/command_center/widgets/daily_command_item.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:or_app/core/engine/activity_summary.dart';
@@ -226,6 +228,119 @@ void main() {
 
   tearDown(AppClock.resetForTesting);
 
+  testWidgets('STANDARD and CLASSIC start 12dp below the same AppBar', (
+    tester,
+  ) async {
+    final database = FakeIndexedDbDatabase();
+    seedOperationState(database, '2026-07-28');
+    AppRepositoryRegistry.install(AppRepositoryContainer.indexedDb(database));
+    addTearDown(AppRepositoryRegistry.resetForTesting);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    for (final size in const [
+      Size(320, 844),
+      Size(375, 667),
+      Size(390, 844),
+      Size(430, 844),
+      Size(844, 390),
+    ]) {
+      await tester.binding.setSurfaceSize(size);
+      Rect? standardAppBar;
+      for (final decorations in [true, false]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: PresentationCapabilities(
+              decorativeEffects: decorations,
+              child: const DashboardPage(),
+            ),
+          ),
+        );
+        await _settleDashboard(tester);
+        final appBar = tester.getRect(find.byType(AppBar));
+        final card = tester.getRect(
+          find.byKey(const ValueKey('dashboard-weather-glass-operation-date')),
+        );
+        expect(card.top - appBar.bottom, 12, reason: '$size / $decorations');
+        standardAppBar ??= appBar;
+        expect(appBar, standardAppBar);
+        final scrollable = find
+            .descendant(
+              of: find.byKey(const ValueKey('dashboard-scroll-view')),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        expect(tester.state<ScrollableState>(scrollable).position.pixels, 0);
+        expect(tester.takeException(), isNull);
+      }
+    }
+  });
+
+  testWidgets('CLASSIC removes the whole ECG across status and mode changes', (
+    tester,
+  ) async {
+    addTearDown(AppRepositoryRegistry.resetForTesting);
+    await tester.binding.setSurfaceSize(const Size(390, 1200));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    Widget page(bool decorations) => MaterialApp(
+      home: PresentationCapabilities(
+        decorativeEffects: decorations,
+        child: const DashboardPage(),
+      ),
+    );
+    for (final status in [
+      null,
+      MorningBriefOperationStatus.green,
+      MorningBriefOperationStatus.yellow,
+      MorningBriefOperationStatus.red,
+    ]) {
+      await tester.pumpWidget(const SizedBox.shrink());
+      final database = FakeIndexedDbDatabase();
+      seedOperationState(database, '2026-07-28');
+      final repositories = AppRepositoryContainer.indexedDb(database);
+      AppRepositoryRegistry.install(repositories);
+      if (status != null) {
+        await repositories.morningBriefs.create(
+          _brief(
+            '2026-07-28',
+            intent: 'Keep the complete intent',
+            status: status,
+          ),
+        );
+      }
+      await tester.pumpWidget(page(true));
+      await _settleDashboard(tester);
+      final standardEcg = tester.state(find.byType(OperationAmbientAnimation));
+      await tester.pumpWidget(page(false));
+      await _settleDashboard(tester);
+      expect(standardEcg.mounted, isFalse);
+      expect(find.byType(OperationAmbientAnimation), findsNothing);
+      for (final part in ['', '-grid', '-identifier']) {
+        expect(
+          find.byKey(ValueKey('daily-command-ambient-monitor$part')),
+          findsNothing,
+        );
+      }
+      final operation = find.byKey(const ValueKey('daily-command-status-row'));
+      final intent = find.byWidgetPredicate(
+        (widget) =>
+            widget is DailyCommandItem && widget.label == 'COMMANDER INTENT',
+      );
+      expect(
+        tester.getTopLeft(intent).dy - tester.getBottomLeft(operation).dy,
+        16,
+      );
+      expect(
+        find.text(status?.name.toUpperCase() ?? 'STANDBY'),
+        findsOneWidget,
+      );
+      if (status != null) {
+        expect(find.text('Keep the complete intent'), findsOneWidget);
+      }
+      await tester.pumpWidget(page(true));
+      await _settleDashboard(tester);
+      expect(find.byType(OperationAmbientAnimation), findsOneWidget);
+    }
+  });
+
   test('finalize success is consumed once by its origin owner', () async {
     final date = OperationLocalDate.parse('2026-08-11');
     var finalized = 0;
@@ -321,11 +436,17 @@ void main() {
       find.byKey(const ValueKey('mechanical-flip-old-upper')),
       findsWidgets,
     );
-    await tester.pump(const Duration(milliseconds: 500));
-    await tester.pump(const Duration(milliseconds: 500));
+    // Keep the second-boundary clock from starting a new flip in the frame
+    // that is checking completion of the date transition.
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
     expect(find.text('15'), findsOneWidget);
     expect(
-      find.byKey(const ValueKey('mechanical-flip-old-upper')),
+      find.descendant(
+        of: find.byKey(const ValueKey('operation-date-tile-1')),
+        matching: find.byKey(const ValueKey('mechanical-flip-old-upper')),
+      ),
       findsNothing,
     );
 
@@ -333,7 +454,10 @@ void main() {
     await tester.pump();
     expect(find.text('15'), findsOneWidget);
     expect(
-      find.byKey(const ValueKey('mechanical-flip-old-upper')),
+      find.descendant(
+        of: find.byKey(const ValueKey('operation-date-tile-1')),
+        matching: find.byKey(const ValueKey('mechanical-flip-old-upper')),
+      ),
       findsNothing,
     );
   });
@@ -1964,6 +2088,7 @@ void main() {
         );
         expect(value.left, greaterThanOrEqualTo(tile.left));
         expect(value.right, lessThanOrEqualTo(tile.right));
+        expect(quickAdd.center.dx, inInclusiveRange(tile.left, tile.right));
         expect(
           find.byKey(const ValueKey('operation-progress-info-WATER')),
           findsNothing,

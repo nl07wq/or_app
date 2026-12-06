@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import '../../../../core/widgets/presentation_capabilities.dart';
 import '../base_camp_dashboard_page.dart' show BaseCampLcdGrainPainter;
 
 enum BaseCampCommunicationKind {
@@ -154,31 +155,57 @@ abstract final class BaseCampCommunicationOverlay {
     required Future<T> Function() task,
     bool Function(T result)? isSuccess,
   }) async {
+    final isReportExchange =
+        kind == BaseCampCommunicationKind.dailyBrief ||
+        kind == BaseCampCommunicationKind.dailyDebrief;
     final result = await task();
     if (!(isSuccess?.call(result) ?? true)) return result;
     if (!context.mounted) return result;
+    if (isReportExchange && !PresentationCapabilities.decorationsOf(context)) {
+      return result;
+    }
 
     await prepareBaseCampCommunicationAssets(context);
     if (!context.mounted) return result;
+    if (isReportExchange && !PresentationCapabilities.decorationsOf(context)) {
+      return result;
+    }
     final overlay = Overlay.of(context, rootOverlay: true);
     final phase = ValueNotifier(BaseCampCommunicationPhase.running);
+    final released = Completer<void>();
+    Timer? hold;
+    Future<void> wait(Duration duration) {
+      final elapsed = Completer<void>();
+      hold = Timer(duration, elapsed.complete);
+      return Future.any([elapsed.future, released.future]);
+    }
+
     final entry = OverlayEntry(
-      builder: (_) => ValueListenableBuilder<BaseCampCommunicationPhase>(
-        valueListenable: phase,
-        builder: (_, value, _) =>
-            BaseCampCommunicationMotion(kind: kind, phase: value),
-      ),
+      builder: (overlayContext) {
+        if (isReportExchange &&
+            !PresentationCapabilities.decorationsOf(overlayContext)) {
+          if (!released.isCompleted) released.complete();
+          return const SizedBox.shrink();
+        }
+        return ValueListenableBuilder<BaseCampCommunicationPhase>(
+          valueListenable: phase,
+          builder: (_, value, _) =>
+              BaseCampCommunicationMotion(kind: kind, phase: value),
+        );
+      },
     );
     overlay.insert(entry);
     try {
-      await Future<void>.delayed(
+      await wait(
         baseCampCommunicationConnectingDuration +
             baseCampCommunicationTransferDuration,
       );
+      if (released.isCompleted) return result;
       phase.value = BaseCampCommunicationPhase.success;
-      await Future<void>.delayed(baseCampCommunicationCompletionHold);
+      await wait(baseCampCommunicationCompletionHold);
       return result;
     } finally {
+      hold?.cancel();
       entry.remove();
       phase.dispose();
     }

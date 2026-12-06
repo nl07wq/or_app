@@ -11,8 +11,10 @@ import '../../../core/widgets/operation_button.dart';
 import '../../../core/widgets/operation_card.dart';
 import '../../../core/widgets/global_touch_ripple.dart';
 import '../../../core/widgets/operation_text_field.dart';
+import '../../../core/widgets/presentation_capabilities.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../import_export/services/backup_file_gateway.dart';
+import '../../food/widgets/food_saved_floating_hud.dart';
 import '../../operation_date/models/operation_local_date.dart';
 import '../../system/widgets/operation_sequence_overlay.dart';
 import '../models/report_sync_envelope.dart';
@@ -193,6 +195,8 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
   ReportSyncResponsePreview? _preview;
   List<ReportSyncHistory> _history = const [];
   bool _busy = false;
+  bool _confirmingImport = false;
+  bool _applyingReport = false;
   String? _loadError;
   String? _importMessage;
   String? _importActionError;
@@ -537,47 +541,20 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
 
   Future<void> _apply() async {
     final preview = _preview;
-    if (preview == null || !preview.canApply) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => BaseCampPresentation.isActive(context)
-          ? BaseCampOperationPanel(
-              title: _importLabel(widget.exchangeType),
-              state: BaseCampOperationPanelState.confirmation,
-              message: '${preview.operationDate} の内容を保存しますか？',
-              actions: <Widget>[
-                BaseCampOperationPanelButton(
-                  label: 'CANCEL',
-                  onPressed: () => Navigator.pop(dialogContext, false),
-                ),
-                BaseCampOperationPanelButton(
-                  label: 'CONFIRM IMPORT',
-                  primary: true,
-                  onPressed: () => Navigator.pop(dialogContext, true),
-                ),
-              ],
-            )
-          : AlertDialog(
-              title: Text(_importLabel(widget.exchangeType)),
-              content: Text('${preview.operationDate} の内容を保存しますか？'),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(dialogContext, false),
-                  child: const Text('CANCEL'),
-                ).actionableFeedback(),
-                ElevatedButton(
-                  onPressed: () => Navigator.pop(dialogContext, true),
-                  child: const Text('CONFIRM IMPORT'),
-                ).actionableFeedback(),
-              ],
-            ),
-    );
+    if (_busy || _confirmingImport || preview == null || !preview.canApply) {
+      return;
+    }
+    _confirmingImport = true;
+    final confirmed = await _confirmImport(
+      preview,
+    ).whenComplete(() => _confirmingImport = false);
     if (confirmed != true || !mounted) {
       ActionableFeedbackRegion.dismissDeferred();
       return;
     }
     setState(() {
       _busy = true;
+      _applyingReport = _isBriefExchange;
       _importError = null;
       _importMessage = null;
     });
@@ -587,6 +564,20 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
         ReportSyncExchangeType.dailyDebrief => OperationSequenceMode.debrief,
         _ => null,
       };
+      Future<ReportSyncApplyResult> applyReport() async {
+        final applied = await _gateway.apply(preview, selectedMealIds: null);
+        if (!applied.readBackVerified) {
+          throw StateError('Read-back verification failed.');
+        }
+        notifyFormalRecordChanged(
+          operationDate: preview.operationDate,
+          kind: sequenceMode == OperationSequenceMode.brief
+              ? FormalRecordKind.dailyBrief
+              : FormalRecordKind.dailyDebrief,
+        );
+        return applied;
+      }
+
       final result = sequenceMode == null
           ? await _gateway.apply(
               preview,
@@ -595,33 +586,20 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
                   ? _selectedMealIds
                   : null,
             )
-          : await OperationSequenceOverlay.run(
+          : PresentationCapabilities.decorationsOf(context)
+          ? await OperationSequenceOverlay.run(
               context,
               operationMode: sequenceMode,
-              task: () async {
-                final applied = await _gateway.apply(
-                  preview,
-                  selectedMealIds: null,
-                );
-                if (!applied.readBackVerified) {
-                  throw StateError('Read-back verification failed.');
-                }
-                notifyFormalRecordChanged(
-                  operationDate: preview.operationDate,
-                  kind:
-                      widget.exchangeType == ReportSyncExchangeType.morningBrief
-                      ? FormalRecordKind.dailyBrief
-                      : FormalRecordKind.dailyDebrief,
-                );
-                return applied;
-              },
-            );
+              task: applyReport,
+            )
+          : await applyReport();
       if (!result.readBackVerified) {
         throw StateError('Read-back verification failed.');
       }
       if (widget.exchangeType == ReportSyncExchangeType.morningBrief) {
         notifyMorningBriefChanged();
       }
+      if (!mounted) return;
       _responseController.clear();
       _preview = null;
       final importedMealCount = result.mealCounts?.imported;
@@ -630,27 +608,75 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
           : importedMealCount == null
           ? 'COMPLETE · READ-BACK VERIFIED'
           : '$importedMealCount件のMEALを取り込みました';
-      // The transaction above is the import boundary.  Do not perform a new
-      // source/readiness preparation inside the same failure path: an error
-      // while refreshing a page that is about to close must not relabel a
-      // verified, committed DAILY BRIEF as an unexpected import failure.
+      // The verified transaction owns the result, including when the route
+      // closes immediately after the caller refreshes its report.
       widget.onApplied?.call();
       ActionableFeedbackRegion.resolveDeferred(
         ActionableFeedbackResult.accepted,
       );
       if (mounted && Navigator.of(context).canPop()) {
+        if (sequenceMode != null &&
+            !PresentationCapabilities.decorationsOf(context)) {
+          FoodSavedFloatingHud.showFor(
+            context,
+            label: sequenceMode == OperationSequenceMode.brief
+                ? 'DAILY BRIEF'
+                : 'DAILY DEBRIEF',
+            successLabel: _importMessage!,
+          );
+        }
         Navigator.of(context).pop();
       }
     } catch (error) {
-      _importError = _importErrorText(error);
+      if (mounted) _importError = _importErrorText(error);
       ActionableFeedbackRegion.resolveDeferred(
         ActionableFeedbackResult.unavailable,
       );
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _applyingReport = false;
+        });
+      }
     }
   }
 
+  Future<bool?> _confirmImport(ReportSyncResponsePreview preview) =>
+      showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => BaseCampPresentation.isActive(context)
+            ? BaseCampOperationPanel(
+                title: _importLabel(widget.exchangeType),
+                state: BaseCampOperationPanelState.confirmation,
+                message: '${preview.operationDate} の内容を保存しますか？',
+                actions: <Widget>[
+                  BaseCampOperationPanelButton(
+                    label: 'CANCEL',
+                    onPressed: () => Navigator.pop(dialogContext, false),
+                  ),
+                  BaseCampOperationPanelButton(
+                    label: 'CONFIRM IMPORT',
+                    primary: true,
+                    onPressed: () => Navigator.pop(dialogContext, true),
+                  ),
+                ],
+              )
+            : AlertDialog(
+                title: Text(_importLabel(widget.exchangeType)),
+                content: Text('${preview.operationDate} の内容を保存しますか？'),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogContext, false),
+                    child: const Text('CANCEL'),
+                  ).actionableFeedback(),
+                  ElevatedButton(
+                    onPressed: () => Navigator.pop(dialogContext, true),
+                    child: const Text('CONFIRM IMPORT'),
+                  ).actionableFeedback(),
+                ],
+              ),
+      );
   Future<void> _runExport(
     _ExportAction exportAction,
     Future<void> Function() action,
@@ -809,7 +835,9 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
     }
     final request = _request;
     final ready = _hasValidTargetDate;
-    return ListView(
+    final classicImport =
+        _applyingReport && !PresentationCapabilities.decorationsOf(context);
+    final content = ListView(
       key: ValueKey('report-sync-${widget.exchangeType.stableId}'),
       padding: AppSpacing.cardPadding,
       children: [
@@ -1065,7 +1093,7 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
           errorKey: const ValueKey('report-sync-import-action-error'),
           historicalStyleError: true,
         ),
-        if (_busy) ...[
+        if (_busy && !classicImport) ...[
           AppSpacing.gapMD,
           const Center(child: CircularProgressIndicator()),
         ],
@@ -1109,6 +1137,10 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
               deferFeedback: !_busy && _canApplyCurrent,
               reportUnavailableTap: _busy || !_canApplyCurrent,
             ),
+            if (classicImport) ...[
+              AppSpacing.gapMD,
+              const Center(child: CircularProgressIndicator()),
+            ],
             if (_importError != null) ...[
               AppSpacing.gapSM,
               Text(
@@ -1146,6 +1178,7 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
         AppSpacing.gapLG,
       ],
     );
+    return PopScope(canPop: !classicImport, child: content);
   }
 }
 

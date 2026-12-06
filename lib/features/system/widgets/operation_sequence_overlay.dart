@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../../core/widgets/presentation_capabilities.dart';
 import '../../themes/base_camp/base_camp_presentation.dart';
 import '../../themes/base_camp/widgets/base_camp_communication_motion.dart';
 import '../pages/boot_send_sequence_sandbox.dart';
@@ -73,27 +74,46 @@ class OperationSequenceOverlay extends StatefulWidget {
 
     late final OverlayEntry entry;
     entry = OverlayEntry(
-      builder: (_) => ValueListenableBuilder<OperationSequenceState>(
-        valueListenable: state,
-        builder: (_, operationState, _) => ValueListenableBuilder<bool>(
-          valueListenable: operationFinished,
-          builder: (_, isOperationFinished, _) => ValueListenableBuilder<bool>(
-            valueListenable: motionFinished,
-            builder: (_, isMotionFinished, _) => OperationSequenceOverlay(
-              operationMode: operationMode,
-              motion: OperationSequenceMotion.voxelWalkIn,
-              operationState: operationState,
-              operationFinished: isOperationFinished,
-              motionFinished: isMotionFinished,
-              onMotionCompleted: () {
-                if (motionFinished.value) return;
-                motionFinished.value = true;
-              },
-              onDismiss: requestDismiss,
-            ),
+      builder: (overlayContext) {
+        if (operationMode != OperationSequenceMode.backup &&
+            !PresentationCapabilities.decorationsOf(overlayContext)) {
+          // A mode change can remove motion while the original task is still
+          // running. Release presentation only after the same task settles.
+          return ValueListenableBuilder<bool>(
+            valueListenable: operationFinished,
+            builder: (_, finished, _) {
+              if (finished) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (overlayContext.mounted) requestDismiss();
+                });
+              }
+              return const SizedBox.shrink();
+            },
+          );
+        }
+        return ValueListenableBuilder<OperationSequenceState>(
+          valueListenable: state,
+          builder: (_, operationState, _) => ValueListenableBuilder<bool>(
+            valueListenable: operationFinished,
+            builder: (_, isOperationFinished, _) =>
+                ValueListenableBuilder<bool>(
+                  valueListenable: motionFinished,
+                  builder: (_, isMotionFinished, _) => OperationSequenceOverlay(
+                    operationMode: operationMode,
+                    motion: OperationSequenceMotion.voxelWalkIn,
+                    operationState: operationState,
+                    operationFinished: isOperationFinished,
+                    motionFinished: isMotionFinished,
+                    onMotionCompleted: () {
+                      if (motionFinished.value) return;
+                      motionFinished.value = true;
+                    },
+                    onDismiss: requestDismiss,
+                  ),
+                ),
           ),
-        ),
-      ),
+        );
+      },
     );
     overlay.insert(entry);
     T? result;

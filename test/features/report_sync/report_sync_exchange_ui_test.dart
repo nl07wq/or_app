@@ -1,6 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:or_app/core/models/food_item.dart';
 import 'package:or_app/core/models/meal_data.dart';
@@ -9,6 +14,8 @@ import 'package:or_app/core/theme/app_colors.dart';
 import 'package:or_app/core/theme/app_theme.dart';
 import 'package:or_app/core/services/touch_ripple_audio.dart';
 import 'package:or_app/core/widgets/global_touch_ripple.dart';
+import 'package:or_app/core/widgets/operation_button.dart';
+import 'package:or_app/core/widgets/presentation_capabilities.dart';
 import 'package:or_app/features/import_export/services/backup_file_gateway.dart';
 import 'package:or_app/features/operation_sync/models/operation_sync_history.dart';
 import 'package:or_app/features/operation_sync/services/historical_training_workflow.dart';
@@ -23,8 +30,147 @@ import 'package:or_app/features/report_sync/services/report_sync_clipboard_gatew
 import 'package:or_app/features/report_sync/services/report_sync_codec.dart';
 import 'package:or_app/features/report_sync/services/report_sync_exchange_gateway.dart';
 import 'package:or_app/features/themes/base_camp/base_camp_presentation.dart';
+import 'package:or_app/features/system/widgets/operation_sequence_overlay.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const output = String.fromEnvironment('CLASSIC_REPORT_CAPTURE_DIR');
+  setUpAll(() async {
+    if (output.isEmpty) return;
+    for (final font in {
+      'MPlus1Code': 'assets/fonts/MPLUS1Code-wght.ttf',
+      'ShareTechMono': 'assets/fonts/ShareTechMono-Regular.ttf',
+      'MaterialIcons': 'build/unit_test_assets/fonts/MaterialIcons-Regular.otf',
+    }.entries) {
+      final loader = FontLoader(font.key)
+        ..addFont(File(font.value).readAsBytes().then(ByteData.sublistView));
+      await loader.load();
+    }
+  });
+
+  for (final type in [
+    ReportSyncExchangeType.morningBrief,
+    ReportSyncExchangeType.dailyDebrief,
+  ]) {
+    for (final immediate in [true, false]) {
+      testWidgets(
+        'CLASSIC ${type.name} settles directly, immediate=$immediate',
+        (tester) async {
+          final write = Completer<void>();
+          final gateway = _FakeExchangeGateway(
+            responseExchangeType: type,
+            responseOverride: type == ReportSyncExchangeType.morningBrief
+                ? _morningHolidayResponse()
+                : null,
+            applyGate: write.future,
+          );
+          if (immediate) write.complete();
+          final clock = tester.binding.clock;
+          DateTime? completionTime;
+          DateTime? resultTime;
+          gateway.onApplyCompleted = () => completionTime = clock.now();
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: StandardTheme.theme,
+              builder: (_, child) => PresentationCapabilities(
+                decorativeEffects: false,
+                child: child!,
+              ),
+              home: RepaintBoundary(
+                key: const ValueKey('classic-report-capture'),
+                child: ReportSyncExchangePage(
+                  exchangeType: type,
+                  gateway: gateway,
+                  fileGateway: _FakeFileGateway(),
+                  clipboardWriter: (_) async {},
+                  onApplied: () => resultTime = clock.now(),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await _validateOnly(tester);
+          final button = find.text(
+            type == ReportSyncExchangeType.morningBrief
+                ? 'IMPORT DAILY BRIEF'
+                : 'IMPORT DAILY DEBRIEF',
+          );
+          await tester.scrollUntilVisible(
+            button,
+            250,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await tester.tap(button);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('CANCEL'));
+          await tester.pumpAndSettle();
+          expect(gateway.applyCalls, 0);
+          await tester.scrollUntilVisible(
+            button,
+            250,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await tester.tap(button);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('CONFIRM IMPORT'));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 250));
+          expect(find.byType(OperationSequenceOverlay), findsNothing);
+          if (!immediate) {
+            await tester.pump(const Duration(milliseconds: 800));
+            await tester.scrollUntilVisible(
+              button,
+              180,
+              scrollable: find.byType(Scrollable).first,
+            );
+            final applyAction = find.ancestor(
+              of: button,
+              matching: find.byType(OperationButton),
+            );
+            expect(
+              tester.widget<OperationButton>(applyAction).onPressed,
+              isNull,
+            );
+            expect(resultTime, isNull);
+            expect(find.text('COMPLETE · READ-BACK VERIFIED'), findsNothing);
+            write.complete();
+            await tester.pump();
+          }
+          expect(gateway.applyCalls, 1);
+          expect(completionTime, isNotNull);
+          expect(resultTime, completionTime);
+          tester
+              .state<ScrollableState>(find.byType(Scrollable).first)
+              .position
+              .jumpTo(0);
+          await tester.pump();
+          await tester.scrollUntilVisible(
+            find.text('COMPLETE · READ-BACK VERIFIED'),
+            180,
+            scrollable: find.byType(Scrollable).first,
+          );
+          expect(find.text('COMPLETE · READ-BACK VERIFIED'), findsOneWidget);
+          expect(find.byType(OperationSequenceOverlay), findsNothing);
+          if (immediate && output.isNotEmpty) {
+            final boundary = tester.renderObject<RenderRepaintBoundary>(
+              find.byKey(const ValueKey('classic-report-capture')),
+            );
+            await tester.runAsync(() async {
+              final image = await boundary.toImage();
+              final bytes = (await image.toByteData(
+                format: ui.ImageByteFormat.png,
+              ))!;
+              image.dispose();
+              await File(
+                '$output/classic-${type.name}-result.png',
+              ).writeAsBytes(bytes.buffer.asUint8List());
+            });
+          }
+        },
+      );
+    }
+  }
+
   test('STATUS SOURCE visual states follow semantic preparation data', () {
     final colorScheme = StandardTheme.theme.colorScheme;
     final ready = ReportSyncRequestPreparation(
@@ -361,7 +507,9 @@ void main() {
     expect(find.byType(ReportSyncExchangePage), findsNothing);
   });
 
-  testWidgets('failed import remains on the import page', (tester) async {
+  testWidgets('CLASSIC failed import remains on the import page', (
+    tester,
+  ) async {
     final gateway = _FakeExchangeGateway(
       responseExchangeType: ReportSyncExchangeType.dailyDebrief,
       applyError: StateError('failed'),
@@ -369,6 +517,8 @@ void main() {
     final formalRevision = formalRecordChangeNotifier.value.revision;
     await tester.pumpWidget(
       MaterialApp(
+        builder: (_, child) =>
+            PresentationCapabilities(decorativeEffects: false, child: child!),
         home: Builder(
           builder: (context) => Scaffold(
             body: TextButton(
@@ -396,6 +546,8 @@ void main() {
     expect(gateway.applyCalls, 1);
     expect(formalRecordChangeNotifier.value.revision, formalRevision);
     expect(find.byType(ReportSyncExchangePage), findsOneWidget);
+    expect(find.byType(OperationSequenceOverlay), findsNothing);
+    expect(find.text('COMPLETE · READ-BACK VERIFIED'), findsNothing);
   });
 
   testWidgets('cancelled formal import emits no Dashboard refresh event', (
@@ -1949,6 +2101,7 @@ class _FakeExchangeGateway implements ReportSyncExchangeGateway {
     this.trainingPreview,
     this.eligibleDates = const [],
     this.applyError,
+    this.applyGate,
     this.responseExchangeType = ReportSyncExchangeType.food,
     this.responseOverride,
   });
@@ -1963,6 +2116,8 @@ class _FakeExchangeGateway implements ReportSyncExchangeGateway {
   final HistoricalTrainingPreview? trainingPreview;
   final List<String> eligibleDates;
   final Object? applyError;
+  final Future<void>? applyGate;
+  VoidCallback? onApplyCompleted;
   final ReportSyncExchangeType responseExchangeType;
   final ReportSyncEnvelope? responseOverride;
   int recordRequestCalls = 0;
@@ -2032,8 +2187,10 @@ class _FakeExchangeGateway implements ReportSyncExchangeGateway {
     Set<String>? selectedMealIds,
   }) async {
     applyCalls++;
+    if (applyGate != null) await applyGate;
     if (applyError != null) throw applyError!;
     lastSelectedMealIds = selectedMealIds;
+    onApplyCompleted?.call();
     return ReportSyncApplyResult(
       disposition,
       readBackVerified: true,
