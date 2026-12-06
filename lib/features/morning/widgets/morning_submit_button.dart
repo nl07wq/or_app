@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/widgets/operation_button.dart';
 
 class MorningSubmitButton extends StatelessWidget {
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
   final bool isEdit;
 
   const MorningSubmitButton({

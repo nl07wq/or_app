@@ -17,6 +17,7 @@ import 'package:or_app/features/morning/services/morning_submit_service.dart';
 import 'package:or_app/features/repositories/app_repository_container.dart';
 import 'package:or_app/features/report_sync/models/morning_brief_record.dart';
 import 'package:or_app/features/report_sync/pages/report_sync_exchange_page.dart';
+import 'package:or_app/features/schedule/models/schedule_record.dart';
 import 'package:or_app/features/themes/base_camp/base_camp_presentation.dart';
 
 import '../../repositories/indexed_db/fake_indexed_db_database.dart';
@@ -26,7 +27,7 @@ void main() {
   late FakeIndexedDbDatabase database;
   late DeviceSettings originalDeviceSettings;
 
-  setUp(() {
+  setUp(() async {
     originalDeviceSettings = DeviceSettingsController.instance.value;
     DeviceSettingsController.instance.resetForTesting(
       originalDeviceSettings.copyWith(ambientKineticFieldEnabled: false),
@@ -36,6 +37,20 @@ void main() {
     final controller = AppInitializationController()..markReady();
     AppRepositoryRegistry.beginStartup(controller: controller);
     AppRepositoryRegistry.install(AppRepositoryContainer.indexedDb(database));
+    final now = DateTime.utc(2026, 8, 15);
+    await AppRepositoryRegistry.container.schedules.save(
+      ScheduleRecord(
+        id: 'status-test-shift',
+        localDate: '2026-08-15',
+        type: ScheduleType.work,
+        title: 'Work',
+        startTime: '11:00',
+        endTime: '18:00',
+        breakDuration: '01:00',
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
   });
 
   tearDown(() {

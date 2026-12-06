@@ -289,13 +289,19 @@ class _WorkCardState extends State<WorkCard> {
                     return ValueListenableBuilder<TextEditingValue>(
                       valueListenable: widget.breakController,
                       builder: (_, _, _) {
+                        final complete =
+                            widget.startController.text.isNotEmpty &&
+                            widget.endController.text.isNotEmpty &&
+                            widget.breakController.text.isNotEmpty;
                         final workHours = WorkCalculator.calculate(
                           start: widget.startController.text,
                           end: widget.endController.text,
                           workBreak: widget.breakController.text,
                         );
 
-                        final value = WorkCalculator.format(workHours);
+                        final value = complete
+                            ? WorkCalculator.format(workHours)
+                            : '—';
                         return Align(
                           alignment: Alignment.centerRight,
                           child: isBaseCampStatus(context)
@@ -584,9 +590,9 @@ class _WorkClockRowState extends State<_WorkClockRow> {
       context,
       initialTime: _time,
     );
-    if (result != null) {
+    if (result != null && mounted) {
       widget.controller.text = result.clockString;
-      if (mounted) setState(() => _collapsed = true);
+      setState(() => _collapsed = true);
     }
   }
 
@@ -739,8 +745,9 @@ class _BreakTimeStepperState extends State<_BreakTimeStepper> {
     return (h * 60 + m).clamp(0, 23 * 60 + 45);
   }
 
-  String get _label =>
-      '${_minutes ~/ 60}:${(_minutes % 60).toString().padLeft(2, '0')}';
+  String get _label => widget.controller.text.isEmpty
+      ? '—'
+      : '${_minutes ~/ 60}:${(_minutes % 60).toString().padLeft(2, '0')}';
   @override
   void initState() {
     super.initState();
@@ -873,7 +880,9 @@ class _BreakTimeStepperState extends State<_BreakTimeStepper> {
               completeKey: const ValueKey('work-break-done'),
               decreaseTooltip: 'Decrease break time by 15 minutes',
               increaseTooltip: 'Increase break time by 15 minutes',
-              onDecrease: _minutes <= 0 ? null : () => _step(-15),
+              onDecrease: _minutes <= 0 && widget.controller.text.isNotEmpty
+                  ? null
+                  : () => _step(-15),
               onIncrease: _minutes >= 23 * 60 + 45 ? null : () => _step(15),
               onComplete: () => setState(() => _editing = false),
             ),
@@ -884,7 +893,9 @@ class _BreakTimeStepperState extends State<_BreakTimeStepper> {
                 IconButton(
                   key: const ValueKey('work-break-minus'),
                   icon: const Icon(Icons.remove),
-                  onPressed: _minutes <= 0 ? null : () => _step(-15),
+                  onPressed: _minutes <= 0 && widget.controller.text.isNotEmpty
+                      ? null
+                      : () => _step(-15),
                 ).actionableFeedback(role: ActionableFeedbackRole.cursor),
                 const SizedBox(width: 36),
                 IconButton(

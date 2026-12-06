@@ -12,7 +12,10 @@ import '../../core/navigation/app_routes.dart';
 import '../../core/services/daily_log_mutation_guard.dart';
 import '../../core/widgets/confirmed_log_message.dart';
 import '../../core/widgets/ambient_page_scaffold.dart';
+import '../../core/widgets/operation_button.dart';
+import '../operation_date/models/operation_local_date.dart';
 import '../operation_date/services/operation_date_service.dart';
+import '../repositories/app_repository_container.dart';
 import '../command_center/pages/command_center_page.dart';
 import '../command_center/widgets/brief_debrief_page.dart';
 import '../report_sync/models/report_sync_envelope.dart';
@@ -60,7 +63,21 @@ class _MorningFactPageState extends State<MorningFactPage> {
   bool _initialValuesLoaded = false;
   bool _submitting = false;
   String? _operationLocalDate;
+  String? _initialOperationLocalDate;
   Object? _operationDateError;
+  int _scheduleRequest = 0;
+  bool _workLoading = false;
+  bool _workDateUnavailable = false;
+  bool _applyingWork = false;
+  bool _manualWorkType = false;
+  final _manualWorkTimes = <TextEditingController>{};
+  final _lastWorkTimes = <TextEditingController, String>{};
+
+  List<TextEditingController> get _workTimes => [
+    workStartController,
+    workEndController,
+    workBreakController,
+  ];
 
   @override
   void initState() {
@@ -93,11 +110,10 @@ class _MorningFactPageState extends State<MorningFactPage> {
       memoController.text = data.memo;
       _initialValuesLoaded = true;
     } else {
-      // 新規入力時のデフォルト値
-      workStartController.text = "11:00";
-      workEndController.text = "18:00";
-      workBreakController.text = "01:00";
-
+      for (final controller in _workTimes) {
+        _lastWorkTimes[controller] = controller.text;
+        controller.addListener(_trackWorkEdits);
+      }
       _initializeNewMorning();
     }
   }
@@ -115,19 +131,6 @@ class _MorningFactPageState extends State<MorningFactPage> {
       bodyFatController.text = values.bodyFat;
       sleepController.text = values.sleep;
       sleepScoreController.text = values.sleepScore;
-      if (values.workType != null) {
-        selectedWorkType = values.workType!;
-      }
-      if (values.workStart != null) {
-        workStartController.text = values.workStart!;
-      }
-      if (values.workEnd != null) {
-        workEndController.text = values.workEnd!;
-      }
-      if (values.workBreak != null) {
-        workBreakController.text = values.workBreak!;
-      }
-
       setState(() {
         if (values.hasPreviousRecord) {
           weightUnmeasured = values.weight.isEmpty;
@@ -136,13 +139,98 @@ class _MorningFactPageState extends State<MorningFactPage> {
           }
           sleepTimeUnmeasured = values.sleep.isEmpty;
         }
-        _operationLocalDate = operationLocalDate;
+        _initialOperationLocalDate = operationLocalDate;
         _initialValuesLoaded = true;
       });
+      await _loadWorkForDate(operationLocalDate);
     } catch (error) {
       if (!mounted) return;
       setState(() => _operationDateError = error);
     }
+  }
+
+  void _trackWorkEdits() {
+    for (final controller in _workTimes) {
+      final value = controller.text;
+      if (_lastWorkTimes[controller] == value) continue;
+      _lastWorkTimes[controller] = value;
+      if (!_applyingWork) _manualWorkTimes.add(controller);
+    }
+  }
+
+  Future<void> _pickOperationDate() async {
+    final current = _operationLocalDate;
+    if (current == null || _submitting) return;
+    final date = DateTime.parse(current);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: date,
+      firstDate: DateTime(date.year < 2020 ? date.year : 2020),
+      lastDate: DateTime(date.year > 2100 ? date.year : 2100, 12, 31),
+    );
+    if (!mounted || picked == null) return;
+    final selected = OperationLocalDate.fromDateTime(picked).value;
+    if (selected != _operationLocalDate) await _loadWorkForDate(selected);
+  }
+
+  Future<void> _loadWorkForDate(String date) async {
+    final request = ++_scheduleRequest;
+    setState(() {
+      _operationLocalDate = date;
+      _workLoading = true;
+      _workDateUnavailable = false;
+      _applyWork(null);
+    });
+
+    // A saved STATUS remains owned by the existing history/edit flow.
+    try {
+      if (AppRepositoryRegistry.hasContainer &&
+          await AppRepositoryRegistry.container.status.findByLocalDate(date) !=
+              null) {
+        if (!mounted || request != _scheduleRequest) return;
+        setState(() {
+          _workDateUnavailable = true;
+          _workLoading = false;
+        });
+        return;
+      }
+    } catch (_) {
+      if (!mounted || request != _scheduleRequest) return;
+      setState(() {
+        _workDateUnavailable = true;
+        _workLoading = false;
+      });
+      return;
+    }
+
+    ({WorkType type, String start, String end, String rest})? work;
+    try {
+      work = await const MorningFactInitializer().scheduledWorkFor(date);
+    } catch (_) {
+      // Manual entry remains available if the optional schedule read fails.
+    }
+    if (!mounted || request != _scheduleRequest) return;
+    setState(() {
+      _applyWork(work);
+      _workLoading = false;
+    });
+  }
+
+  void _applyWork(
+    ({WorkType type, String start, String end, String rest})? work,
+  ) {
+    if (!_manualWorkType) selectedWorkType = work?.type ?? WorkType.work;
+    _applyingWork = true;
+    final candidates = [work?.start, work?.end, work?.rest];
+    final controllers = _workTimes;
+    for (var i = 0; i < controllers.length; i++) {
+      final controller = controllers[i];
+      if (!_manualWorkTimes.contains(controller)) {
+        final value = candidates[i] ?? '';
+        if (controller.text != value) controller.text = value;
+      }
+    }
+    _applyingWork = false;
   }
 
   // Controllers
@@ -358,6 +446,19 @@ class _MorningFactPageState extends State<MorningFactPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      if (!widget.isEdit && _operationLocalDate != null) ...[
+                        OperationButton(
+                          key: const ValueKey('status-operation-date'),
+                          icon: Icons.calendar_today_outlined,
+                          text: _operationLocalDate!,
+                          onPressed: _submitting ? null : _pickOperationDate,
+                        ),
+                        if (_workDateUnavailable)
+                          const Text(
+                            'この日のSTATUSは新規登録できません。登録済みの記録はRECORDから編集してください。',
+                          ),
+                        AppSpacing.gapMD,
+                      ],
                       BodyCard(
                         weightController: weightController,
                         bodyFatController: bodyFatController,
@@ -400,6 +501,7 @@ class _MorningFactPageState extends State<MorningFactPage> {
                         workType: selectedWorkType,
                         onChanged: (value) {
                           setState(() {
+                            _manualWorkType = true;
                             selectedWorkType = value;
                           });
                         },
@@ -417,77 +519,87 @@ class _MorningFactPageState extends State<MorningFactPage> {
 
                       MorningSubmitButton(
                         isEdit: widget.isEdit,
-                        onPressed: () async {
-                          if (_submitting) return;
-                          setState(() => _submitting = true);
-                          String? error;
-                          try {
-                            error = await MorningSubmitService.submit(
-                              existingData: widget.data,
-                              workType: selectedWorkType,
-                              weightText: weightController.text,
-                              bodyFatText: bodyFatController.text,
-                              sleepText: sleepController.text,
-                              sleepScoreText: sleepScoreController.text,
-                              sleepType: selectedSleepType,
-                              footPainText: footPainController.text,
-                              workStart: workStartController.text,
-                              workEnd: workEndController.text,
-                              workBreak: workBreakController.text,
-                              memo: memoController.text,
-                              operationLocalDate: _operationLocalDate,
-                            );
+                        onPressed: _workLoading || _workDateUnavailable
+                            ? null
+                            : () async {
+                                if (_submitting) return;
+                                setState(() => _submitting = true);
+                                String? error;
+                                try {
+                                  error = await MorningSubmitService.submit(
+                                    existingData: widget.data,
+                                    workType: selectedWorkType,
+                                    weightText: weightController.text,
+                                    bodyFatText: bodyFatController.text,
+                                    sleepText: sleepController.text,
+                                    sleepScoreText: sleepScoreController.text,
+                                    sleepType: selectedSleepType,
+                                    footPainText: footPainController.text,
+                                    workStart: workStartController.text,
+                                    workEnd: workEndController.text,
+                                    workBreak: workBreakController.text,
+                                    memo: memoController.text,
+                                    operationLocalDate: _operationLocalDate,
+                                  );
 
-                            if (!context.mounted) return;
+                                  if (!context.mounted) return;
 
-                            if (error != null) {
-                              if (mounted) {
-                                setState(() => _submitting = false);
-                              }
-                              _showError(error);
-                              return;
-                            }
+                                  if (error != null) {
+                                    if (mounted) {
+                                      setState(() => _submitting = false);
+                                    }
+                                    _showError(error);
+                                    return;
+                                  }
 
-                            // Use the established bottom confirmation surface for
-                            // both a new STATUS record and a verified update. The
-                            // messenger survives the following route hand-off.
-                            FoodSavedFloatingHud.showFor(
-                              context,
-                              label: 'STATUS',
-                              successLabel: widget.isEdit ? 'UPDATED' : 'SAVED',
-                            );
+                                  // Use the established bottom confirmation surface for
+                                  // both a new STATUS record and a verified update. The
+                                  // messenger survives the following route hand-off.
+                                  FoodSavedFloatingHud.showFor(
+                                    context,
+                                    label: 'STATUS',
+                                    successLabel: widget.isEdit
+                                        ? 'UPDATED'
+                                        : 'SAVED',
+                                  );
 
-                            if (!widget.isEdit &&
-                                await _confirmDailyBriefCreation()) {
-                              if (!context.mounted) return;
-                              await _openDailyBriefCreation();
-                              return;
-                            }
+                                  if (!widget.isEdit &&
+                                      _operationLocalDate ==
+                                          _initialOperationLocalDate &&
+                                      await _confirmDailyBriefCreation()) {
+                                    if (!context.mounted) return;
+                                    await _openDailyBriefCreation();
+                                    return;
+                                  }
 
-                            if (!context.mounted) return;
+                                  if (!context.mounted) return;
 
-                            if (widget.returnAfterSave) {
-                              Navigator.pop(context, true);
-                            } else {
-                              Navigator.of(context).pushNamedAndRemoveUntil(
-                                AppRoutes.dashboard,
-                                (route) => false,
-                              );
-                            }
-                          } on ConfirmedDailyLogException catch (exception) {
-                            if (context.mounted) {
-                              setState(() => _submitting = false);
-                              showConfirmedLogMessage(context, exception);
-                            }
-                            return;
-                          } catch (_) {
-                            if (context.mounted) {
-                              setState(() => _submitting = false);
-                              _showError('Operation Dateを取得できませんでした。');
-                            }
-                            return;
-                          }
-                        },
+                                  if (widget.returnAfterSave) {
+                                    Navigator.pop(context, true);
+                                  } else {
+                                    Navigator.of(
+                                      context,
+                                    ).pushNamedAndRemoveUntil(
+                                      AppRoutes.dashboard,
+                                      (route) => false,
+                                    );
+                                  }
+                                } on ConfirmedDailyLogException catch (
+                                  exception
+                                ) {
+                                  if (context.mounted) {
+                                    setState(() => _submitting = false);
+                                    showConfirmedLogMessage(context, exception);
+                                  }
+                                  return;
+                                } catch (_) {
+                                  if (context.mounted) {
+                                    setState(() => _submitting = false);
+                                    _showError('Operation Dateを取得できませんでした。');
+                                  }
+                                  return;
+                                }
+                              },
                       ),
                     ],
                   ),

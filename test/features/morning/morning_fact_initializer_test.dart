@@ -179,9 +179,9 @@ void main() {
     expect(recovery.sleepScoreController.text, '82');
     expect(foot.controller.text, isEmpty);
     expect(work.workType, WorkType.work);
-    expect(work.startController.text, '11:00');
-    expect(work.endController.text, '18:00');
-    expect(work.breakController.text, '01:00');
+    expect(work.startController.text, isEmpty);
+    expect(work.endController.text, isEmpty);
+    expect(work.breakController.text, isEmpty);
     expect(memo.controller.text, isEmpty);
   });
 
