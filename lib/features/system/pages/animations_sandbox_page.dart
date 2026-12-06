@@ -127,7 +127,10 @@ class AnimationsSandboxPage extends StatelessWidget {
       children: [
         const _BootSequenceSandboxSection(),
         AppSpacing.gapXL,
-        const BootSendSequenceSandbox(),
+        if (PresentationCapabilities.decorationsOf(context))
+          const BootSendSequenceSandbox()
+        else
+          const Text('BOOT / SEND preview is disabled in CLASSIC.'),
         AppSpacing.gapXL,
         _PixelLabSandboxSection(pixelLabAssetLoader: pixelLabAssetLoader),
         AppSpacing.gapXL,
