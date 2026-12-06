@@ -68,6 +68,7 @@ class _MorningFactPageState extends State<MorningFactPage> {
   int _scheduleRequest = 0;
   bool _workLoading = false;
   bool _workDateUnavailable = false;
+  bool _scheduleUnresolved = false;
   bool _applyingWork = false;
   bool _manualWorkType = false;
   final _manualWorkTimes = <TextEditingController>{};
@@ -179,6 +180,7 @@ class _MorningFactPageState extends State<MorningFactPage> {
       _operationLocalDate = date;
       _workLoading = true;
       _workDateUnavailable = false;
+      _scheduleUnresolved = false;
       _applyWork(null);
     });
 
@@ -203,7 +205,7 @@ class _MorningFactPageState extends State<MorningFactPage> {
       return;
     }
 
-    ({WorkType type, String start, String end, String rest})? work;
+    ({WorkType type, String? start, String? end, String? rest})? work;
     try {
       work = await const MorningFactInitializer().scheduledWorkFor(date);
     } catch (_) {
@@ -212,12 +214,13 @@ class _MorningFactPageState extends State<MorningFactPage> {
     if (!mounted || request != _scheduleRequest) return;
     setState(() {
       _applyWork(work);
+      _scheduleUnresolved = work == null;
       _workLoading = false;
     });
   }
 
   void _applyWork(
-    ({WorkType type, String start, String end, String rest})? work,
+    ({WorkType type, String? start, String? end, String? rest})? work,
   ) {
     if (!_manualWorkType) selectedWorkType = work?.type ?? WorkType.work;
     _applyingWork = true;
@@ -456,6 +459,11 @@ class _MorningFactPageState extends State<MorningFactPage> {
                         if (_workDateUnavailable)
                           const Text(
                             'この日のSTATUSは新規登録できません。登録済みの記録はRECORDから編集してください。',
+                          ),
+                        if (_scheduleUnresolved)
+                          const Text(
+                            'SCHEDULEの勤務予定を確認できませんでした。勤務情報を手動で入力してください。',
+                            key: ValueKey('status-schedule-unresolved'),
                           ),
                         AppSpacing.gapMD,
                       ],

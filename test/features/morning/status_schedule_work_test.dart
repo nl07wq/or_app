@@ -18,6 +18,7 @@ import 'package:or_app/features/morning/widgets/work_card.dart';
 import 'package:or_app/features/reminders/models/reminder_definition.dart';
 import 'package:or_app/features/repositories/app_repository_container.dart';
 import 'package:or_app/features/schedule/models/schedule_record.dart';
+import 'package:or_app/features/schedule/services/schedule_recurrence_service.dart';
 import 'package:or_app/features/themes/base_camp/base_camp_presentation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -90,7 +91,7 @@ void main() {
       await tester.pumpAndSettle();
 
       await repositories.schedules.save(
-        _shift('override', '2026-08-15', holiday: true, seriesId: 'series'),
+        _shift('override', '2026-08-15', start: '10:00', seriesId: 'series'),
       );
       await _open(
         tester,
@@ -104,33 +105,34 @@ void main() {
       );
     });
 
-    testWidgets('${mode.name} fills an explicit holiday and saves it', (
-      tester,
-    ) async {
-      await repositories.schedules.save(
-        _shift('holiday', '2026-08-15', holiday: true),
-      );
-      await _open(tester, mode: mode);
-      _expectWork(tester, WorkType.holiday, '', '', '');
-      await _revealWork(tester);
-      expect(
-        find.byKey(const ValueKey('work-start-orbital-picker')),
-        findsNothing,
-      );
-      await _capture(tester, '${mode.name}-holiday');
-      expect(await repositories.status.findByLocalDate('2026-08-15'), isNull);
-      await tester.ensureVisible(find.text('SAVE STATUS'));
-      await tester.tap(find.text('SAVE STATUS'));
-      await tester.pumpAndSettle();
-      final record = await repositories.status.findByLocalDate('2026-08-15');
-      expect(record?.workType, WorkType.holiday);
-      expect(record?.workStart, '');
-      expect(record?.workHours, 0);
-      await tester.tap(
-        find.text(mode == AppPresentationTheme.baseCamp ? 'CANCEL' : 'NO'),
-      );
-      await tester.pumpAndSettle();
-    });
+    testWidgets(
+      '${mode.name} defaults an empty schedule to holiday and saves it',
+      (tester) async {
+        await _open(tester, mode: mode);
+        _expectWork(tester, WorkType.holiday, '', '', '');
+        await _revealWork(tester);
+        expect(
+          find.byKey(const ValueKey('work-start-orbital-picker')),
+          findsNothing,
+        );
+        await _capture(tester, '${mode.name}-holiday');
+        expect(await repositories.status.findByLocalDate('2026-08-15'), isNull);
+        await tester.ensureVisible(find.text('SAVE STATUS'));
+        await tester.tap(find.text('SAVE STATUS'));
+        await tester.pumpAndSettle();
+        final record = await repositories.status.findByLocalDate('2026-08-15');
+        expect(record?.workType, WorkType.holiday);
+        expect(record?.workStart, '');
+        expect(record?.workEnd, '');
+        expect(record?.workBreak, '');
+        expect(record?.workHours, 0);
+        expect(await repositories.schedules.findAll(), isEmpty);
+        await tester.tap(
+          find.text(mode == AppPresentationTheme.baseCamp ? 'CANCEL' : 'NO'),
+        );
+        await tester.pumpAndSettle();
+      },
+    );
   }
 
   testWidgets(
@@ -155,7 +157,7 @@ void main() {
       await tester.pumpAndSettle();
       _expectWork(tester, WorkType.work, '12:05', '17:45', '0:15');
       await _pickDay(tester, 17);
-      _expectWork(tester, WorkType.work, '', '', '0:15');
+      _expectWork(tester, WorkType.holiday, '', '', '0:15');
       expect(await repositories.status.findByLocalDate('2026-08-16'), isNull);
     },
   );
@@ -173,7 +175,7 @@ void main() {
         _shift('override', '2026-08-22', seriesId: 'series', start: '11:35'),
       );
       await _open(tester);
-      _expectWork(tester, WorkType.work, '', '', '');
+      _expectWork(tester, WorkType.holiday, '', '', '');
       await _pickDay(tester, 22);
       _expectWork(tester, WorkType.work, '11:35', '17:45', '00:45');
     },
@@ -184,7 +186,7 @@ void main() {
   ) async {
     await repositories.schedules.save(_shift('other', '2026-08-16'));
     await _open(tester);
-    _expectWork(tester, WorkType.work, '', '', '');
+    _expectWork(tester, WorkType.holiday, '', '', '');
     await _pickDay(tester, 16);
     _expectWork(tester, WorkType.work, '09:15', '17:45', '00:45');
     expect(await repositories.status.findByLocalDate('2026-08-16'), isNull);
@@ -229,7 +231,138 @@ void main() {
     await tester.pumpAndSettle();
     _expectWork(tester, WorkType.holiday, '09:15', '17:45', '0:15');
   });
+
+  testWidgets('working, non-WORK and failed dates stay distinct', (
+    tester,
+  ) async {
+    await repositories.schedules.save(_shift('work', '2026-08-15'));
+    await repositories.schedules.save(
+      _shift('personal', '2026-08-16', type: ScheduleType.personal),
+    );
+    final original = (await repositories.schedules.findAll())
+        .map((record) => record.toRecord())
+        .toList();
+    await _open(tester);
+    _expectWork(tester, WorkType.work, '09:15', '17:45', '00:45');
+    await _pickDay(tester, 16);
+    _expectWork(tester, WorkType.holiday, '', '', '');
+    expect(find.text('公休日'), findsOneWidget);
+    expect(_unresolved, findsNothing);
+    database.failScheduleRead = true;
+    await _pickDay(tester, 17);
+    _expectWork(tester, WorkType.work, '', '', '');
+    expect(_unresolved, findsOneWidget);
+    await _pickDay(tester, 16);
+    _expectWork(tester, WorkType.holiday, '', '', '');
+    await _pickDay(tester, 15);
+    _expectWork(tester, WorkType.work, '09:15', '17:45', '00:45');
+    expect(_unresolved, findsNothing);
+    expect(
+      (await repositories.schedules.findAll()).map(
+        (record) => record.toRecord(),
+      ),
+      original,
+    );
+  });
+
+  testWidgets(
+    'deleting only one WORK occurrence defaults its date to holiday',
+    (tester) async {
+      await repositories.schedules.save(
+        _shift('series', '2026-08-01', weekly: true),
+      );
+      final resolver = ScheduleRecurrenceService(repositories.schedules);
+      final date = DateTime(2026, 8, 15);
+      final range = DateTimeRange(start: date, end: date);
+      final occurrence = (await resolver.inRange(range)).single;
+      await resolver.deleteOccurrence(
+        occurrence: occurrence,
+        scope: ScheduleRecurrenceScope.occurrence,
+      );
+      await _open(tester);
+      _expectWork(tester, WorkType.holiday, '', '', '');
+      await _pickDay(tester, 22);
+      _expectWork(tester, WorkType.work, '09:15', '17:45', '00:45');
+    },
+  );
+
+  testWidgets('an incomplete or all-day WORK titled 公休日 stays work', (
+    tester,
+  ) async {
+    await repositories.schedules.save(
+      _shift('work', '2026-08-15', title: '公休日', allDay: true),
+    );
+    await repositories.schedules.save(
+      _shift('partial', '2026-08-16', end: null),
+    );
+    await _open(tester);
+    _expectWork(tester, WorkType.work, '', '', '');
+    expect(_unresolved, findsNothing);
+    await _pickDay(tester, 16);
+    _expectWork(tester, WorkType.work, '09:15', '', '00:45');
+  });
+
+  testWidgets('recurrence projection failure remains unresolved', (
+    tester,
+  ) async {
+    await repositories.schedules.save(
+      _shift('series', '2026-08-01', weekly: true),
+    );
+    await repositories.schedules.save(
+      _shift(
+        'bad-override',
+        '2026-08-15',
+        seriesId: 'series',
+        occurrenceDate: 'invalid',
+      ),
+    );
+    await _open(tester);
+    _expectWork(tester, WorkType.work, '', '', '');
+    expect(_unresolved, findsOneWidget);
+  });
+
+  testWidgets('an ambiguous WORK match remains unresolved', (tester) async {
+    // Imported data can contain duplicates that the normal editor rejects.
+    for (final id in ['one', 'two']) {
+      await database.put(
+        IndexedDbStoreNames.scheduleRecords,
+        _shift(id, '2026-08-15').toRecord(),
+      );
+    }
+    await _open(tester);
+    _expectWork(tester, WorkType.work, '', '', '');
+    expect(_unresolved, findsOneWidget);
+  });
+
+  testWidgets(
+    'manual work selection and shift preset override the holiday default',
+    (tester) async {
+      await repositories.schedules.save(_shift('work', '2026-08-16'));
+      await _open(tester);
+      _expectWork(tester, WorkType.holiday, '', '', '');
+      await tester.ensureVisible(find.text('出勤'));
+      await tester.tap(find.text('出勤'));
+      await tester.pumpAndSettle();
+      final preset = find.byKey(
+        const ValueKey('work-shift-preset-shift_early'),
+      );
+      await tester.ensureVisible(preset);
+      await tester.tap(preset);
+      await tester.pumpAndSettle();
+      final work = tester.widget<WorkCard>(find.byType(WorkCard));
+      final first = work.startController.text;
+      final last = work.endController.text;
+      final rest = work.breakController.text;
+      expect(first, isNotEmpty);
+      await _pickDay(tester, 16);
+      _expectWork(tester, WorkType.work, first, last, rest);
+      await _pickDay(tester, 17);
+      _expectWork(tester, WorkType.work, first, last, rest);
+    },
+  );
 }
+
+final _unresolved = find.byKey(const ValueKey('status-schedule-unresolved'));
 
 Future<void> _open(
   WidgetTester tester, {
@@ -317,24 +450,28 @@ ScheduleRecord _shift(
   String id,
   String date, {
   String start = '09:15',
+  String? end = '17:45',
   bool weekly = false,
-  bool holiday = false,
+  bool allDay = false,
+  String title = 'Work',
+  ScheduleType type = ScheduleType.work,
   bool excluded = false,
   String? seriesId,
+  String? occurrenceDate,
 }) {
   final now = DateTime.utc(2026, 8, 1);
   return ScheduleRecord(
     id: id,
     localDate: date,
-    title: holiday ? '公休日' : 'Work',
-    type: ScheduleType.work,
-    allDay: holiday,
-    startTime: holiday ? null : start,
-    endTime: holiday ? null : '17:45',
-    breakDuration: holiday ? null : '00:45',
+    title: title,
+    type: type,
+    allDay: allDay,
+    startTime: allDay ? null : start,
+    endTime: allDay ? null : end,
+    breakDuration: allDay ? null : '00:45',
     recurrence: weekly ? ReminderRecurrence.weekly : ReminderRecurrence.none,
     seriesId: seriesId,
-    occurrenceDate: seriesId == null ? null : date,
+    occurrenceDate: occurrenceDate ?? (seriesId == null ? null : date),
     occurrenceExcluded: excluded,
     createdAt: now,
     updatedAt: now,
@@ -343,10 +480,15 @@ ScheduleRecord _shift(
 
 class _DelayedDatabase extends FakeIndexedDbDatabase {
   Completer<void>? nextScheduleRead;
+  bool failScheduleRead = false;
 
   @override
   Future<List<Map<String, Object?>>> findAll(String storeName) async {
     if (storeName == IndexedDbStoreNames.scheduleRecords) {
+      if (failScheduleRead) {
+        failScheduleRead = false;
+        throw StateError('Schedule read failed');
+      }
       final pending = nextScheduleRead;
       nextScheduleRead = null;
       await pending?.future;

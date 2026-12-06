@@ -41,7 +41,7 @@ class MorningFactInitializer {
     }
   }
 
-  Future<({WorkType type, String start, String end, String rest})?>
+  Future<({WorkType type, String? start, String? end, String? rest})?>
   scheduledWorkFor(String localDate) async {
     if (!AppRepositoryRegistry.hasContainer) return null;
     final date = DateTime.parse(localDate);
@@ -56,18 +56,16 @@ class MorningFactInitializer {
               record.type == ScheduleType.work,
         )
         .toList();
-    if (work.length != 1) return null;
-    final shift = work.single;
-    // Calendar has no holiday field. Only map an explicit all-day 公休日
-    // entry. An all-day shift, a national holiday, or no shift is ambiguous.
-    if (shift.allDay && shift.title.trim() == WorkType.holiday.label) {
-      return (type: WorkType.holiday, start: '', end: '', rest: '');
+    if (work.isEmpty) {
+      return (type: WorkType.holiday, start: null, end: null, rest: null);
     }
+    if (work.length > 1) return null;
+    final shift = work.single;
     return (
       type: WorkType.work,
-      start: shift.startTime ?? '',
-      end: shift.endTime ?? '',
-      rest: shift.breakDuration ?? '',
+      start: shift.startTime,
+      end: shift.endTime,
+      rest: shift.breakDuration,
     );
   }
 
