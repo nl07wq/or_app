@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/widgets/presentation_capabilities.dart';
 
 import '../../../core/widgets/global_touch_ripple.dart';
 
@@ -29,7 +30,8 @@ class _StatusCrtBackButtonState extends State<StatusCrtBackButton>
 
   void _handlePressed() {
     if (_popRequested || _exitController.isAnimating) return;
-    if (MediaQuery.maybeOf(context)?.disableAnimations ?? false) {
+    if (!PresentationCapabilities.decorationsOf(context) ||
+        (MediaQuery.maybeOf(context)?.disableAnimations ?? false)) {
       _popOnce();
       return;
     }

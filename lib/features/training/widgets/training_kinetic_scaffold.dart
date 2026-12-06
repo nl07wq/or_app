@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/widgets/presentation_capabilities.dart';
 
 import '../../../core/widgets/operation_card.dart';
 import '../../../core/widgets/loading/or_loading_surface.dart';
@@ -36,7 +37,15 @@ class _TrainingKineticScaffoldState extends State<TrainingKineticScaffold> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (BaseCampPresentation.isActive(context)) return;
+    if (BaseCampPresentation.isActive(context) ||
+        !PresentationCapabilities.decorationsOf(context)) {
+      if (!PresentationCapabilities.decorationsOf(context)) {
+        ++_preparationGeneration;
+        _backgroundReady = false;
+        _backgroundFailed = false;
+      }
+      return;
+    }
     if (_backgroundReady || _backgroundFailed) return;
     _prepareBackground();
   }
@@ -65,7 +74,8 @@ class _TrainingKineticScaffoldState extends State<TrainingKineticScaffold> {
   @override
   Widget build(BuildContext context) {
     final baseCamp = BaseCampPresentation.isActive(context);
-    final showAmbient = !baseCamp;
+    final showAmbient =
+        !baseCamp && PresentationCapabilities.decorationsOf(context);
     KineticFirstFrameInstrumentation.firstScaffoldBuild();
     if (showAmbient && !_backgroundReady && !_backgroundFailed) {
       return const Scaffold(

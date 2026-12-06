@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/widgets/operation_card.dart';
+import '../../../core/widgets/presentation_capabilities.dart';
 import '../../themes/base_camp/base_camp_presentation.dart';
 import '../../themes/base_camp/base_camp_retro_terminal.dart';
 import 'history_data_vault_background.dart';
@@ -27,41 +28,43 @@ class HistoryFeatureScaffold extends StatefulWidget {
 }
 
 class _HistoryFeatureScaffoldState extends State<HistoryFeatureScaffold>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
+    with TickerProviderStateMixin {
+  AnimationController? _controller;
   final Stopwatch _clock = Stopwatch();
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 36),
-    );
-    _clock.start();
-  }
-
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (!PresentationCapabilities.decorationsOf(context)) {
+      _controller?.dispose();
+      _controller = null;
+      _clock.stop();
+      return;
+    }
+    _clock.start();
+    final controller = _controller ??= AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 36),
+    );
     final animate =
         !HistoryFeatureScaffold.debugDisableAmbientAnimation &&
         !BaseCampPresentation.isActive(context);
-    if (animate && !_controller.isAnimating) {
-      _controller.repeat();
-    } else if (!animate && _controller.isAnimating) {
-      _controller.stop();
+    if (animate && !controller.isAnimating) {
+      controller.repeat();
+    } else if (!animate && controller.isAnimating) {
+      controller.stop();
     }
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _controller?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final isBaseCamp = BaseCampPresentation.isActive(context);
+    final controller = _controller;
     final scaffold = Scaffold(
       backgroundColor: isBaseCamp ? null : Colors.transparent,
       appBar: AppBar(
@@ -75,8 +78,10 @@ class _HistoryFeatureScaffoldState extends State<HistoryFeatureScaffold>
             ? Text(widget.title)
             : HistoryMemoryModuleTitle(
                 variant: HistoryTitleVariant.memoryModule,
-                seconds:
-                    _clock.elapsedMicroseconds / Duration.microsecondsPerSecond,
+                seconds: controller == null
+                    ? 0
+                    : _clock.elapsedMicroseconds /
+                          Duration.microsecondsPerSecond,
                 label: widget.title,
               ),
       ),
@@ -102,19 +107,22 @@ class _HistoryFeatureScaffoldState extends State<HistoryFeatureScaffold>
           ),
         ),
       ),
-      child: AnimatedBuilder(
-        animation: _controller,
-        builder: (context, _) => Stack(
-          fit: StackFit.expand,
-          children: [
-            HistoryDataVaultBackground(
-              seconds:
-                  _clock.elapsedMicroseconds / Duration.microsecondsPerSecond,
+      child: controller == null
+          ? scaffold
+          : AnimatedBuilder(
+              animation: controller,
+              builder: (context, _) => Stack(
+                fit: StackFit.expand,
+                children: [
+                  HistoryDataVaultBackground(
+                    seconds:
+                        _clock.elapsedMicroseconds /
+                        Duration.microsecondsPerSecond,
+                  ),
+                  scaffold,
+                ],
+              ),
             ),
-            scaffold,
-          ],
-        ),
-      ),
     );
   }
 }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/widgets/presentation_capabilities.dart';
 
 import '../../../core/widgets/global_touch_ripple.dart';
 import 'training_dot_matrix_title.dart';
@@ -56,7 +57,8 @@ class _TrainingLedBackButtonState extends State<TrainingLedBackButton>
 
   void _handlePressed() {
     if (_popRequested || _exitController.isAnimating) return;
-    if (MediaQuery.maybeOf(context)?.disableAnimations ?? false) {
+    if (!PresentationCapabilities.decorationsOf(context) ||
+        (MediaQuery.maybeOf(context)?.disableAnimations ?? false)) {
       _popOnce();
       return;
     }

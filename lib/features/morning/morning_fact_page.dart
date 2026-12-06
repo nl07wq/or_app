@@ -338,7 +338,7 @@ class _MorningFactPageState extends State<MorningFactPage> {
               ? const Text('STATUS ENTRY')
               : const StatusCrtMonitorTitle(mode: StatusCrtMonitorMode.entry),
         ),
-        ambient: baseCamp
+        ambient: (_) => baseCamp
             ? const SizedBox.shrink()
             : const StatusAmbientBackground(),
         body: _operationDateError != null

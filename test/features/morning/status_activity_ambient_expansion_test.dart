@@ -92,7 +92,9 @@ void main() {
       );
       expect(
         scaffold,
-        contains('Positioned.fill(child: ExcludeSemantics(child: ambient))'),
+        contains(
+          'Positioned.fill(child: ExcludeSemantics(child: ambient(context)))',
+        ),
       );
       expect(scaffold, contains('extendBodyBehindAppBar: true'));
       expect(scaffold, isNot(contains('body: Stack(')));
@@ -145,7 +147,7 @@ void main() {
             child: MediaQuery(
               data: const MediaQueryData(padding: EdgeInsets.only(top: 24)),
               child: AmbientPageScaffold(
-                ambient: const ColoredBox(color: Color(0xff121820)),
+                ambient: (_) => const ColoredBox(color: Color(0xff121820)),
                 appBar: AppBar(
                   automaticallyImplyLeading: false,
                   title: const Text('FIXED HEADER'),

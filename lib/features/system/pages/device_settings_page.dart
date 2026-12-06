@@ -286,12 +286,21 @@ class _PresentationThemeSelector extends StatelessWidget {
             value: AppPresentationTheme.baseCamp,
             label: Text('BASE CAMP'),
           ),
+          ButtonSegment(
+            value: AppPresentationTheme.classic,
+            label: Text('CLASSIC'),
+          ),
         ],
         selected: {value},
         onSelectionChanged: (selection) {
           if (selection.isNotEmpty) onChanged(selection.first);
         },
       ).inputFeedback(),
+      const SizedBox(height: 2),
+      Text(
+        'STANDARD interface without decorative animations.',
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
     ],
   );
 }

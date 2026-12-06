@@ -4,6 +4,7 @@ import 'dart:ui';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import '../../../core/widgets/presentation_capabilities.dart';
 
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_colors.dart';
@@ -790,7 +791,8 @@ class _CalendarPageState extends State<CalendarPage> {
             // Calendar and Schedule always retain their own CIRCUIT ambient.
             // The STATUS context only preserves the V1 transparent Glass route
             // surface; it must never replace this feature-owned background.
-            if (!BaseCampPresentation.isActive(context))
+            if (!BaseCampPresentation.isActive(context) &&
+                PresentationCapabilities.decorationsOf(context))
               const Positioned.fill(child: HolographicAmbientBackground()),
             Positioned.fill(
               child: BaseCampTerminalDisplay(
@@ -5649,7 +5651,8 @@ class _CalendarTimelineAddControl extends StatelessWidget {
                   ),
                 ),
               ),
-              if (!classicTerminal)
+              if (!classicTerminal &&
+                  PresentationCapabilities.decorationsOf(context))
                 const Positioned.fill(
                   child: HolographicScanlineOverlay(
                     key: ValueKey('calendar-timeline-add-scanlines'),
@@ -5771,7 +5774,8 @@ class _CalendarFloatingSurface extends StatelessWidget {
       child: Stack(
         fit: StackFit.passthrough,
         children: [
-          if (!classicTerminal)
+          if (!classicTerminal &&
+              PresentationCapabilities.decorationsOf(context))
             const Positioned.fill(child: HolographicScanlineOverlay()),
           Padding(
             key: const ValueKey('calendar-floating-surface-content-padding'),
@@ -6295,7 +6299,8 @@ class _ScheduleEditorState extends State<_ScheduleEditor> {
           children: [
             // Schedule editors share the calendar's CIRCUIT field even when
             // opened through STATUS. Their Glass route treatment remains below.
-            if (!BaseCampPresentation.isActive(context))
+            if (!BaseCampPresentation.isActive(context) &&
+                PresentationCapabilities.decorationsOf(context))
               const HolographicAmbientBackground(),
             SafeArea(
               top: !isStatusAmbient,

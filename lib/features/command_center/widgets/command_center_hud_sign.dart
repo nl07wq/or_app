@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../core/widgets/global_touch_ripple.dart';
+import '../../../core/widgets/presentation_capabilities.dart';
 
 /// A route-aware optical console header for the command center.
 ///
@@ -38,50 +39,59 @@ class CommandCenterHudSign extends StatefulWidget {
 
 class _CommandCenterHudSignState extends State<CommandCenterHudSign>
     with TickerProviderStateMixin {
-  late final AnimationController _bootController = AnimationController(
-    vsync: this,
-    duration: CommandCenterHudSign.bootDuration,
-  );
+  AnimationController? _bootController;
   bool _reducedMotionApplied = false;
   bool _exiting = false;
-  late final AnimationController _exitController = AnimationController(
-    vsync: this,
-    duration: CommandCenterHudSign.exitDuration,
-  );
-
-  @override
-  void initState() {
-    super.initState();
-    _bootController.forward();
-  }
+  AnimationController? _exitController;
+  Timer? _exitTimer;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (!PresentationCapabilities.decorationsOf(context)) {
+      _bootController?.dispose();
+      _exitController?.dispose();
+      _exitTimer?.cancel();
+      _bootController = null;
+      _exitController = null;
+      _exiting = false;
+      return;
+    }
+    _bootController ??= AnimationController(
+      vsync: this,
+      duration: CommandCenterHudSign.bootDuration,
+    )..forward();
     if (MediaQuery.maybeOf(context)?.disableAnimations ?? false) {
       _reducedMotionApplied = true;
-      _bootController.value = 1;
+      _bootController!.value = 1;
     }
   }
 
   @override
   void dispose() {
-    _bootController.dispose();
-    _exitController.dispose();
+    _exitTimer?.cancel();
+    _bootController?.dispose();
+    _exitController?.dispose();
     super.dispose();
   }
 
   void _requestBack() {
     if (_exiting || widget.onBack == null) return;
-    if (_reducedMotionApplied) {
+    if (_reducedMotionApplied || _bootController == null) {
       widget.onBack!.call();
       return;
     }
     setState(() => _exiting = true);
-    _bootController.stop();
-    _exitController.forward(from: 0);
-    Future<void>.delayed(CommandCenterHudSign.exitDuration, () {
-      if (mounted && _exiting) widget.onBack?.call();
+    _bootController!.stop();
+    final exitController = _exitController ??= AnimationController(
+      vsync: this,
+      duration: CommandCenterHudSign.exitDuration,
+    );
+    exitController.forward(from: 0);
+    _exitTimer = Timer(CommandCenterHudSign.exitDuration, () {
+      if (mounted && _exiting && identical(_exitController, exitController)) {
+        widget.onBack?.call();
+      }
     });
   }
 
@@ -104,10 +114,10 @@ class _CommandCenterHudSignState extends State<CommandCenterHudSign>
           builder: (context, _) {
             final progress = _reducedMotionApplied
                 ? 1.0
-                : _bootController.value;
+                : _bootController?.value ?? 1.0;
             final titleReveal = _interval(progress, .63, .99);
             final finalLock = _interval(progress, .96, 1);
-            final exit = _exiting ? _exitController.value : 0.0;
+            final exit = _exiting ? _exitController?.value ?? 0.0 : 0.0;
             return CustomPaint(
               key: CommandCenterHudSign.opticalLayerKey,
               painter: _OpticalHudPainter(

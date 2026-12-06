@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/widgets/presentation_capabilities.dart';
 
 import '../../../core/widgets/operation_card.dart';
 import '../../themes/base_camp/base_camp_presentation.dart';
@@ -24,7 +25,8 @@ class FoodFeatureScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final baseCamp = BaseCampPresentation.isActive(context);
-    final showAmbient = !baseCamp;
+    final showAmbient =
+        !baseCamp && PresentationCapabilities.decorationsOf(context);
     final appBarHeight =
         appBar.preferredSize.height + MediaQuery.paddingOf(context).top;
     final base = Theme.of(context);

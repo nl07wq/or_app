@@ -97,7 +97,7 @@ class _MorningHistoryPageState extends State<MorningHistoryPage> {
               ? const Text('STATUS RECORD')
               : const StatusCrtMonitorTitle(title: 'STATUS RECORD'),
         ),
-        ambient: baseCamp
+        ambient: (_) => baseCamp
             ? const SizedBox.shrink()
             : const StatusAmbientBackground(),
         body: FutureBuilder<List<MorningData>>(

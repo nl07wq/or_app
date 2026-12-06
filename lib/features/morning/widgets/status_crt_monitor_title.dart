@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import '../../../core/widgets/presentation_capabilities.dart';
 
 import '../../../core/widgets/dashboard_glass_card.dart';
 
@@ -38,9 +39,12 @@ class StatusCrtMonitorTitle extends StatefulWidget {
 
 class _StatusCrtMonitorTitleState extends State<StatusCrtMonitorTitle>
     with TickerProviderStateMixin, WidgetsBindingObserver {
-  late final AnimationController _bootController;
-  late final AnimationController _refreshController;
-  late final AnimationController _marqueeController;
+  AnimationController? _boot;
+  AnimationController? _refresh;
+  AnimationController? _marquee;
+  AnimationController get _bootController => _boot!;
+  AnimationController get _refreshController => _refresh!;
+  AnimationController get _marqueeController => _marquee!;
   final Random _random = Random();
   Timer? _refreshTimer;
   bool _bootRequested = false;
@@ -59,20 +63,25 @@ class _StatusCrtMonitorTitleState extends State<StatusCrtMonitorTitle>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _bootController = AnimationController(
-      vsync: this,
-      duration: StatusCrtMonitorTitle.bootDuration,
-    )..addStatusListener(_handleBootStatus);
-    _refreshController = AnimationController(
-      vsync: this,
-      duration: StatusCrtMonitorTitle.refreshDuration,
-    )..addStatusListener(_handleRefreshStatus);
-    _marqueeController = AnimationController(vsync: this);
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (!PresentationCapabilities.decorationsOf(context)) {
+      _motionEnabled = false;
+      _releaseMotion();
+      return;
+    }
+    _boot ??= AnimationController(
+      vsync: this,
+      duration: StatusCrtMonitorTitle.bootDuration,
+    )..addStatusListener(_handleBootStatus);
+    _refresh ??= AnimationController(
+      vsync: this,
+      duration: StatusCrtMonitorTitle.refreshDuration,
+    )..addStatusListener(_handleRefreshStatus);
+    _marquee ??= AnimationController(vsync: this);
     _reducedMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
     if (_reducedMotion) {
       _motionEnabled = false;
@@ -111,13 +120,13 @@ class _StatusCrtMonitorTitleState extends State<StatusCrtMonitorTitle>
       _refreshTimer?.cancel();
       if (_isEntry && _bootCompleted && _canAnimate) _scheduleRefresh();
     }
-    if (oldWidget.title != widget.title) {
+    if (_marquee != null && oldWidget.title != widget.title) {
       _marqueeController
         ..stop()
         ..value = 0;
       _marqueeExtent = 0;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _syncMarquee();
+        if (mounted && _marquee != null) _syncMarquee();
       });
     }
   }
@@ -127,6 +136,7 @@ class _StatusCrtMonitorTitleState extends State<StatusCrtMonitorTitle>
     final active = state == AppLifecycleState.resumed;
     if (_appActive == active) return;
     _appActive = active;
+    if (_boot == null) return;
     if (!active) {
       _refreshTimer?.cancel();
       _refreshController.stop();
@@ -225,17 +235,24 @@ class _StatusCrtMonitorTitleState extends State<StatusCrtMonitorTitle>
         (1 - ((elapsed - hold * 2 - travel) / travel).clamp(0.0, 1.0));
   }
 
+  void _releaseMotion() {
+    _refreshTimer?.cancel();
+    _refreshTimer = null;
+    _boot?.dispose();
+    _refresh?.dispose();
+    _marquee?.dispose();
+    _boot = null;
+    _refresh = null;
+    _marquee = null;
+    _bootRequested = false;
+    _bootCompleted = false;
+    _marqueeExtent = 0;
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _refreshTimer?.cancel();
-    _bootController
-      ..removeStatusListener(_handleBootStatus)
-      ..dispose();
-    _refreshController
-      ..removeStatusListener(_handleRefreshStatus)
-      ..dispose();
-    _marqueeController.dispose();
+    _releaseMotion();
     super.dispose();
   }
 
@@ -269,21 +286,31 @@ class _StatusCrtMonitorTitleState extends State<StatusCrtMonitorTitle>
                         key: ValueKey('status-crt-scanlines'),
                         painter: _CrtScanlinesPainter(),
                       ),
-                      AnimatedBuilder(
-                        animation: Listenable.merge([
-                          _bootController,
-                          _refreshController,
-                          _marqueeController,
-                        ]),
-                        builder: (context, _) => _CrtPhosphorContent(
-                          bootValue: _bootController.value,
-                          refreshValue: _refreshController.value,
+                      if (_boot == null)
+                        _CrtPhosphorContent(
+                          bootValue: 1,
+                          refreshValue: 0,
                           title: widget.title,
-                          marqueeOffset: _marqueeOffset(),
-                          marquee: _marqueeExtent > 0 && !_reducedMotion,
-                          reducedMotion: _reducedMotion,
+                          marqueeOffset: 0,
+                          marquee: false,
+                          reducedMotion: true,
+                        )
+                      else
+                        AnimatedBuilder(
+                          animation: Listenable.merge([
+                            _bootController,
+                            _refreshController,
+                            _marqueeController,
+                          ]),
+                          builder: (context, _) => _CrtPhosphorContent(
+                            bootValue: _bootController.value,
+                            refreshValue: _refreshController.value,
+                            title: widget.title,
+                            marqueeOffset: _marqueeOffset(),
+                            marquee: _marqueeExtent > 0 && !_reducedMotion,
+                            reducedMotion: _reducedMotion,
+                          ),
                         ),
-                      ),
                     ],
                   ),
                 ),

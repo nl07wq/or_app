@@ -15,7 +15,13 @@ enum ReducedMotionPreference { system, on, off }
 ///
 /// [standard] is deliberately the backwards-compatible default so existing
 /// installations do not acquire a new visual presentation unexpectedly.
-enum AppPresentationTheme { standard, baseCamp }
+enum AppPresentationTheme {
+  standard,
+  baseCamp,
+  classic;
+
+  bool get decorativeEffects => this != classic;
+}
 
 /// Developer-only Soldier image treatment. [original] preserves the released
 /// assets byte-for-byte; other values select one deterministic nearest-neighbor

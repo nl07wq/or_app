@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/navigation/app_routes.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/operation_card.dart';
+import '../../../core/widgets/presentation_capabilities.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../dashboard/widgets/dashboard_ambient_wildlife_stage.dart';
 import '../../themes/base_camp/widgets/base_camp_operation_panel.dart';
@@ -559,6 +560,9 @@ class _AmbientWildlifeV1SectionState extends State<_AmbientWildlifeV1Section> {
 
   @override
   Widget build(BuildContext context) {
+    if (!PresentationCapabilities.decorationsOf(context)) {
+      return const Text('AMBIENT preview is disabled in CLASSIC.');
+    }
     final reducedMotion =
         MediaQuery.maybeOf(context)?.disableAnimations ?? false;
     return Column(
@@ -824,6 +828,9 @@ class _DashboardAmbientWildlifePreviewSectionState
 
   @override
   Widget build(BuildContext context) {
+    if (!PresentationCapabilities.decorationsOf(context)) {
+      return const Text('Dashboard AMBIENT preview is disabled in CLASSIC.');
+    }
     final reducedMotion =
         MediaQuery.maybeOf(context)?.disableAnimations ?? false;
     final isCat = !_randomSpecies && _species == AmbientWildlifeV2Species.cat;
@@ -1129,6 +1136,9 @@ class _AmbientWildlifeSandboxSectionState
 
   @override
   Widget build(BuildContext context) {
+    if (!PresentationCapabilities.decorationsOf(context)) {
+      return const Text('AMBIENT V2 preview is disabled in CLASSIC.');
+    }
     final reducedMotion =
         MediaQuery.maybeOf(context)?.disableAnimations ?? false;
     return Column(

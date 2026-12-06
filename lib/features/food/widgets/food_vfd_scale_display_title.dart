@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import '../../../core/widgets/presentation_capabilities.dart';
 
 import '../../themes/base_camp/base_camp_presentation.dart';
 
@@ -92,7 +93,8 @@ class _FoodVfdScaleDisplayTitleState extends State<FoodVfdScaleDisplayTitle>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (MediaQuery.maybeOf(context)?.disableAnimations ?? false) {
+    if (!PresentationCapabilities.decorationsOf(context) ||
+        (MediaQuery.maybeOf(context)?.disableAnimations ?? false)) {
       _selfTestController.value = 1;
       _entryEventController.value = 0;
       _entryEventTimer?.cancel();

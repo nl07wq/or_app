@@ -51,6 +51,7 @@ class KineticBackgroundReadiness {
   static ImageStream? _stream;
   static ImageStreamListener? _listener;
   static Future<void>? _preparing;
+  static Completer<void>? _preparation;
   static var _ready = false;
   static var _generation = 0;
 
@@ -69,6 +70,7 @@ class KineticBackgroundReadiness {
     final generation = ++_generation;
     _preparedProvider = _provider;
     final completer = Completer<void>();
+    _preparation = completer;
     KineticFirstFrameInstrumentation.backgroundPrepareStart();
     final stream = _provider.resolve(createLocalImageConfiguration(context));
     _stream = stream;
@@ -88,7 +90,10 @@ class KineticBackgroundReadiness {
     );
     stream.addListener(_listener!);
     _preparing = completer.future.whenComplete(() {
-      if (generation == _generation) _preparing = null;
+      if (generation == _generation) {
+        _preparing = null;
+        _preparation = null;
+      }
     });
     return _preparing!;
   }
@@ -102,13 +107,19 @@ class KineticBackgroundReadiness {
     _ready = false;
   }
 
-  @visibleForTesting
-  static void resetForTest() {
+  /// Release this ambient's retained stream without evicting shared images.
+  static void releaseForClassic() {
     ++_generation;
     _releaseListener();
     _preparedProvider = null;
     _preparing = null;
+    final preparation = _preparation;
+    _preparation = null;
+    if (preparation != null && !preparation.isCompleted) preparation.complete();
   }
+
+  @visibleForTesting
+  static void resetForTest() => releaseForClassic();
 }
 
 KineticCompositeStrategy kineticCompositeStrategyFromUri(Uri uri) {

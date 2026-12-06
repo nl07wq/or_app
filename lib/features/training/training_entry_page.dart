@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../../core/widgets/presentation_capabilities.dart';
 
 import 'package:or_app/core/widgets/global_touch_ripple.dart';
 
@@ -792,13 +793,13 @@ class _TrainingAppBarTitle extends StatefulWidget {
 }
 
 class _TrainingAppBarTitleState extends State<_TrainingAppBarTitle>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   static const _word = 'TRAINING';
   static const _characterTravel = Duration(milliseconds: 420);
   static const _characterSettle = Duration(milliseconds: 120);
   static const _fullWordHold = Duration(milliseconds: 900);
 
-  late final AnimationController _controller;
+  AnimationController? _controller;
   bool? _animationEnabled;
   List<double> get _slotOffsets =>
       List<double>.generate(_word.length, TrainingDotMatrixGeometry.glyphLeft);
@@ -816,12 +817,6 @@ class _TrainingAppBarTitleState extends State<_TrainingAppBarTitle>
   );
 
   @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(vsync: this, duration: _cycleDuration);
-  }
-
-  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _syncAnimation();
@@ -836,18 +831,24 @@ class _TrainingAppBarTitleState extends State<_TrainingAppBarTitle>
   void _syncAnimation() {
     final enabled =
         widget.animateArrival &&
+        PresentationCapabilities.decorationsOf(context) &&
         !(MediaQuery.maybeOf(context)?.disableAnimations ?? false);
     if (_animationEnabled == enabled) return;
     _animationEnabled = enabled;
-    _controller
+    if (!enabled) {
+      _controller?.dispose();
+      _controller = null;
+      return;
+    }
+    (_controller ??= AnimationController(vsync: this, duration: _cycleDuration))
       ..stop()
-      ..reset();
-    if (enabled) _controller.repeat();
+      ..reset()
+      ..repeat();
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _controller?.dispose();
     super.dispose();
   }
 
@@ -917,9 +918,9 @@ class _TrainingAppBarTitleState extends State<_TrainingAppBarTitle>
                     )
                 else
                   AnimatedBuilder(
-                    animation: _controller,
+                    animation: _controller!,
                     builder: (context, child) {
-                      final frame = _frameFor(_controller.value);
+                      final frame = _frameFor(_controller!.value);
                       final travelling = frame.travellingIndex;
                       return Stack(
                         clipBehavior: Clip.hardEdge,

@@ -5,6 +5,7 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/operation_card.dart';
+import '../../../core/widgets/presentation_capabilities.dart';
 import '../models/information_notice.dart';
 
 class DashboardInformationStrip extends StatelessWidget {
@@ -65,10 +66,17 @@ class DashboardInformationStrip extends StatelessWidget {
               key: const ValueKey('dashboard-information-ticker-viewport'),
               height: 26,
               width: double.infinity,
-              child: _InformationMarquee(
-                text: notice.title,
-                scrollSpeedPxPerSecond: debugScrollSpeedPxPerSecond,
-              ),
+              child: PresentationCapabilities.decorationsOf(context)
+                  ? _InformationMarquee(
+                      text: notice.title,
+                      scrollSpeedPxPerSecond: debugScrollSpeedPxPerSecond,
+                    )
+                  : Text(
+                      notice.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
             ),
           ],
         ),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/widgets/presentation_capabilities.dart';
 
 import '../../themes/base_camp/base_camp_presentation.dart';
 
@@ -268,12 +269,12 @@ class TrainingDotMatrixTitle extends StatefulWidget {
 }
 
 class _TrainingDotMatrixTitleState extends State<TrainingDotMatrixTitle>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   static const _startHold = Duration(milliseconds: 900);
   static const _streamGapColumns = 8;
   static const _pixelsPerSecond = 24.0;
 
-  late final AnimationController _controller;
+  AnimationController? _controller;
   bool? _marqueeEnabled;
 
   TrainingDotMatrixPalette get _palette =>
@@ -299,12 +300,6 @@ class _TrainingDotMatrixTitleState extends State<TrainingDotMatrixTitle>
   Duration get _cycleDuration => _startHold + _scrollDuration;
 
   @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(vsync: this);
-  }
-
-  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _syncMarquee();
@@ -318,19 +313,26 @@ class _TrainingDotMatrixTitleState extends State<TrainingDotMatrixTitle>
 
   void _syncMarquee({bool force = false}) {
     final enabled =
-        _isLong && !(MediaQuery.maybeOf(context)?.disableAnimations ?? false);
+        _isLong &&
+        PresentationCapabilities.decorationsOf(context) &&
+        !(MediaQuery.maybeOf(context)?.disableAnimations ?? false);
     if (!force && _marqueeEnabled == enabled) return;
     _marqueeEnabled = enabled;
-    _controller
+    if (!enabled) {
+      _controller?.dispose();
+      _controller = null;
+      return;
+    }
+    (_controller ??= AnimationController(vsync: this))
       ..stop()
       ..reset()
-      ..duration = _cycleDuration;
-    if (enabled) _controller.repeat();
+      ..duration = _cycleDuration
+      ..repeat();
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _controller?.dispose();
     super.dispose();
   }
 
@@ -369,9 +371,10 @@ class _TrainingDotMatrixTitleState extends State<TrainingDotMatrixTitle>
                   if (_marqueeEnabled ?? false)
                     AnimatedBuilder(
                       key: const ValueKey('training-dot-matrix-marquee'),
-                      animation: _controller,
+                      animation: _controller!,
                       builder: (context, _) {
-                        final left = _startLeft - _offsetFor(_controller.value);
+                        final left =
+                            _startLeft - _offsetFor(_controller!.value);
                         return Stack(
                           clipBehavior: Clip.hardEdge,
                           children: [

@@ -10,6 +10,38 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  testWidgets('CLASSIC selector switches across all three persisted modes', (
+    tester,
+  ) async {
+    final controller = DeviceSettingsController();
+    await controller.initialize();
+    await tester.pumpWidget(
+      MaterialApp(home: DeviceSettingsPage(controller: controller)),
+    );
+    final selector = find.byKey(
+      const ValueKey('device-settings-presentation-theme'),
+    );
+    await tester.scrollUntilVisible(selector, 200);
+    await tester.ensureVisible(selector);
+    for (final (label, mode) in [
+      ('CLASSIC', AppPresentationTheme.classic),
+      ('STANDARD', AppPresentationTheme.standard),
+      ('BASE CAMP', AppPresentationTheme.baseCamp),
+      ('CLASSIC', AppPresentationTheme.classic),
+      ('BASE CAMP', AppPresentationTheme.baseCamp),
+    ]) {
+      await tester.tap(
+        find.descendant(of: selector, matching: find.text(label)),
+      );
+      await tester.pumpAndSettle();
+      expect(controller.value.presentationTheme, mode);
+    }
+    await controller.restore(controller.snapshot());
+    final restarted = DeviceSettingsController();
+    await restarted.initialize();
+    expect(restarted.value.presentationTheme, AppPresentationTheme.baseCamp);
+  });
+
   for (final width in [320.0, 375.0, 390.0, 430.0]) {
     testWidgets('settings are usable at width $width', (tester) async {
       tester.view.physicalSize = Size(width, 900);

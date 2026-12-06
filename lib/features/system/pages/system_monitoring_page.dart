@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/widgets/presentation_capabilities.dart';
 
 import 'package:or_app/core/widgets/global_touch_ripple.dart';
 
@@ -191,7 +192,8 @@ class _SystemMonitoringPageState extends State<SystemMonitoringPage> {
           ),
         ),
         AppSpacing.gapSM,
-        const _AmbientPulseDebugCard(),
+        if (PresentationCapabilities.decorationsOf(context))
+          const _AmbientPulseDebugCard(),
         AppSpacing.gapSM,
         const OperationCard(
           child: Column(

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/widgets/presentation_capabilities.dart';
 
 import 'package:or_app/core/widgets/global_touch_ripple.dart';
 import 'package:or_app/core/services/touch_ripple_audio.dart';
@@ -202,7 +203,7 @@ class _CommandCenterPageState extends State<CommandCenterPage> {
         body: Stack(
           key: const ValueKey('command-center-presentation-stack'),
           children: [
-            if (!isBaseCamp)
+            if (!isBaseCamp && PresentationCapabilities.decorationsOf(context))
               ValueListenableBuilder<DeviceSettings>(
                 valueListenable: DeviceSettingsController.instance,
                 builder: (context, settings, _) => Positioned.fill(

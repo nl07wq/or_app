@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../../../core/widgets/presentation_capabilities.dart';
 
 import '../../themes/base_camp/base_camp_presentation.dart';
 import '../../themes/base_camp/base_camp_retro_terminal.dart';
@@ -425,7 +426,8 @@ class _RemindersPageState extends State<RemindersPage>
       floatingActionButton: _HudAddControl(onPressed: _create),
       body: Stack(
         children: [
-          if (!BaseCampPresentation.isActive(context))
+          if (!BaseCampPresentation.isActive(context) &&
+              PresentationCapabilities.decorationsOf(context))
             const Positioned.fill(child: HolographicAmbientBackground()),
           Positioned.fill(
             child: Column(
@@ -561,7 +563,8 @@ class _ReminderFloatingSurface extends StatelessWidget {
       child: Stack(
         fit: StackFit.passthrough,
         children: [
-          if (!classicTerminal)
+          if (!classicTerminal &&
+              PresentationCapabilities.decorationsOf(context))
             const Positioned.fill(child: HolographicScanlineOverlay()),
           child,
         ],

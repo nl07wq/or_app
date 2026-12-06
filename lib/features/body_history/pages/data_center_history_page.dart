@@ -9,6 +9,7 @@ import '../../../core/widgets/dashboard_glass_card.dart';
 import '../../../core/widgets/mixed_script_text.dart';
 import '../../../core/widgets/operation_button.dart';
 import '../../../core/widgets/section_header.dart';
+import '../../../core/widgets/presentation_capabilities.dart';
 import '../../themes/base_camp/base_camp_presentation.dart';
 import '../../themes/base_camp/base_camp_retro_terminal.dart';
 import '../services/history_visual_preference.dart';
@@ -33,9 +34,9 @@ class DataCenterHistoryPage extends StatefulWidget {
 }
 
 class _DataCenterHistoryPageState extends State<DataCenterHistoryPage>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final HistoryVisualPreference _visualPreference;
-  late final AnimationController _ambientController;
+  AnimationController? _ambientController;
   final Stopwatch _dataVaultClock = Stopwatch();
   HistoryVisualSelection _selection = const HistoryVisualSelection.defaults();
 
@@ -43,23 +44,29 @@ class _DataCenterHistoryPageState extends State<DataCenterHistoryPage>
   void initState() {
     super.initState();
     _visualPreference = widget.visualPreference ?? HistoryVisualPreference();
-    _ambientController = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 36),
-    );
-    _dataVaultClock.start();
     _restoreSelection();
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (!PresentationCapabilities.decorationsOf(context)) {
+      _ambientController?.dispose();
+      _ambientController = null;
+      _dataVaultClock.stop();
+      return;
+    }
+    _dataVaultClock.start();
+    final controller = _ambientController ??= AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 36),
+    );
     final animate =
         widget.animateAmbient && !BaseCampPresentation.isActive(context);
-    if (animate && !_ambientController.isAnimating) {
-      _ambientController.repeat();
-    } else if (!animate && _ambientController.isAnimating) {
-      _ambientController.stop();
+    if (animate && !controller.isAnimating) {
+      controller.repeat();
+    } else if (!animate && controller.isAnimating) {
+      controller.stop();
     }
   }
 
@@ -70,13 +77,14 @@ class _DataCenterHistoryPageState extends State<DataCenterHistoryPage>
 
   @override
   void dispose() {
-    _ambientController.dispose();
+    _ambientController?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final isBaseCamp = BaseCampPresentation.isActive(context);
+    final controller = _ambientController;
     final scaffold = Scaffold(
       backgroundColor: isBaseCamp ? null : Colors.transparent,
       appBar: AppBar(
@@ -88,8 +96,10 @@ class _DataCenterHistoryPageState extends State<DataCenterHistoryPage>
         leading: const ActionableBackButton(),
         title: isBaseCamp
             ? const Text('HISTORY')
+            : controller == null
+            ? HistoryMemoryModuleTitle(variant: _selection.title, seconds: 0)
             : AnimatedBuilder(
-                animation: _ambientController,
+                animation: controller,
                 builder: (context, _) => HistoryMemoryModuleTitle(
                   variant: _selection.title,
                   seconds: _dataVaultSeconds,
@@ -104,16 +114,17 @@ class _DataCenterHistoryPageState extends State<DataCenterHistoryPage>
         child: scaffold,
       );
     }
+    if (controller == null) return scaffold;
     return Stack(
       fit: StackFit.expand,
       children: [
         RepaintBoundary(
           child: AnimatedBuilder(
-            animation: _ambientController,
+            animation: controller,
             builder: (context, _) => CustomPaint(
               key: const ValueKey('history-ambient-dataVault'),
               painter: _HistoryAmbientPainter(
-                phase: _ambientController.value,
+                phase: controller.value,
                 dataVaultSeconds:
                     (widget.dataVaultSimulationTime?.inMicroseconds ??
                         _dataVaultClock.elapsedMicroseconds) /

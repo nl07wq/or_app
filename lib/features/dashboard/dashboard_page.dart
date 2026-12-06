@@ -31,6 +31,7 @@ import '../../core/services/system_diagnostics.dart';
 import '../../core/services/touch_ripple_audio.dart';
 import '../../core/widgets/confirmed_log_message.dart';
 import '../../core/widgets/holographic_ambient_background.dart';
+import '../../core/widgets/presentation_capabilities.dart';
 import '../../core/widgets/global_touch_ripple.dart';
 import '../../core/state/app_initialization_state.dart';
 
@@ -994,6 +995,13 @@ class _DashboardPageState extends State<DashboardPage> {
     if (_topBandPinned != topBandPinned) {
       setState(() => _topBandPinned = topBandPinned);
     }
+    if (!DeviceSettingsController
+        .instance
+        .value
+        .presentationTheme
+        .decorativeEffects) {
+      return;
+    }
     if (_wildlifeMeasurementQueued || !mounted) return;
     _wildlifeMeasurementQueued = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1056,7 +1064,11 @@ class _DashboardPageState extends State<DashboardPage> {
                             shadowColor: Colors.transparent,
                             scrolledUnderElevation: 0,
                             leadingWidth: 56,
-                            leading: isBaseCamp
+                            leading:
+                                isBaseCamp ||
+                                    !PresentationCapabilities.decorationsOf(
+                                      context,
+                                    )
                                 ? null
                                 : ValueListenableBuilder<DeviceSettings>(
                                     valueListenable:
@@ -1080,7 +1092,13 @@ class _DashboardPageState extends State<DashboardPage> {
                             builder: (context, dashboardConstraints) {
                               final useLargeLayout =
                                   dashboardConstraints.maxWidth >= 900;
-                              if (!isBaseCamp) _scheduleWildlifeMeasurement();
+                              final decorations =
+                                  PresentationCapabilities.decorationsOf(
+                                    context,
+                                  );
+                              if (!isBaseCamp && decorations) {
+                                _scheduleWildlifeMeasurement();
+                              }
                               final fallbackStageRect = Rect.fromLTWH(
                                 AppSpacing.lg,
                                 dashboardConstraints.maxHeight -
@@ -1093,26 +1111,28 @@ class _DashboardPageState extends State<DashboardPage> {
                               return Stack(
                                 key: _dashboardViewportKey,
                                 children: [
-                                  ValueListenableBuilder<DeviceSettings>(
-                                    valueListenable:
-                                        DeviceSettingsController.instance,
-                                    builder: (context, settings, _) =>
-                                        Positioned.fill(
-                                          child: HolographicAmbientBackground(
-                                            key: const ValueKey(
-                                              'dashboard-page-ambient',
+                                  if (decorations)
+                                    ValueListenableBuilder<DeviceSettings>(
+                                      valueListenable:
+                                          DeviceSettingsController.instance,
+                                      builder: (context, settings, _) =>
+                                          Positioned.fill(
+                                            child: HolographicAmbientBackground(
+                                              key: const ValueKey(
+                                                'dashboard-page-ambient',
+                                              ),
+                                              painterKey: const ValueKey(
+                                                'dashboard-page-ambient-painter',
+                                              ),
+                                              enabled: settings
+                                                  .ambientCircuitEnabled,
+                                              routes:
+                                                  dashboardPageCircuitRoutes,
+                                              trafficScenarios:
+                                                  dashboardPageCircuitTrafficScenarios,
                                             ),
-                                            painterKey: const ValueKey(
-                                              'dashboard-page-ambient-painter',
-                                            ),
-                                            enabled:
-                                                settings.ambientCircuitEnabled,
-                                            routes: dashboardPageCircuitRoutes,
-                                            trafficScenarios:
-                                                dashboardPageCircuitTrafficScenarios,
                                           ),
-                                        ),
-                                  ),
+                                    ),
                                   ListView(
                                     key: const ValueKey(
                                       'dashboard-scroll-view',
@@ -1229,7 +1249,7 @@ class _DashboardPageState extends State<DashboardPage> {
                                       child:
                                           const _DashboardPinnedTopBandGlass(),
                                     ),
-                                  if (!isBaseCamp)
+                                  if (!isBaseCamp && decorations)
                                     ValueListenableBuilder<DeviceSettings>(
                                       valueListenable:
                                           DeviceSettingsController.instance,
@@ -1458,9 +1478,10 @@ class _DashboardHolographicOuterSurface extends StatelessWidget {
           child: Stack(
             fit: StackFit.passthrough,
             children: [
-              Positioned.fill(
-                child: HolographicScanlineOverlay(key: scanlineKey),
-              ),
+              if (PresentationCapabilities.decorationsOf(context))
+                Positioned.fill(
+                  child: HolographicScanlineOverlay(key: scanlineKey),
+                ),
               Padding(padding: AppSpacing.cardPadding, child: child),
             ],
           ),
@@ -1721,7 +1742,8 @@ class _DashboardSchedulePilotSurface extends StatelessWidget {
           child: Stack(
             fit: StackFit.passthrough,
             children: [
-              const Positioned.fill(child: HolographicScanlineOverlay()),
+              if (PresentationCapabilities.decorationsOf(context))
+                const Positioned.fill(child: HolographicScanlineOverlay()),
               Padding(
                 padding: const EdgeInsets.all(AppSpacing.md),
                 child: child,
@@ -2534,6 +2556,7 @@ class _DailyCommandAmbientMonitor extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = _monitorColorFor(status);
+    final decorations = PresentationCapabilities.decorationsOf(context);
     return Container(
       key: const ValueKey('daily-command-ambient-monitor'),
       decoration: BoxDecoration(
@@ -2562,7 +2585,17 @@ class _DailyCommandAmbientMonitor extends StatelessWidget {
               right: DailyCommandAmbientHudGeometry.horizontalPadding,
               top: DailyCommandAmbientHudGeometry.verticalPadding,
               height: OperationAmbientAnimation.height,
-              child: OperationAmbientAnimation(status: status),
+              child: decorations
+                  ? OperationAmbientAnimation(status: status)
+                  : Center(
+                      child: Icon(
+                        Icons.circle,
+                        color: color,
+                        size: 12,
+                        semanticLabel:
+                            status?.name ?? 'Operation status unavailable',
+                      ),
+                    ),
             ),
             Positioned(
               key: const ValueKey('daily-command-ambient-monitor-identifier'),
@@ -4374,7 +4407,8 @@ class _DashboardNeonBrandMarkState extends State<_DashboardNeonBrandMark>
   void didChangeDependencies() {
     super.didChangeDependencies();
     final reducedMotion =
-        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+        !PresentationCapabilities.decorationsOf(context) ||
+        (MediaQuery.maybeOf(context)?.disableAnimations ?? false);
     final tickerEnabled = TickerMode.valuesOf(context).enabled;
     if (_dependenciesReady &&
         _reducedMotion == reducedMotion &&

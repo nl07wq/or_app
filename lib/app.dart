@@ -13,6 +13,7 @@ import 'core/services/startup_initialization_service.dart';
 import 'core/theme/app_theme.dart';
 import 'core/widgets/boot_sequence.dart';
 import 'core/widgets/startup_gate.dart';
+import 'core/widgets/presentation_capabilities.dart';
 import 'core/widgets/loading/or_loading_theme.dart';
 
 import 'features/dashboard/dashboard_page.dart';
@@ -22,6 +23,7 @@ import 'features/morning/morning_page.dart';
 import 'features/food/food_page.dart';
 import 'features/activity/activity_page.dart';
 import 'features/training/training_page.dart';
+import 'features/training/widgets/training_ambient_comparison.dart';
 import 'features/training/data_center_training_history_page.dart';
 import 'features/command_center/pages/command_center_page.dart';
 import 'features/body_history/pages/body_history_page.dart';
@@ -71,7 +73,9 @@ class _PresentationEntry extends StatelessWidget {
   Widget build(BuildContext context) => ValueListenableBuilder<DeviceSettings>(
     valueListenable: DeviceSettingsController.instance,
     builder: (context, settings, _) => KeyedSubtree(
-      key: ValueKey(settings.presentationTheme),
+      key: ValueKey(
+        settings.presentationTheme == AppPresentationTheme.baseCamp,
+      ),
       child: settings.presentationTheme == AppPresentationTheme.baseCamp
           ? BaseCampScreenEntry(screen: screen, child: child)
           : child,
@@ -94,7 +98,9 @@ class _DashboardPresentationEntry extends StatelessWidget {
   Widget build(BuildContext context) => ValueListenableBuilder<DeviceSettings>(
     valueListenable: DeviceSettingsController.instance,
     builder: (context, settings, _) => KeyedSubtree(
-      key: ValueKey(settings.presentationTheme),
+      key: ValueKey(
+        settings.presentationTheme == AppPresentationTheme.baseCamp,
+      ),
       child: settings.presentationTheme == AppPresentationTheme.baseCamp
           ? BaseCampScreenEntry(
               screen: screen,
@@ -124,11 +130,18 @@ class _OperationRebootAppState extends State<OperationRebootApp>
   late final StartupInitializationService _initializationService;
   String? _lastInitializationMode;
   bool _appBuildRecorded = false;
+  late bool _decorationsEnabled;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _decorationsEnabled = DeviceSettingsController
+        .instance
+        .value
+        .presentationTheme
+        .decorativeEffects;
+    DeviceSettingsController.instance.addListener(_releaseClassicAmbient);
     SystemDiagnostics.instance.recordLifecycleState(
       WidgetsBinding.instance.lifecycleState?.name ?? 'unknown',
     );
@@ -180,9 +193,22 @@ class _OperationRebootAppState extends State<OperationRebootApp>
     );
   }
 
+  void _releaseClassicAmbient() {
+    final enabled = DeviceSettingsController
+        .instance
+        .value
+        .presentationTheme
+        .decorativeEffects;
+    if (_decorationsEnabled && !enabled) {
+      KineticBackgroundReadiness.releaseForClassic();
+    }
+    _decorationsEnabled = enabled;
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    DeviceSettingsController.instance.removeListener(_releaseClassicAmbient);
     StartupDiagnostic.instance.record('FLUTTER', 'APP_ROOT_DISPOSE');
     _initializationService.controller.removeListener(
       _recordInitializationState,
@@ -233,41 +259,47 @@ class _OperationRebootAppState extends State<OperationRebootApp>
               data: const OrLoadingThemeData(),
               child: MediaQuery(
                 data: resolvedMediaQuery,
-                child: GlobalTouchRipple(
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      StartupGate(
-                        service: _initializationService,
-                        showBootSequence: true,
-                        onBootEvent: widget.onBootEvent,
-                        bootPresentationBuilder:
-                            settings.presentationTheme ==
-                                AppPresentationTheme.baseCamp
-                            ? (
-                                context,
-                                initialization,
-                                fallbackBuilder,
-                                onPresentationReleased,
-                                onEvent,
-                              ) => BaseCampBootSequenceGate(
-                                initialization: initialization,
-                                fallbackBuilder: fallbackBuilder,
-                                onPresentationReleased: onPresentationReleased,
-                                onEvent: onEvent,
-                              )
-                            : null,
-                        child: child ?? const SizedBox.shrink(),
-                      ),
-                      if (settings.brightness < 1)
-                        IgnorePointer(
-                          child: ColoredBox(
-                            color: Colors.black.withValues(
-                              alpha: (1 - settings.brightness) * .55,
+                child: PresentationCapabilities(
+                  decorativeEffects:
+                      settings.presentationTheme.decorativeEffects,
+                  child: GlobalTouchRipple(
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        StartupGate(
+                          service: _initializationService,
+                          showBootSequence:
+                              settings.presentationTheme.decorativeEffects,
+                          onBootEvent: widget.onBootEvent,
+                          bootPresentationBuilder:
+                              settings.presentationTheme ==
+                                  AppPresentationTheme.baseCamp
+                              ? (
+                                  context,
+                                  initialization,
+                                  fallbackBuilder,
+                                  onPresentationReleased,
+                                  onEvent,
+                                ) => BaseCampBootSequenceGate(
+                                  initialization: initialization,
+                                  fallbackBuilder: fallbackBuilder,
+                                  onPresentationReleased:
+                                      onPresentationReleased,
+                                  onEvent: onEvent,
+                                )
+                              : null,
+                          child: child ?? const SizedBox.shrink(),
+                        ),
+                        if (settings.brightness < 1)
+                          IgnorePointer(
+                            child: ColoredBox(
+                              color: Colors.black.withValues(
+                                alpha: (1 - settings.brightness) * .55,
+                              ),
                             ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),

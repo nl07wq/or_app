@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import '../../../core/widgets/presentation_capabilities.dart';
 
 import '../../../core/widgets/dashboard_glass_card.dart';
 
@@ -89,7 +90,8 @@ class _ActivityMechanicalCounterTitleState
   void didChangeDependencies() {
     super.didChangeDependencies();
     final reducedMotion =
-        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+        !PresentationCapabilities.decorationsOf(context) ||
+        (MediaQuery.maybeOf(context)?.disableAnimations ?? false);
     if (reducedMotion) {
       _motionEnabled = false;
       _entryEventTimer?.cancel();

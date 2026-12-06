@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/widgets/presentation_capabilities.dart';
 
 import '../../core/theme/app_spacing.dart';
 import '../../core/widgets/operation_button.dart';
@@ -41,7 +42,12 @@ class _TrainingPageState extends State<TrainingPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_isBaseCampEntry) return;
+    if (_isBaseCampEntry || !PresentationCapabilities.decorationsOf(context)) {
+      ++_preparationGeneration;
+      _backgroundReady = false;
+      _backgroundFailed = false;
+      return;
+    }
     if (_backgroundReady || _backgroundFailed) return;
     _prepareBackground();
   }
@@ -69,7 +75,8 @@ class _TrainingPageState extends State<TrainingPage> {
     final horizontalPadding = mediaQuery.size.width < 360 ? 4.0 : AppSpacing.lg;
     final contentTopPadding =
         mediaQuery.padding.top + kToolbarHeight + AppSpacing.lg;
-    if (!_backgroundReady && !_backgroundFailed) {
+    final showAmbient = PresentationCapabilities.decorationsOf(context);
+    if (showAmbient && !_backgroundReady && !_backgroundFailed) {
       return const Scaffold(
         backgroundColor: Color(0xff030914),
         body: OrLoadingSurface(
@@ -109,7 +116,8 @@ class _TrainingPageState extends State<TrainingPage> {
             // KINETIC ENGINE is a fixed viewport ambient. Its reference image
             // is authored at the matching portrait ratio, while only the
             // foreground content below scrolls.
-            TrainingAmbientComparison(variant: _ambientVariant),
+            if (showAmbient)
+              TrainingAmbientComparison(variant: _ambientVariant),
             SingleChildScrollView(
               padding: EdgeInsets.fromLTRB(
                 horizontalPadding,
@@ -122,13 +130,14 @@ class _TrainingPageState extends State<TrainingPage> {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      TrainingAmbientComparisonSelector(
-                        selected: _ambientVariant,
-                        onChanged: (variant) {
-                          if (variant == _ambientVariant) return;
-                          setState(() => _ambientVariant = variant);
-                        },
-                      ),
+                      if (showAmbient)
+                        TrainingAmbientComparisonSelector(
+                          selected: _ambientVariant,
+                          onChanged: (variant) {
+                            if (variant == _ambientVariant) return;
+                            setState(() => _ambientVariant = variant);
+                          },
+                        ),
                       AppSpacing.gapMD,
                       const SectionHeader(
                         icon: Icons.fitness_center,

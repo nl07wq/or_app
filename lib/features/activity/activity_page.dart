@@ -207,7 +207,7 @@ class _ActivityPageState extends State<ActivityPage> {
             : null,
         title: const ActivityMechanicalCounterTitle(),
       ),
-      ambient: const ActivityAmbientBackground(),
+      ambient: (_) => const ActivityAmbientBackground(),
       body: SingleChildScrollView(
         padding: EdgeInsets.fromLTRB(
           AppSpacing.lg,

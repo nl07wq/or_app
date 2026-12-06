@@ -62,7 +62,7 @@ class _MorningPageState extends State<MorningPage> {
         leading: Navigator.canPop(context) ? const StatusCrtBackButton() : null,
         title: const StatusCrtMonitorTitle(),
       ),
-      ambient: const StatusAmbientBackground(),
+      ambient: (_) => const StatusAmbientBackground(),
       body: SingleChildScrollView(
         // Keep the pre-existing content origin below the AppBar while the
         // ambient itself paints through the status bar and CRT display.

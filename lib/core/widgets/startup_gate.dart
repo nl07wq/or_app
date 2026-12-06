@@ -98,6 +98,14 @@ class _StartupGateState extends State<StartupGate> {
   }
 
   @override
+  void didUpdateWidget(covariant StartupGate oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.showBootSequence && !widget.showBootSequence) {
+      _bootPresentationMounted = false;
+    }
+  }
+
+  @override
   void dispose() {
     StartupDiagnostic.instance.record('FLUTTER', 'STARTUP_GATE_DISPOSE');
     super.dispose();

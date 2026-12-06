@@ -73,7 +73,7 @@ class _ActivityHistoryPageState extends State<ActivityHistoryPage> {
               ? const Text('ACTIVITY RECORD')
               : const ActivityMechanicalCounterTitle(title: 'ACTIVITY RECORD'),
         ),
-        ambient: baseCamp
+        ambient: (_) => baseCamp
             ? const SizedBox.shrink()
             : const ActivityAmbientBackground(),
         body: FutureBuilder<List<ActivityData>>(

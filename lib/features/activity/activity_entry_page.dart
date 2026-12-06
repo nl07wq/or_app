@@ -708,7 +708,7 @@ class _ActivityEntryPageState extends State<ActivityEntryPage> {
                   mode: ActivityMechanicalCounterMode.entry,
                 ),
         ),
-        ambient: baseCamp
+        ambient: (_) => baseCamp
             ? const SizedBox.shrink()
             : const ActivityAmbientBackground(),
         body: switch (_mode) {
