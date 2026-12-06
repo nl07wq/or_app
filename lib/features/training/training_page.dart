@@ -28,7 +28,6 @@ class TrainingPage extends StatefulWidget {
 }
 
 class _TrainingPageState extends State<TrainingPage> {
-  TrainingAmbientVariant _ambientVariant = TrainingAmbientVariant.kineticEngine;
   var _backgroundReady = KineticBackgroundReadiness.isReady;
   var _backgroundFailed = false;
   var _preparationGeneration = 0;
@@ -117,7 +116,10 @@ class _TrainingPageState extends State<TrainingPage> {
             // is authored at the matching portrait ratio, while only the
             // foreground content below scrolls.
             if (showAmbient)
-              TrainingAmbientComparison(variant: _ambientVariant),
+              const TrainingAmbientComparison(
+                variant: TrainingAmbientVariant.kineticEngine,
+                optimizeKinetic: true,
+              ),
             SingleChildScrollView(
               padding: EdgeInsets.fromLTRB(
                 horizontalPadding,
@@ -130,15 +132,7 @@ class _TrainingPageState extends State<TrainingPage> {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (showAmbient)
-                        TrainingAmbientComparisonSelector(
-                          selected: _ambientVariant,
-                          onChanged: (variant) {
-                            if (variant == _ambientVariant) return;
-                            setState(() => _ambientVariant = variant);
-                          },
-                        ),
-                      AppSpacing.gapMD,
+                      if (!showAmbient) AppSpacing.gapMD,
                       const SectionHeader(
                         icon: Icons.fitness_center,
                         title: 'MANUAL ENTRY',

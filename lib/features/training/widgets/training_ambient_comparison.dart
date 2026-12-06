@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -452,6 +453,131 @@ class KineticEngineStaticGeometry {
   final List<KineticMechanicalCoverGeometry> mechanicalCovers;
 }
 
+typedef _RasterProfile = ({Size size, double dpr});
+typedef _RasterSpec = ({Rect bounds, void Function(Canvas) draw});
+
+class _KineticRasterGroup {
+  _KineticRasterGroup(this.images, this.bytes, this.profiles);
+  final Map<String, ({ui.Image image, Rect bounds})> images;
+  final int bytes;
+  final Map<String, Path> profiles;
+}
+
+/// Owns only images produced by this renderer. Painters look up each group at
+/// paint time, so an evicted group is never retained by an inactive route.
+class _KineticRasterCache {
+  static const limit = 48 * 1024 * 1024;
+  static final changed = ValueNotifier<int>(0);
+  static final _groups = <_RasterProfile, _KineticRasterGroup>{};
+  static final _unavailable = <_RasterProfile>{};
+  static _RasterProfile? _preparing;
+  static int _bytes = 0;
+  static int _epoch = 0;
+
+  static _KineticRasterGroup? lookup(_RasterProfile profile) {
+    final group = _groups.remove(profile);
+    if (group != null) _groups[profile] = group;
+    return group;
+  }
+
+  static void _dispose(_KineticRasterGroup group) {
+    for (final raster in group.images.values) {
+      raster.image.dispose();
+    }
+    _bytes -= group.bytes;
+  }
+
+  static void clear() {
+    _epoch++;
+    for (final group in _groups.values) {
+      _dispose(group);
+    }
+    _groups.clear();
+    _unavailable.clear();
+  }
+
+  static void prepare(
+    _RasterProfile profile,
+    Map<String, _RasterSpec> Function(Map<String, Path>) makeSpecs,
+    bool Function() isActive,
+  ) {
+    if (_preparing != null || _unavailable.contains(profile)) return;
+    _preparing = profile;
+    final epoch = _epoch;
+    SchedulerBinding.instance.addPostFrameCallback((_) async {
+      final images = <String, ({ui.Image image, Rect bounds})>{};
+      final profiles = <String, Path>{};
+      var allocated = 0;
+      try {
+        if (epoch != _epoch || !isActive()) return;
+        final specs = makeSpecs(profiles);
+        final cost = specs.values.fold<int>(
+          0,
+          (sum, spec) => sum + _specBytes(spec, profile.dpr),
+        );
+        if (cost > limit) {
+          _reject(profile);
+          return;
+        }
+        while (_groups.length >= 3 || _bytes + cost > limit) {
+          _dispose(_groups.remove(_groups.keys.first)!);
+        }
+        for (final entry in specs.entries) {
+          if (epoch != _epoch || !isActive()) return;
+          final rect = entry.value.bounds;
+          final pixelWidth = (rect.width * profile.dpr).ceil();
+          final pixelHeight = (rect.height * profile.dpr).ceil();
+          final bounds = Rect.fromLTWH(
+            rect.left,
+            rect.top,
+            pixelWidth / profile.dpr,
+            pixelHeight / profile.dpr,
+          );
+          final recorder = ui.PictureRecorder();
+          final canvas = Canvas(recorder)
+            ..scale(profile.dpr)
+            ..translate(-bounds.left, -bounds.top);
+          entry.value.draw(canvas);
+          final picture = recorder.endRecording();
+          try {
+            final image = await picture.toImage(pixelWidth, pixelHeight);
+            images[entry.key] = (image: image, bounds: bounds);
+            final bytes = image.width * image.height * 4;
+            allocated += bytes;
+            _bytes += bytes;
+          } finally {
+            picture.dispose();
+          }
+        }
+        if (epoch == _epoch && isActive()) {
+          _groups[profile] = _KineticRasterGroup(
+            Map.of(images),
+            allocated,
+            profiles,
+          );
+          images.clear();
+        }
+      } catch (_) {
+        if (epoch == _epoch) _reject(profile);
+      } finally {
+        if (images.isNotEmpty) {
+          _dispose(_KineticRasterGroup(images, allocated, profiles));
+        }
+        _preparing = null;
+        changed.value++;
+      }
+    });
+  }
+
+  static void _reject(_RasterProfile profile) {
+    _unavailable.add(profile);
+    if (_unavailable.length > 3) _unavailable.remove(_unavailable.first);
+  }
+
+  static int _specBytes(_RasterSpec spec, double dpr) =>
+      (spec.bounds.width * dpr).ceil() * (spec.bounds.height * dpr).ceil() * 4;
+}
+
 class TrainingAmbientComparison extends StatefulWidget {
   const TrainingAmbientComparison({
     super.key,
@@ -461,7 +587,20 @@ class TrainingAmbientComparison extends StatefulWidget {
     this.showKineticImage = true,
     this.kineticDiagnosticMode,
     this.kineticCompositeStrategy,
+    this.optimizeKinetic = false,
   });
+  final bool optimizeKinetic;
+
+  @visibleForTesting
+  static int get kineticRasterBytes => _KineticRasterCache._bytes;
+  @visibleForTesting
+  static int get kineticRasterProfiles => _KineticRasterCache._groups.length;
+  @visibleForTesting
+  static bool hasKineticRaster(Size size, double dpr) => _KineticRasterCache
+      ._groups
+      .containsKey((size: size, dpr: math.max(2.0, dpr)));
+  @visibleForTesting
+  static int get mechanicalPaints => _TrainingAmbientPainter._paintCount;
   final TrainingAmbientVariant variant;
   final double? debugTime;
 
@@ -1189,9 +1328,24 @@ class TrainingAmbientComparison extends StatefulWidget {
 class _TrainingAmbientComparisonState extends State<TrainingAmbientComparison>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   Ticker? _ticker;
+  static int _optimizedOwners = 0;
+  bool _ownsRasterCache = false;
   final KineticActiveClock _machineClock = KineticActiveClock();
   final ValueNotifier<double> _mechanicalTime = ValueNotifier<double>(0);
   Duration? _lastTickerElapsed;
+  Duration? _lastUpdate;
+  bool _routeVisible = true;
+  bool _active = true;
+  _TrainingAmbientPainter? _painter;
+  Animation<double>? _routeAnimation;
+  double? _painterDpr;
+  bool get _optimized =>
+      widget.optimizeKinetic &&
+      widget.variant == TrainingAmbientVariant.kineticEngine &&
+      widget.kineticCompositeStrategy == null &&
+      !((kDebugMode || kProfileMode) &&
+          Uri.base.queryParameters.containsKey('kinetic_composite')) &&
+      _diagnosticMode == KineticDiagnosticMode.composite;
   ImageStream? _imageStream;
   ImageStreamListener? _imageListener;
   var _imageFailed = false;
@@ -1226,6 +1380,8 @@ class _TrainingAmbientComparisonState extends State<TrainingAmbientComparison>
   @override
   void initState() {
     super.initState();
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _active = lifecycle == null || lifecycle == AppLifecycleState.resumed;
     WidgetsBinding.instance.addObserver(this);
     KineticFirstFrameInstrumentation.ambientInit(
       _diagnosticMode,
@@ -1245,7 +1401,11 @@ class _TrainingAmbientComparisonState extends State<TrainingAmbientComparison>
   }
 
   void _startTicker() {
-    if (_tickerStartRequested || !_usesMechanicalTicker) return;
+    if (_tickerStartRequested ||
+        !_usesMechanicalTicker ||
+        (_optimized && (!_routeVisible || !_active))) {
+      return;
+    }
     _tickerStartRequested = true;
     KineticFirstFrameInstrumentation.tickerStarted();
     _ticker?.start();
@@ -1263,11 +1423,34 @@ class _TrainingAmbientComparisonState extends State<TrainingAmbientComparison>
   void _onFrame(Duration elapsed) {
     _lastTickerElapsed = elapsed;
     _machineClock.advance(elapsed);
+    final last = _lastUpdate;
+    if (_optimized && last != null && (elapsed - last).inMicroseconds < 33333) {
+      return;
+    }
+    _lastUpdate = elapsed;
     if (mounted) _mechanicalTime.value = _machineClock.elapsedSeconds;
+  }
+
+  void _pauseTicker() {
+    _machineClock.pause(_lastTickerElapsed ?? Duration.zero);
+    _ticker?.stop();
+    _tickerStartRequested = false;
+    _lastUpdate = null;
+    _lastTickerElapsed = null;
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _active = state == AppLifecycleState.resumed;
+    if (_optimized) {
+      if (!_active) {
+        _pauseTicker();
+      } else if (_routeVisible && !(_ticker?.isActive ?? false)) {
+        _machineClock.resume();
+        _startTicker();
+      }
+      return;
+    }
     switch (state) {
       case AppLifecycleState.resumed:
         _machineClock.resume();
@@ -1294,6 +1477,25 @@ class _TrainingAmbientComparisonState extends State<TrainingAmbientComparison>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (_optimized) {
+      _routeAnimation = ModalRoute.of(context)?.animation;
+      if (!_ownsRasterCache) {
+        _optimizedOwners++;
+        _ownsRasterCache = true;
+      }
+      final visible =
+          TickerMode.valuesOf(context).enabled &&
+          (ModalRoute.isCurrentOf(context) ?? true);
+      if (_routeVisible != visible) {
+        _routeVisible = visible;
+        if (!visible) {
+          _pauseTicker();
+        } else if (_active) {
+          _machineClock.resume();
+          _startTicker();
+        }
+      }
+    }
     if (widget.variant == TrainingAmbientVariant.kineticEngine &&
         _showsKineticImage) {
       _resolveKineticImage();
@@ -1303,6 +1505,11 @@ class _TrainingAmbientComparisonState extends State<TrainingAmbientComparison>
   @override
   void didUpdateWidget(covariant TrainingAmbientComparison oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.debugTime != widget.debugTime ||
+        oldWidget.variant != widget.variant ||
+        oldWidget.optimizeKinetic != widget.optimizeKinetic) {
+      _painter = null;
+    }
     if (oldWidget.kineticImageProvider != widget.kineticImageProvider ||
         oldWidget.showKineticImage != widget.showKineticImage ||
         oldWidget.kineticDiagnosticMode != widget.kineticDiagnosticMode ||
@@ -1352,6 +1559,10 @@ class _TrainingAmbientComparisonState extends State<TrainingAmbientComparison>
     _stopImageListening();
     _ticker?.dispose();
     _mechanicalTime.dispose();
+    if (_ownsRasterCache) {
+      _optimizedOwners--;
+      if (_optimizedOwners == 0) _KineticRasterCache.clear();
+    }
     super.dispose();
   }
 
@@ -1375,6 +1586,15 @@ class _TrainingAmbientComparisonState extends State<TrainingAmbientComparison>
       if (!mounted) return;
       _tryStartTicker();
     });
+  }
+
+  bool _canPrepareRasters() {
+    if (!mounted || !_routeVisible || !_active) return false;
+    final animation = _routeAnimation;
+    // Let the ready WebP and controls present before allocating raster images.
+    // The existing mechanical clock drives this without a second scheduler.
+    return (animation == null || animation.isCompleted) &&
+        (widget.debugTime != null || _machineClock.elapsedSeconds >= 1);
   }
 
   Widget _fallbackLayer() {
@@ -1419,24 +1639,49 @@ class _TrainingAmbientComparisonState extends State<TrainingAmbientComparison>
         : image;
   }
 
-  Widget _mechanicalLayer() => ValueListenableBuilder<double>(
-    valueListenable: _mechanicalTime,
-    builder: (context, elapsed, _) => RepaintBoundary(
-      key: const ValueKey('kinetic-mechanical-boundary'),
-      child: CustomPaint(
-        key: const ValueKey('kinetic-engine-mechanical-painter'),
-        painter: _TrainingAmbientPainter(
+  Widget _mechanicalLayer() {
+    if (_optimized) {
+      // Rotating single-sampled edges at DPR 1 blurs the narrow outlines.
+      final dpr = math.max(2.0, MediaQuery.devicePixelRatioOf(context));
+      if (_painter == null || _painterDpr != dpr) {
+        _painterDpr = dpr;
+        _painter = _TrainingAmbientPainter(
           variant: widget.variant,
-          time: widget.debugTime ?? elapsed,
-          onFirstKineticPaint:
-              widget.variant == TrainingAmbientVariant.kineticEngine
-              ? _onStaticMechanicalPaint
-              : null,
+          timeAtRest: widget.debugTime ?? 0,
+          onFirstKineticPaint: _onStaticMechanicalPaint,
+          clock: widget.debugTime == null ? _mechanicalTime : null,
+          rasterDpr: dpr,
+          canPrepare: _canPrepareRasters,
+        );
+      }
+      return RepaintBoundary(
+        key: const ValueKey('kinetic-mechanical-boundary'),
+        child: CustomPaint(
+          key: const ValueKey('kinetic-engine-mechanical-painter'),
+          painter: _painter,
+          child: const SizedBox.expand(),
         ),
-        child: const SizedBox.expand(),
+      );
+    }
+    return ValueListenableBuilder<double>(
+      valueListenable: _mechanicalTime,
+      builder: (context, elapsed, _) => RepaintBoundary(
+        key: const ValueKey('kinetic-mechanical-boundary'),
+        child: CustomPaint(
+          key: const ValueKey('kinetic-engine-mechanical-painter'),
+          painter: _TrainingAmbientPainter(
+            variant: widget.variant,
+            timeAtRest: widget.debugTime ?? elapsed,
+            onFirstKineticPaint:
+                widget.variant == TrainingAmbientVariant.kineticEngine
+                ? _onStaticMechanicalPaint
+                : null,
+          ),
+          child: const SizedBox.expand(),
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1660,13 +1905,25 @@ class _KineticFirstFrameFallbackPainter extends CustomPainter {
 }
 
 class _TrainingAmbientPainter extends CustomPainter {
-  const _TrainingAmbientPainter({
+  static int _paintCount = 0;
+  _TrainingAmbientPainter({
     required this.variant,
-    required this.time,
+    required this.timeAtRest,
     this.onFirstKineticPaint,
-  });
+    this.clock,
+    this.rasterDpr,
+    this.canPrepare,
+  }) : super(
+         repaint: rasterDpr == null
+             ? clock
+             : clock ?? _KineticRasterCache.changed,
+       );
   final TrainingAmbientVariant variant;
-  final double time;
+  final double timeAtRest;
+  final ValueListenable<double>? clock;
+  final double? rasterDpr;
+  final bool Function()? canPrepare;
+  double get time => clock?.value ?? timeAtRest;
   final VoidCallback? onFirstKineticPaint;
 
   @override
@@ -1679,6 +1936,7 @@ class _TrainingAmbientPainter extends CustomPainter {
         );
         _flux(canvas, size);
       case TrainingAmbientVariant.kineticEngine:
+        if (kDebugMode) _paintCount++;
         onFirstKineticPaint?.call();
         _engine(canvas, size);
       case TrainingAmbientVariant.vectorImpulse:
@@ -1776,6 +2034,112 @@ class _TrainingAmbientPainter extends CustomPainter {
     }
   }
 
+  static final _rasterPaint = Paint()..filterQuality = FilterQuality.low;
+  static final _fixedOffsetShadow = [
+    Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.3
+      ..color = const Color(0x99030a24),
+    Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.3
+      ..color = const Color(0x44010a1f),
+  ];
+
+  void _drawRaster(Canvas canvas, ui.Image image, Rect bounds, [Paint? paint]) {
+    canvas.drawImageRect(
+      image,
+      Offset.zero & Size(image.width.toDouble(), image.height.toDouble()),
+      bounds,
+      paint ?? _rasterPaint,
+    );
+  }
+
+  bool _drawCached(Canvas canvas, _KineticRasterGroup? rasters, String id) {
+    final raster = rasters?.images[id];
+    if (raster == null) return false;
+    _drawRaster(canvas, raster.image, raster.bounds);
+    return true;
+  }
+
+  Map<String, _RasterSpec> _rasterSpecs(
+    Size size,
+    KineticEngineStaticGeometry geometry,
+    Map<String, Path> profiles,
+  ) {
+    final specs = <String, _RasterSpec>{};
+    for (final (gears, background) in [
+      (geometry.backgroundGears, true),
+      (geometry.primaryGears, false),
+    ]) {
+      for (final (index, gear) in gears.indexed) {
+        final bounds = Rect.fromCircle(
+          center: gear.center,
+          radius: gear.tipRadius + 5,
+        );
+        final profile = _toothProfile(
+          gear.center,
+          gear.toothCount,
+          gear.rootRadius,
+          gear.tipRadius,
+          0,
+        );
+        profiles[gear.id] = profile;
+        // Keep the stationary lighting and its interaction with cutouts in
+        // the reference renderer. Cache the remaining rotating body.
+        specs[gear.id] = (
+          bounds: bounds,
+          draw: (canvas) => _gearBody(
+            canvas,
+            gear,
+            0,
+            index,
+            profile,
+            background: background,
+            includeDirectionalShade: false,
+          ),
+        );
+        if (!background) {
+          specs['glow:${gear.id}'] = (
+            bounds: Rect.fromCircle(
+              center: gear.center,
+              radius:
+                  gear.pitchRadius * .31 +
+                  4 * math.max(2.2, gear.module * 2.4) +
+                  2,
+            ),
+            draw: (canvas) => _outerGlow(canvas, gear, Colors.white),
+          );
+        }
+      }
+    }
+    final byId = {for (final gear in geometry.primaryGears) gear.id: gear};
+    final middle = byId['mid-crown']!;
+    final right = byId['right-crown']!;
+    final supports = Rect.fromPoints(middle.center, right.center)
+        .inflate(math.max(middle.module, right.module) * 125)
+        .intersect(Offset.zero & size);
+    specs['supports'] = (
+      bounds: supports,
+      draw: (canvas) {
+        _reportSyncSupports(canvas, byId['mid-crown']!);
+        _reportSyncCoveredBearingCap(canvas, byId['mid-crown']!);
+        _recordRockerRootSupport(canvas, byId['right-crown']!);
+      },
+    );
+    final covers = geometry.mechanicalCovers
+        .map((cover) => cover.bounds)
+        .reduce((a, b) => a.expandToInclude(b))
+        .inflate(32)
+        .intersect(Offset.zero & size);
+    specs['covers'] = (
+      bounds: covers,
+      draw: (canvas) =>
+          _mechanicalCovers(canvas, size, geometry.mechanicalCovers),
+    );
+    return specs;
+  }
+
   void _engine(Canvas canvas, Size size) {
     final staticGeometry = TrainingAmbientComparison.kineticStaticGeometryFor(
       size,
@@ -1784,6 +2148,23 @@ class _TrainingAmbientPainter extends CustomPainter {
     final backgroundGears = staticGeometry.backgroundGears;
     final byId = {for (final gear in gears) gear.id: gear};
     final drivePhase = TrainingAmbientComparison.kineticDrivePhase(time);
+    final dpr = rasterDpr;
+    final profile = dpr == null ? null : (size: size, dpr: dpr);
+    final rasters = profile == null
+        ? null
+        : _KineticRasterCache.lookup(profile);
+    final isActive = canPrepare;
+    if (profile != null &&
+        rasters == null &&
+        !size.isEmpty &&
+        isActive != null &&
+        isActive()) {
+      _KineticRasterCache.prepare(
+        profile,
+        (paths) => _rasterSpecs(size, staticGeometry, paths),
+        isActive,
+      );
+    }
 
     // The independent lower layer is deliberately painted before the V6.2
     // transmission so its subdued gear groups create depth without competing
@@ -1804,7 +2185,14 @@ class _TrainingAmbientPainter extends CustomPainter {
     }
     for (var i = 0; i < backgroundGears.length; i++) {
       final gear = backgroundGears[i];
-      _gear(canvas, gear, gear.phaseAt(drivePhase), i, background: true);
+      _gear(
+        canvas,
+        gear,
+        gear.phaseAt(drivePhase),
+        i,
+        background: true,
+        rasters: rasters,
+      );
     }
 
     for (final gear in gears) {
@@ -1821,14 +2209,22 @@ class _TrainingAmbientPainter extends CustomPainter {
       );
     }
     for (var i = 0; i < gears.length; i++) {
-      _gear(canvas, gears[i], gears[i].phaseAt(drivePhase), i);
+      _gear(
+        canvas,
+        gears[i],
+        gears[i].phaseAt(drivePhase),
+        i,
+        rasters: rasters,
+      );
     }
     // Fixed supports are painted before the moving members.  This gives the
     // RECORD rocker root and REPORT SYNC axles a visible machine-frame
     // attachment without constraining the existing animation geometry.
-    _reportSyncSupports(canvas, byId['mid-crown']!);
-    _reportSyncCoveredBearingCap(canvas, byId['mid-crown']!);
-    _recordRockerRootSupport(canvas, byId['right-crown']!);
+    if (!_drawCached(canvas, rasters, 'supports')) {
+      _reportSyncSupports(canvas, byId['mid-crown']!);
+      _reportSyncCoveredBearingCap(canvas, byId['mid-crown']!);
+      _recordRockerRootSupport(canvas, byId['right-crown']!);
+    }
     _steamLinkage(canvas, byId['mid-crown']!, drivePhase);
     _rockerLinkage(canvas, byId['right-crown']!, drivePhase);
     final output = byId['output-crown']!;
@@ -1873,7 +2269,9 @@ class _TrainingAmbientPainter extends CustomPainter {
       output.module * 2,
       Paint()..color = const Color(0xff80dcf5),
     );
-    _mechanicalCovers(canvas, size, staticGeometry.mechanicalCovers);
+    if (!_drawCached(canvas, rasters, 'covers')) {
+      _mechanicalCovers(canvas, size, staticGeometry.mechanicalCovers);
+    }
   }
 
   void _reportSyncCoveredBearingCap(
@@ -2777,14 +3175,67 @@ class _TrainingAmbientPainter extends CustomPainter {
     double angle,
     int index, {
     bool background = false,
+    _KineticRasterGroup? rasters,
   }) {
-    final profile = _toothProfile(
-      gear.center,
-      gear.toothCount,
-      gear.rootRadius,
-      gear.tipRadius,
-      angle,
-    );
+    final raster = rasters?.images[gear.id];
+    if (raster == null) {
+      _gearBody(
+        canvas,
+        gear,
+        angle,
+        index,
+        _toothProfile(
+          gear.center,
+          gear.toothCount,
+          gear.rootRadius,
+          gear.tipRadius,
+          angle,
+        ),
+        background: background,
+      );
+    } else {
+      // The depth stroke is fixed in screen space. Keep its offset fixed and
+      // rotate the cached body and the precomputed tooth outline separately.
+      canvas.save();
+      canvas.translate(1.5, 2.2);
+      _rotateGearAt(canvas, gear.center, angle);
+      canvas.drawPath(
+        rasters!.profiles[gear.id]!,
+        _fixedOffsetShadow[background ? 1 : 0],
+      );
+      canvas.restore();
+      canvas.save();
+      _rotateGearAt(canvas, gear.center, angle);
+      _drawRaster(canvas, raster.image, raster.bounds);
+      canvas.restore();
+      _gearHubShade(canvas, gear, background);
+    }
+    if (background) {
+      canvas.drawCircle(
+        gear.center,
+        gear.pitchRadius * .12,
+        Paint()..color = const Color(0x886aa4c8),
+      );
+    } else {
+      _luminousHub(canvas, gear, rasters);
+    }
+  }
+
+  void _rotateGearAt(Canvas canvas, Offset center, double angle) {
+    canvas.translate(center.dx, center.dy);
+    canvas.rotate(angle);
+    canvas.translate(-center.dx, -center.dy);
+  }
+
+  void _gearBody(
+    Canvas canvas,
+    KineticGearGeometry gear,
+    double angle,
+    int index,
+    Path profile, {
+    required bool background,
+    bool includeDirectionalShade = true,
+  }) {
     final variant = TrainingAmbientComparison.kineticGearVisualVariantFor(
       gear,
       index,
@@ -2796,24 +3247,18 @@ class _TrainingAmbientPainter extends CustomPainter {
         ? const Color(0x8a284b68)
         : const Color(0xe1287598);
     final edge = background ? const Color(0x7a6096b5) : const Color(0xe077dff4);
-    final shade = background
-        ? const Color(0x5c10243b)
-        : const Color(0x9a123c59);
     final layerBounds = Rect.fromCircle(
       center: gear.center,
       radius: gear.tipRadius + 5,
     );
     canvas.saveLayer(layerBounds, Paint());
     canvas.drawPath(profile, Paint()..color = material);
-    canvas.drawPath(
-      profile.shift(const Offset(1.5, 2.2)),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.3
-        ..color = background
-            ? const Color(0x44010a1f)
-            : const Color(0x99030a24),
-    );
+    if (includeDirectionalShade) {
+      canvas.drawPath(
+        profile.shift(const Offset(1.5, 2.2)),
+        _fixedOffsetShadow[background ? 1 : 0],
+      );
+    }
     canvas.drawPath(
       profile,
       Paint()
@@ -2829,57 +3274,42 @@ class _TrainingAmbientPainter extends CustomPainter {
       variant,
       material: material,
       edge: edge,
-      shade: shade,
-      background: background,
     );
+    if (includeDirectionalShade) _gearHubShade(canvas, gear, background);
     canvas.restore();
-    if (background) {
-      canvas.drawCircle(
-        gear.center,
-        gear.pitchRadius * .12,
-        Paint()..color = const Color(0x886aa4c8),
-      );
-    } else {
-      _luminousHub(canvas, gear);
-    }
   }
 
-  void _luminousHub(Canvas canvas, KineticGearGeometry gear) {
+  void _luminousHub(
+    Canvas canvas,
+    KineticGearGeometry gear,
+    _KineticRasterGroup? rasters,
+  ) {
     final state = TrainingAmbientComparison.kineticHubGlowStateFor(
       gear.id,
       time,
     );
     final color = state.color;
-    final outerRadius = gear.pitchRadius * .31;
     final innerRadius = gear.pitchRadius * .205;
     final coreRadius = gear.pitchRadius * .115;
-    final outerBounds = Rect.fromCircle(
-      center: gear.center,
-      radius: outerRadius,
-    );
     final innerBounds = Rect.fromCircle(
       center: gear.center,
       radius: innerRadius,
     );
     final coreBounds = Rect.fromCircle(center: gear.center, radius: coreRadius);
-    canvas.drawCircle(
-      gear.center,
-      outerRadius,
-      Paint()
-        ..blendMode = BlendMode.plus
-        ..shader = RadialGradient(
-          colors: [
-            color.withValues(alpha: .28),
-            color.withValues(alpha: .10),
-            color.withValues(alpha: 0),
-          ],
-          stops: const [0, .48, 1],
-        ).createShader(outerBounds)
-        ..maskFilter = MaskFilter.blur(
-          BlurStyle.normal,
-          math.max(2.2, gear.module * 2.4),
-        ),
-    );
+    final outer = rasters?.images['glow:${gear.id}'];
+    if (outer == null) {
+      _outerGlow(canvas, gear, color);
+    } else {
+      _drawRaster(
+        canvas,
+        outer.image,
+        outer.bounds,
+        Paint()
+          ..filterQuality = FilterQuality.low
+          ..blendMode = BlendMode.plus
+          ..colorFilter = ColorFilter.mode(color, BlendMode.modulate),
+      );
+    }
     canvas.drawCircle(
       gear.center,
       innerRadius,
@@ -2919,6 +3349,28 @@ class _TrainingAmbientPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = math.max(.7, gear.module * .46)
         ..color = color.withValues(alpha: .18),
+    );
+  }
+
+  void _outerGlow(Canvas canvas, KineticGearGeometry gear, Color color) {
+    final radius = gear.pitchRadius * .31;
+    canvas.drawCircle(
+      gear.center,
+      radius,
+      Paint()
+        ..blendMode = BlendMode.plus
+        ..shader = RadialGradient(
+          colors: [
+            color.withValues(alpha: .28),
+            color.withValues(alpha: .10),
+            color.withValues(alpha: 0),
+          ],
+          stops: const [0, .48, 1],
+        ).createShader(Rect.fromCircle(center: gear.center, radius: radius))
+        ..maskFilter = MaskFilter.blur(
+          BlurStyle.normal,
+          math.max(2.2, gear.module * 2.4),
+        ),
     );
   }
 
@@ -2964,8 +3416,6 @@ class _TrainingAmbientPainter extends CustomPainter {
     KineticGearVisualVariant variant, {
     required Color material,
     required Color edge,
-    required Color shade,
-    required bool background,
   }) {
     final r = gear.pitchRadius;
     final spokeCount = TrainingAmbientComparison.kineticSpokeCountFor(
@@ -3093,6 +3543,13 @@ class _TrainingAmbientPainter extends CustomPainter {
         hub(.21);
         outline(r * innerRim, .014, alpha: .62);
     }
+  }
+
+  void _gearHubShade(Canvas canvas, KineticGearGeometry gear, bool background) {
+    final r = gear.pitchRadius;
+    final shade = background
+        ? const Color(0x5c10243b)
+        : const Color(0x9a123c59);
     canvas.drawCircle(
       gear.center + Offset(-r * .025, -r * .035),
       r * .105,
@@ -3197,5 +3654,8 @@ class _TrainingAmbientPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _TrainingAmbientPainter oldDelegate) =>
-      oldDelegate.variant != variant || oldDelegate.time != time;
+      oldDelegate.variant != variant ||
+      oldDelegate.time != time ||
+      oldDelegate.rasterDpr != rasterDpr ||
+      oldDelegate.clock != clock;
 }

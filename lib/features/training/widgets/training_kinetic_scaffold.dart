@@ -99,6 +99,7 @@ class _TrainingKineticScaffoldState extends State<TrainingKineticScaffold> {
           if (showAmbient)
             const TrainingAmbientComparison(
               variant: TrainingAmbientVariant.kineticEngine,
+              optimizeKinetic: true,
             ),
           Padding(
             padding: EdgeInsets.only(top: topInset),

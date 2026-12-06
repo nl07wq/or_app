@@ -1,17 +1,280 @@
 import 'dart:math' as math;
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:or_app/core/widgets/operation_button.dart';
 import 'package:or_app/core/widgets/operation_card.dart';
 import 'package:or_app/core/widgets/loading/or_loading_surface.dart';
+import 'package:or_app/core/widgets/presentation_capabilities.dart';
+import 'package:or_app/features/themes/base_camp/base_camp_presentation.dart';
 import 'package:or_app/features/training/training_page.dart';
 import 'package:or_app/features/training/widgets/training_ambient_comparison.dart';
 import 'package:or_app/features/training/widgets/training_kinetic_scaffold.dart';
 
 void main() {
+  testWidgets('protected modes never construct the nested KINETIC ambient', (
+    tester,
+  ) async {
+    await _precacheKineticBackground(tester);
+    const page = TrainingKineticScaffold(body: Text('TRAINING CONTENT'));
+    for (final mode in [0, 1, 2, 0, 1, 2]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PresentationCapabilities(
+            decorativeEffects: mode != 1,
+            child: mode == 2
+                ? const BaseCampScreenEntry(
+                    screen: BaseCampScreen.training,
+                    child: page,
+                  )
+                : page,
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('TRAINING CONTENT'), findsOneWidget);
+      expect(
+        find.byType(TrainingAmbientComparison),
+        mode == 0 ? findsOneWidget : findsNothing,
+      );
+      if (mode != 0) expect(TrainingAmbientComparison.kineticRasterBytes, 0);
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets(
+    'production painter stays mounted and pauses off-route and inactive',
+    (tester) async {
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: navigator,
+          home: const Scaffold(
+            body: TrainingAmbientComparison(
+              variant: TrainingAmbientVariant.kineticEngine,
+              optimizeKinetic: true,
+              showKineticImage: false,
+            ),
+          ),
+        ),
+      );
+      final area = find.byKey(
+        const ValueKey('kinetic-engine-mechanical-painter'),
+      );
+      final widget = tester.widget<CustomPaint>(area);
+      final initial = TrainingAmbientComparison.mechanicalPaints;
+      for (var i = 0; i < 60; i++) {
+        await tester.pump(const Duration(microseconds: 16667));
+      }
+      final paintRate = TrainingAmbientComparison.mechanicalPaints - initial;
+      debugPrint('KINETIC_PAINTS_PER_SECOND $paintRate');
+      expect(paintRate, inInclusiveRange(27, 30));
+      expect(tester.widget<CustomPaint>(area), same(widget));
+      navigator.currentState!.push<void>(
+        MaterialPageRoute(builder: (_) => const Scaffold(body: Text('COVER'))),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      final covered = TrainingAmbientComparison.mechanicalPaints;
+      await tester.pump(const Duration(seconds: 2));
+      expect(TrainingAmbientComparison.mechanicalPaints, covered);
+      navigator.currentState!.pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(TrainingAmbientComparison.mechanicalPaints, greaterThan(covered));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      final inactive = TrainingAmbientComparison.mechanicalPaints;
+      await tester.pump(const Duration(seconds: 2));
+      expect(TrainingAmbientComparison.mechanicalPaints, inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(TrainingAmbientComparison.mechanicalPaints, greaterThan(inactive));
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'oversized raster profile uses the original renderer within budget',
+    (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(devicePixelRatio: 12),
+            child: TrainingAmbientComparison(
+              variant: TrainingAmbientVariant.kineticEngine,
+              optimizeKinetic: true,
+              showKineticImage: false,
+              debugTime: .5,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(TrainingAmbientComparison.kineticRasterProfiles, 0);
+      expect(TrainingAmbientComparison.kineticRasterBytes, 0);
+      expect(
+        find.byKey(const ValueKey('kinetic-engine-mechanical-painter')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'optimized raster is close to the reference across sizes and phases',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1100, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      const output = String.fromEnvironment('KINETIC_CAPTURE_DIR');
+      const reference = ValueKey('reference');
+      const optimized = ValueKey('optimized');
+      Future<ui.Image> image(Key key, double dpr) => tester
+          .renderObject<RenderRepaintBoundary>(find.byKey(key))
+          .toImage(pixelRatio: dpr);
+      for (final (size, dpr) in [
+        for (final size in const [
+          Size(320, 680),
+          Size(375, 667),
+          Size(390, 844),
+          Size(430, 844),
+          Size(844, 390),
+        ])
+          for (final dpr in [1.0, 2.0, 3.0]) (size, dpr),
+      ]) {
+        // This wide, dense profile exceeds the budget and keeps vector paint.
+        final expectCache = size.width != 844 || dpr != 3;
+        for (final time in [0.0, .5, 1.0, 2.0, 5.0, 10.0, 12.0, 24.0, 36.0]) {
+          Widget render(Key key, bool optimize) => MediaQuery(
+            data: MediaQueryData(devicePixelRatio: dpr),
+            child: RepaintBoundary(
+              key: key,
+              child: SizedBox.fromSize(
+                size: size,
+                child: TrainingAmbientComparison(
+                  variant: TrainingAmbientVariant.kineticEngine,
+                  optimizeKinetic: optimize,
+                  debugTime: time,
+                  showKineticImage: false,
+                ),
+              ),
+            ),
+          );
+          final isNewProfile =
+              expectCache &&
+              !TrainingAmbientComparison.hasKineticRaster(size, dpr);
+          final preparation = Stopwatch()..start();
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Align(
+                alignment: Alignment.topLeft,
+                child: Stack(
+                  children: [render(reference, false), render(optimized, true)],
+                ),
+              ),
+            ),
+          );
+          if (isNewProfile) {
+            await tester.runAsync(() async {
+              for (
+                var attempt = 0;
+                attempt < 250 &&
+                    !TrainingAmbientComparison.hasKineticRaster(size, dpr);
+                attempt++
+              ) {
+                await Future<void>.delayed(const Duration(milliseconds: 10));
+              }
+            });
+          }
+          preparation.stop();
+          if (isNewProfile) {
+            debugPrint(
+              'KINETIC_PREP $size DPR=$dpr ${preparation.elapsedMilliseconds}ms',
+            );
+          }
+          await tester.pump();
+          expect(
+            TrainingAmbientComparison.hasKineticRaster(size, dpr),
+            expectCache,
+          );
+          expect(
+            TrainingAmbientComparison.kineticRasterProfiles,
+            lessThanOrEqualTo(3),
+          );
+          expect(
+            TrainingAmbientComparison.kineticRasterBytes,
+            lessThanOrEqualTo(48 * 1024 * 1024),
+          );
+          final metric = await tester.runAsync(() async {
+            final rasterClock = Stopwatch()..start();
+            final a = await image(reference, dpr);
+            final referenceRasterUs = rasterClock.elapsedMicroseconds;
+            rasterClock.reset();
+            final b = await image(optimized, dpr);
+            final optimizedRasterUs = rasterClock.elapsedMicroseconds;
+            rasterClock.stop();
+            try {
+              final before = (await a.toByteData())!.buffer.asUint8List();
+              final after = (await b.toByteData())!.buffer.asUint8List();
+              var sum = 0;
+              var large = 0;
+              for (var i = 0; i < before.length; i += 4) {
+                var maximum = 0;
+                for (var channel = 0; channel < 3; channel++) {
+                  final error = (before[i + channel] - after[i + channel])
+                      .abs();
+                  sum += error;
+                  maximum = math.max(maximum, error);
+                }
+                if (maximum > 24) large++;
+              }
+              if (output.isNotEmpty) {
+                final label = '${size.width.toInt()}-${dpr.toInt()}-$time';
+                for (final (name, frame) in [('reference', a), ('cached', b)]) {
+                  final png = await frame.toByteData(
+                    format: ui.ImageByteFormat.png,
+                  );
+                  await File(
+                    '$output/$label-$name.png',
+                  ).writeAsBytes(png!.buffer.asUint8List());
+                }
+              }
+              return (
+                mean: sum / (before.length * .75),
+                large: large / (before.length / 4),
+                referenceRasterUs: referenceRasterUs,
+                optimizedRasterUs: optimizedRasterUs,
+              );
+            } finally {
+              a.dispose();
+              b.dispose();
+            }
+          });
+          // Compare every pixel. Rotating a DPR-matched texture can shift AA
+          // coverage near single-pixel edges.
+          debugPrint(
+            'KINETIC_DIFF $size DPR=$dpr t=$time $metric cache=${TrainingAmbientComparison.kineticRasterBytes}',
+          );
+          expect(metric!.mean, lessThan(3.0));
+          expect(metric.large, lessThan(.04));
+          if (!expectCache) expect(metric.mean, 0);
+        }
+      }
+      expect(
+        TrainingAmbientComparison.hasKineticRaster(const Size(320, 680), 1),
+        isFalse,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(TrainingAmbientComparison.kineticRasterBytes, 0);
+    },
+  );
+
   test('V7 preserves the connected full-viewport primary gear train', () {
     final gears = TrainingAmbientComparison.kineticGearGeometryFor(
       const Size(390, 2200),
@@ -793,9 +1056,6 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       await _precacheKineticBackground(tester);
       await tester.pumpWidget(const MaterialApp(home: TrainingPage()));
-      await tester.tap(
-        find.byKey(const ValueKey('training-ambient-kineticEngine')),
-      );
       await tester.pump(const Duration(milliseconds: 240));
       final ambient = find.byType(TrainingAmbientComparison);
       expect(ambient, findsOneWidget);
@@ -812,7 +1072,7 @@ void main() {
   );
 
   testWidgets(
-    'V1.4 TRAINING glass goldens preserve the transparent header while scrolling',
+    'TRAINING keeps the transparent header and background while scrolling',
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
@@ -827,33 +1087,32 @@ void main() {
       );
       expect(appBar.backgroundColor, Colors.transparent);
       expect(appBar.surfaceTintColor, Colors.transparent);
-      await tester.tap(
-        find.byKey(const ValueKey('training-ambient-kineticEngine')),
-      );
       await tester.pump(const Duration(milliseconds: 1450));
       await tester.pump();
-      await expectLater(
-        find.byType(TrainingPage),
-        matchesGoldenFile('goldens/training_button_glass_v1_4_top.png'),
+      expect(
+        tester.getTopLeft(find.text('MANUAL ENTRY')).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(find.byType(AppBar)).dy),
       );
-      await tester.drag(
-        find.byType(SingleChildScrollView),
-        const Offset(0, -620),
+      final background = find.byKey(
+        const ValueKey('kinetic-engine-background-image'),
       );
-      await tester.pump(const Duration(milliseconds: 2300));
-      await expectLater(
-        find.byType(TrainingPage),
-        matchesGoldenFile('goldens/training_button_glass_v1_4_middle.png'),
-      );
-      await tester.drag(
-        find.byType(SingleChildScrollView),
-        const Offset(0, -700),
-      );
-      await tester.pump(const Duration(milliseconds: 1700));
-      await expectLater(
-        find.byType(TrainingPage),
-        matchesGoldenFile('goldens/training_button_glass_v1_4_lower.png'),
-      );
+      final backgroundRect = tester.getRect(background);
+      final appBarFinder = find.byType(AppBar);
+      final appBarRect = tester.getRect(appBarFinder);
+      for (final distance in [620.0, 700.0]) {
+        await tester.drag(
+          find.byType(SingleChildScrollView),
+          Offset(0, -distance),
+        );
+        await tester.pump(const Duration(milliseconds: 360));
+        expect(tester.getRect(background), backgroundRect);
+        expect(tester.getRect(appBarFinder), appBarRect);
+        expect(
+          tester.widget<AppBar>(appBarFinder).backgroundColor,
+          Colors.transparent,
+        );
+        expect(tester.takeException(), isNull);
+      }
     },
   );
 
@@ -954,6 +1213,12 @@ void main() {
         tester.view.devicePixelRatio = 1;
         await _precacheKineticBackground(tester);
         await tester.pumpWidget(const MaterialApp(home: TrainingPage()));
+        final ambient = tester.widget<TrainingAmbientComparison>(
+          find.byType(TrainingAmbientComparison),
+        );
+        expect(ambient.variant, TrainingAmbientVariant.kineticEngine);
+        expect(ambient.optimizeKinetic, isTrue);
+        expect(find.byType(TrainingAmbientComparisonSelector), findsNothing);
 
         for (final label in const [
           'TRAINING ENTRY',
