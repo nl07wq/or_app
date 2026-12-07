@@ -3,7 +3,7 @@ import '../../../core/models/training_session_v2.dart';
 import '../models/personal_record_result.dart';
 import '../models/progression_result.dart';
 import '../models/training_record_read_model.dart';
-import 'training_exercise_identity.dart';
+import 'training_master_identity.dart';
 import 'training_v2_personal_record_service.dart';
 import 'training_v2_previous_service.dart';
 import 'training_v2_progression_service.dart';
@@ -29,8 +29,16 @@ abstract final class TrainingV2EntryInsightService {
     required TrainingExerciseV2 currentExercise,
     required String sessionDate,
     TrainingRecordReadModel? targetRecord,
+    TrainingMasterIdentity masters = TrainingMasterIdentity.empty,
   }) {
-    final identity = TrainingExerciseIdentity.v2(currentExercise);
+    final index = targetRecord?.v2Data?.exercises.indexWhere(
+      (value) => value.order == currentExercise.order,
+    );
+    final identity = masters.forExercise(
+      currentExercise,
+      recordId: index == null || index < 0 ? null : targetRecord?.id,
+      index: index,
+    );
     if (!identity.isValid) {
       return const TrainingV2EntryInsights(
         previous: null,
@@ -44,15 +52,18 @@ abstract final class TrainingV2EntryInsightService {
       preferredRecords: preferredRecords,
       targetRecord: target,
       identity: identity,
+      masters: masters,
     );
     final progression = TrainingV2ProgressionService.forRecord(
       preferredRecords: preferredRecords,
       targetRecord: target,
       identity: identity,
+      masters: masters,
     );
     final personalRecord = TrainingV2PersonalRecordService.find(
       preferredRecords: preferredRecords,
       identity: identity,
+      masters: masters,
     );
     return TrainingV2EntryInsights(
       previous: previous,

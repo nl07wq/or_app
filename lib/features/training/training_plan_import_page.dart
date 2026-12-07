@@ -10,6 +10,7 @@ import '../../core/widgets/section_header.dart';
 import '../report_sync/widgets/report_sync_action_bar.dart';
 import 'models/training_plan_proposal.dart';
 import 'services/training_plan_service.dart';
+import 'services/training_plan_reference_data.dart';
 import 'training_entry_page.dart';
 import 'widgets/training_dot_matrix_title.dart';
 import 'widgets/training_led_back_button.dart';
@@ -27,12 +28,19 @@ class TrainingPlanImportPage extends StatefulWidget {
 }
 
 class _TrainingPlanImportPageState extends State<TrainingPlanImportPage> {
-  static const _autoReferenceValue = '__auto_strength_reference__';
   final _response = TextEditingController();
   late final TrainingPlanService _service;
-  late Future<TrainingPlanPreparation> _preparation;
+  late final Future<TrainingPlanReferenceData> _references;
+  Future<Map<String, Object?>>? _summary;
+  TrainingMethod _method = TrainingMethod.fullBody;
+  TrainingSplitSession _session = TrainingSplitSession.a;
+  TrainingReferenceMode _mode = TrainingReferenceMode.auto;
+  TrainingBestType _best = TrainingBestType.maxWeight;
+  int _count = 3;
+  final _order = <String>[];
   TrainingPlanPreview? _preview;
   bool _busy = false;
+  bool _selectionChanged = false;
   String? _error;
   String? _selectedReferenceId;
 
@@ -41,7 +49,19 @@ class _TrainingPlanImportPageState extends State<TrainingPlanImportPage> {
     super.initState();
     _service = widget.service ?? TrainingPlanService();
     _selectedReferenceId = widget.sourceRecordId;
-    _preparation = _service.prepare(targetRecordId: _selectedReferenceId);
+    if (_selectedReferenceId != null) {
+      _mode = TrainingReferenceMode.specificSession;
+    }
+    _references = _service.referenceData().then((data) {
+      if (!mounted) return data;
+      if (_mode == TrainingReferenceMode.specificSession &&
+          !data.eligibleRecords.any(
+            (r) => r.id == _selectedReferenceId && r.strengthTrainingPerformed,
+          )) {
+        _error = 'REFERENCE SESSIONを利用できません';
+      }
+      return data;
+    });
   }
 
   @override
@@ -50,17 +70,56 @@ class _TrainingPlanImportPageState extends State<TrainingPlanImportPage> {
     super.dispose();
   }
 
-  Future<void> _copy(TrainingPlanPreparation preparation) async {
-    await Clipboard.setData(ClipboardData(text: preparation.prompt));
-    if (!mounted) return;
-    showBaseCampOperationNotice(
-      context,
-      title: 'TRAINING PLAN',
-      message: 'TRAINING PLAN PROMPTをコピーしました',
+  TrainingPlanSelection? _selection(TrainingPlanReferenceData data) {
+    if (_mode == TrainingReferenceMode.specificSession &&
+        !data.eligibleRecords.any(
+          (record) =>
+              record.id == _selectedReferenceId &&
+              record.strengthTrainingPerformed,
+        )) {
+      return null;
+    }
+    if (_order.isEmpty ||
+        _order.any((id) => id.isEmpty) ||
+        (_method != TrainingMethod.custom &&
+            _order.length != data.choices(_method, _session).length)) {
+      return null;
+    }
+    return TrainingPlanSelection(
+      method: _method,
+      session: _session,
+      referenceMode: _mode,
+      recordId: _mode == TrainingReferenceMode.specificSession
+          ? _selectedReferenceId
+          : null,
+      bestType: _best,
+      referenceCount: _count,
+      exerciseOrder: _order,
     );
   }
 
-  Future<void> _validate() async {
+  Future<void> _copy(TrainingPlanSelection selection) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final prompt = await _service.prepareSelection(selection);
+      await Clipboard.setData(ClipboardData(text: prompt));
+      if (!mounted) return;
+      showBaseCampOperationNotice(
+        context,
+        title: 'TRAINING PLAN',
+        message: 'TRAINING PLAN PROMPTをコピーしました',
+      );
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _validate(TrainingPlanSelection? selection) async {
     if (_busy) return;
     setState(() {
       _busy = true;
@@ -68,7 +127,11 @@ class _TrainingPlanImportPageState extends State<TrainingPlanImportPage> {
       _preview = null;
     });
     try {
-      final preview = await _service.preview(_response.text);
+      final preview = await _service.preview(
+        _response.text,
+        expectedSelection: selection,
+        requireSelection: _selectionChanged,
+      );
       if (!mounted) return;
       setState(() => _preview = preview);
     } catch (error) {
@@ -99,17 +162,167 @@ class _TrainingPlanImportPageState extends State<TrainingPlanImportPage> {
     });
   }
 
-  void _selectReference(String? value) {
-    if (_busy || value == null) return;
-    final selected = value == _autoReferenceValue ? null : value;
-    if (selected == _selectedReferenceId) return;
+  void _change(TrainingPlanReferenceData data, VoidCallback change) {
     setState(() {
-      _selectedReferenceId = selected;
-      _response.clear();
+      change();
+      _selectionChanged = true;
       _preview = null;
       _error = null;
-      _preparation = _service.prepare(targetRecordId: selected);
+      final selection = _selection(data);
+      _summary = selection == null ? null : _service.describe(selection);
     });
+  }
+
+  Widget _dropdown<T>(
+    String label,
+    T? value,
+    List<T> items,
+    String Function(T) text,
+    ValueChanged<T> changed,
+  ) => Padding(
+    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+    child: DropdownButtonFormField<T>(
+      key: ValueKey((label, value)),
+      initialValue: items.contains(value) ? value : null,
+      isExpanded: true,
+      decoration: InputDecoration(
+        labelText: label,
+        border: const OutlineInputBorder(),
+      ),
+      items: [
+        for (final item in items)
+          DropdownMenuItem(
+            value: item,
+            child: Text(
+              text(item),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+      ],
+      onChanged: _busy
+          ? null
+          : (item) {
+              if (item != null) changed(item);
+            },
+    ).inputFeedback(),
+  );
+
+  List<Widget> _selectionControls(TrainingPlanReferenceData data) {
+    final groups = data.choices(_method, _session);
+    final sessions = data.eligibleRecords
+        .where((r) => r.strengthTrainingPerformed)
+        .toList();
+    return [
+      _dropdown(
+        'TRAINING METHOD',
+        _method,
+        TrainingMethod.values,
+        (v) => const ['FULL BODY', '2-SPLIT', 'CUSTOM'][v.index],
+        (v) => _change(data, () {
+          _method = v;
+          _order.clear();
+        }),
+      ),
+      if (_method == TrainingMethod.twoSplit)
+        _dropdown(
+          'SESSION',
+          _session,
+          TrainingSplitSession.values,
+          (v) => v == TrainingSplitSession.a ? 'SESSION A' : 'SESSION B',
+          (v) => _change(data, () {
+            _session = v;
+            _order.clear();
+          }),
+        ),
+      if (_method == TrainingMethod.custom) ...[
+        _dropdown<String>(
+          'ADD EXERCISE',
+          null,
+          groups.single
+              .where((v) => !_order.contains(v.key))
+              .map((v) => v.key)
+              .toList(),
+          (v) => groups.single.firstWhere((c) => c.key == v).label,
+          (v) => _change(data, () => _order.add(v)),
+        ),
+        for (final (i, key) in _order.indexed)
+          ListTile(
+            title: Text(groups.single.firstWhere((c) => c.key == key).label),
+            leading: i == 0
+                ? null
+                : IconButton(
+                    tooltip: 'Move exercise up',
+                    icon: const Icon(Icons.arrow_upward),
+                    onPressed: _busy
+                        ? null
+                        : () => _change(data, () {
+                            _order.removeAt(i);
+                            _order.insert(i - 1, key);
+                          }),
+                  ),
+            trailing: IconButton(
+              tooltip: 'Remove exercise',
+              icon: const Icon(Icons.close),
+              onPressed: _busy
+                  ? null
+                  : () => _change(data, () => _order.removeAt(i)),
+            ),
+          ),
+      ] else
+        for (final (i, group) in groups.indexed)
+          _dropdown<String>(
+            'EXERCISE ${i + 1}',
+            i < _order.length && _order[i].isNotEmpty ? _order[i] : null,
+            group.map((v) => v.key).toList(),
+            (v) => group.firstWhere((c) => c.key == v).label,
+            (v) => _change(data, () {
+              while (_order.length <= i) {
+                _order.add('');
+              }
+              _order[i] = v;
+            }),
+          ),
+      _dropdown(
+        'REFERENCE DATA',
+        _mode,
+        TrainingReferenceMode.values,
+        (v) => const [
+          'AUTO — LATEST STRENGTH',
+          'SPECIFIC SESSION',
+          'PERSONAL BEST',
+          'RECENT AVERAGE',
+        ][v.index],
+        (v) => _change(data, () => _mode = v),
+      ),
+      if (_mode == TrainingReferenceMode.specificSession)
+        _dropdown(
+          'REFERENCE SESSION',
+          _selectedReferenceId,
+          sessions.map((r) => r.id).toList(),
+          (id) {
+            final r = sessions.firstWhere((e) => e.id == id);
+            return '${r.localDate} — ${r.displaySessionName ?? r.v2Data?.exercises.firstOrNull?.exerciseName ?? r.v1Data?.exercises.firstOrNull?.exerciseName ?? ''}';
+          },
+          (v) => _change(data, () => _selectedReferenceId = v),
+        ),
+      if (_mode == TrainingReferenceMode.personalBest)
+        _dropdown(
+          'BEST TYPE',
+          _best,
+          TrainingBestType.values,
+          (v) => const ['MAX WEIGHT', 'EST. 1RM', 'MAX VOLUME'][v.index],
+          (v) => _change(data, () => _best = v),
+        ),
+      if (_mode == TrainingReferenceMode.recentAverage)
+        _dropdown(
+          'REFERENCE COUNT',
+          _count,
+          const [3, 5, 10],
+          (v) => '$v',
+          (v) => _change(data, () => _count = v),
+        ),
+    ];
   }
 
   Future<void> _apply() async {
@@ -141,8 +354,8 @@ class _TrainingPlanImportPageState extends State<TrainingPlanImportPage> {
       leading: Navigator.canPop(context) ? const TrainingLedBackButton() : null,
       title: const TrainingDotMatrixTitle(title: 'TRAINING PLAN'),
     ),
-    body: FutureBuilder<TrainingPlanPreparation>(
-      future: _preparation,
+    body: FutureBuilder<TrainingPlanReferenceData>(
+      future: _references,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
           return const Center(child: CircularProgressIndicator());
@@ -158,21 +371,14 @@ class _TrainingPlanImportPageState extends State<TrainingPlanImportPage> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text('REFERENCE SESSIONを利用できません: ${snapshot.error}'),
-                    if (_selectedReferenceId != null) ...[
-                      AppSpacing.gapMD,
-                      OperationButton(
-                        icon: Icons.refresh_outlined,
-                        text: 'USE AUTO REFERENCE',
-                        onPressed: () => _selectReference(_autoReferenceValue),
-                      ),
-                    ],
                   ],
                 ),
               ),
             ),
           );
         }
-        final preparation = snapshot.data!;
+        final data = snapshot.data!;
+        final selection = _selection(data);
         return ListView(
           padding: AppSpacing.cardPadding,
           children: [
@@ -185,49 +391,94 @@ class _TrainingPlanImportPageState extends State<TrainingPlanImportPage> {
                     title: 'PLAN PROMPT',
                   ),
                   AppSpacing.gapMD,
-                  DropdownButtonFormField<String>(
-                    key: ValueKey(
-                      'training-plan-reference-${_selectedReferenceId ?? 'auto'}',
-                    ),
-                    initialValue: _selectedReferenceId ?? _autoReferenceValue,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'REFERENCE SESSION',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: [
-                      const DropdownMenuItem(
-                        value: _autoReferenceValue,
-                        child: Text('AUTO — LATEST STRENGTH'),
-                      ),
-                      for (final candidate in preparation.referenceCandidates)
-                        DropdownMenuItem(
-                          value: candidate.recordId,
-                          child: Text(
-                            '${candidate.operationDate} — ${candidate.summary}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                    ],
-                    onChanged: _busy ? null : _selectReference,
-                  ).inputFeedback(),
+                  ..._selectionControls(data),
                   AppSpacing.gapSM,
-                  Text(
-                    preparation.reference == null
-                        ? 'STRENGTH REFERENCE  UNAVAILABLE'
-                        : 'REFERENCE  ${preparation.reference!.operationDate}  '
-                              '${preparation.reference!.summary}',
-                    key: const ValueKey('training-plan-reference-status'),
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
+                  const Text('REFERENCE SUMMARY'),
+                  if (_method == TrainingMethod.fullBody)
+                    const Text('FULL BODY — EXERCISE COMPOSITION UNCONFIRMED'),
+                  if (_mode == TrainingReferenceMode.specificSession &&
+                      _selectedReferenceId != null &&
+                      !data.eligibleRecords.any(
+                        (record) =>
+                            record.id == _selectedReferenceId &&
+                            record.strengthTrainingPerformed,
+                      ))
+                    OperationButton(
+                      icon: Icons.refresh_outlined,
+                      text: 'USE AUTO REFERENCE',
+                      onPressed: _busy
+                          ? null
+                          : () => _change(data, () {
+                              _mode = TrainingReferenceMode.auto;
+                              _selectedReferenceId = null;
+                            }),
+                    ),
+                  if (_order.isEmpty &&
+                      (_mode == TrainingReferenceMode.auto ||
+                          _mode == TrainingReferenceMode.specificSession))
+                    Builder(
+                      builder: (context) {
+                        final record = data.eligibleRecords
+                            .where(
+                              (r) =>
+                                  r.strengthTrainingPerformed &&
+                                  (_mode == TrainingReferenceMode.auto ||
+                                      r.id == _selectedReferenceId),
+                            )
+                            .firstOrNull;
+                        return Text(
+                          record == null
+                              ? 'STRENGTH REFERENCE  UNAVAILABLE'
+                              : 'REFERENCE  ${record.localDate}',
+                        );
+                      },
+                    ),
+                  if (_mode == TrainingReferenceMode.personalBest &&
+                      _best == TrainingBestType.estimatedOneRepMax)
+                    const Text('EST. 1RM — UNAVAILABLE'),
+                  if (selection == null)
+                    const Text('Complete the exercise and reference selection.')
+                  else
+                    FutureBuilder<Map<String, Object?>>(
+                      future: _summary,
+                      builder: (context, summary) {
+                        if (summary.hasError) return Text('${summary.error}');
+                        final facts = summary.data;
+                        if (facts == null) {
+                          return const Text('Loading references…');
+                        }
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (facts['referenceOperationDate'] != null)
+                              Text(
+                                'REFERENCE  ${facts['referenceOperationDate']}',
+                              ),
+                            for (final entry
+                                in facts['exerciseReferences']! as List)
+                              Text(
+                                '${entry['exerciseName']} — '
+                                'REQUESTED ${entry['requested']} / AVAILABLE ${entry['available']}'
+                                '${entry['available'] == 0 ? ' · UNAVAILABLE' : ''}',
+                              ),
+                          ],
+                        );
+                      },
+                    ),
                   AppSpacing.gapMD,
-                  Text('OPERATION DATE  ${preparation.operationDate}'),
+                  Text('OPERATION DATE  ${data.operationDate}'),
                   AppSpacing.gapMD,
                   OperationButton(
                     icon: Icons.content_copy_outlined,
                     text: 'COPY CHATGPT PROMPT',
-                    onPressed: _busy ? null : () => _copy(preparation),
+                    onPressed:
+                        _busy ||
+                            selection == null ||
+                            _method == TrainingMethod.fullBody ||
+                            (_mode == TrainingReferenceMode.personalBest &&
+                                _best == TrainingBestType.estimatedOneRepMax)
+                        ? null
+                        : () => _copy(selection),
                   ),
                 ],
               ),
@@ -256,7 +507,7 @@ class _TrainingPlanImportPageState extends State<TrainingPlanImportPage> {
                     enabled: !_busy,
                     onPaste: _paste,
                     onClear: _clear,
-                    onValidate: _validate,
+                    onValidate: () => _validate(selection),
                   ),
                 ],
               ),

@@ -50,7 +50,7 @@ class CustomTrainingExerciseMigrationSource {
 }
 
 class PersistedCustomTrainingExerciseRecord {
-  static const currentRecordVersion = 1;
+  static const currentRecordVersion = 2;
 
   final String id;
   final int recordVersion;
@@ -77,7 +77,14 @@ class PersistedCustomTrainingExerciseRecord {
     'createdAt': createdAt.toUtc().toIso8601String(),
     'updatedAt': updatedAt.toUtc().toIso8601String(),
     if (migrationSource != null) 'migrationSource': migrationSource!.toJson(),
-    'data': {'id': data.id, 'name': data.name},
+    'data': {
+      'id': data.id,
+      'name': data.name,
+      if (recordVersion >= 2) ...{
+        'archived': data.archived,
+        'previousNames': data.previousNames,
+      },
+    },
   };
 
   factory PersistedCustomTrainingExerciseRecord.fromRecord(
@@ -86,7 +93,7 @@ class PersistedCustomTrainingExerciseRecord {
     final id = _requiredString(record, 'id');
     validateId(id);
     final recordVersion = record['recordVersion'];
-    if (recordVersion is! int || recordVersion != currentRecordVersion) {
+    if (recordVersion != 1 && recordVersion != currentRecordVersion) {
       throw FormatException(
         'Unsupported Custom Training Exercise recordVersion: $recordVersion.',
       );
@@ -97,9 +104,23 @@ class PersistedCustomTrainingExerciseRecord {
       throw const FormatException('Invalid Custom Training Exercise data.');
     }
     final dataMap = Map<String, Object?>.from(dataValue);
+    final previousNames = dataMap['previousNames'];
+    final archived = dataMap['archived'];
+    if (recordVersion == 2 &&
+        (archived is! bool ||
+            previousNames is! List ||
+            previousNames.any(
+              (name) => name is! String || name.trim().isEmpty,
+            ))) {
+      throw const FormatException('Invalid Custom Training Exercise history.');
+    }
     final data = CustomTrainingExercise(
       id: _requiredString(dataMap, 'id'),
       name: _requiredString(dataMap, 'name'),
+      archived: recordVersion == 2 && archived == true,
+      previousNames: recordVersion == 2
+          ? List.unmodifiable((previousNames as List).cast<String>())
+          : const [],
     );
     if (data.id != id || exerciseIdentityKey(data.name) != normalizedName) {
       throw const FormatException(
@@ -114,7 +135,7 @@ class PersistedCustomTrainingExerciseRecord {
     }
     return PersistedCustomTrainingExerciseRecord(
       id: id,
-      recordVersion: recordVersion,
+      recordVersion: recordVersion as int,
       normalizedName: normalizedName,
       createdAt: _requiredDate(record, 'createdAt'),
       updatedAt: _requiredDate(record, 'updatedAt'),

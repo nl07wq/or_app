@@ -3,9 +3,9 @@ import 'package:or_app/data/indexed_db/indexed_db_schema.dart';
 import 'package:or_app/data/indexed_db/indexed_db_store_names.dart';
 
 void main() {
-  test('defines IndexedDB v19 canonical, draft, and compatibility stores', () {
+  test('defines IndexedDB v20 canonical, draft, and compatibility stores', () {
     expect(IndexedDbSchema.databaseName, 'operation_reboot_db');
-    expect(IndexedDbSchema.databaseVersion, 19);
+    expect(IndexedDbSchema.databaseVersion, 20);
     expect(IndexedDbSchema.keyPath, 'id');
     expect(
       IndexedDbStoreNames.canonical,
@@ -21,6 +21,7 @@ void main() {
         IndexedDbStoreNames.migrationMetadata,
         IndexedDbStoreNames.migrationQuarantine,
         IndexedDbStoreNames.customTrainingExercises,
+        IndexedDbStoreNames.customTrainingEquipment,
         IndexedDbStoreNames.operationState,
         IndexedDbStoreNames.operationSyncState,
         IndexedDbStoreNames.operationSyncHistory,
@@ -541,10 +542,18 @@ void main() {
 
   test('v18 to v19 adds only the local Base Camp asset store', () {
     final v18Stores = IndexedDbStoreNames.all
-        .where((name) => name != IndexedDbStoreNames.baseCampAssets)
+        .where(
+          (name) =>
+              name != IndexedDbStoreNames.baseCampAssets &&
+              name != IndexedDbStoreNames.customTrainingEquipment,
+        )
         .toSet();
     final added = IndexedDbSchema.storeDefinitions
-        .where((definition) => !v18Stores.contains(definition.name))
+        .where(
+          (definition) =>
+              !v18Stores.contains(definition.name) &&
+              definition.name != IndexedDbStoreNames.customTrainingEquipment,
+        )
         .toList();
 
     expect(added.map((definition) => definition.name), [
@@ -556,5 +565,13 @@ void main() {
       IndexedDbStoreNames.canonical,
       isNot(contains(IndexedDbStoreNames.baseCampAssets)),
     );
+  });
+
+  test('v19 to v20 adds the custom equipment master without indexes', () {
+    final store = IndexedDbSchema.storeDefinitions.singleWhere(
+      (value) => value.name == IndexedDbStoreNames.customTrainingEquipment,
+    );
+    expect(store.keyPath, IndexedDbSchema.keyPath);
+    expect(store.indexes, isEmpty);
   });
 }

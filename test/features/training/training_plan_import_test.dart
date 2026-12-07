@@ -1,5 +1,13 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:or_app/core/services/font_readiness_service.dart';
+import 'package:or_app/core/theme/app_theme.dart';
+import 'package:or_app/core/widgets/presentation_capabilities.dart';
 import 'package:or_app/core/models/cardio_entry.dart';
 import 'package:or_app/core/models/cardio_entry_v2.dart';
 import 'package:or_app/core/models/training_exercise_v2.dart';
@@ -10,12 +18,14 @@ import 'package:or_app/features/operation_date/models/operation_local_date.dart'
 import 'package:or_app/features/report_sync/models/report_sync_envelope.dart';
 import 'package:or_app/features/report_sync/models/report_sync_issue.dart';
 import 'package:or_app/features/repositories/app_repository_container.dart';
+import 'package:or_app/features/themes/base_camp/base_camp_presentation.dart';
 import 'package:or_app/features/training/models/active_training_draft.dart';
 import 'package:or_app/features/training/models/training_plan_proposal.dart';
 import 'package:or_app/features/training/models/training_v2_form_controller.dart';
 import 'package:or_app/features/training/repository/indexed_db_active_training_draft_repository.dart';
 import 'package:or_app/features/training/services/training_exercise_identity.dart';
 import 'package:or_app/features/training/services/training_plan_service.dart';
+import 'package:or_app/features/training/services/training_plan_reference_data.dart';
 import 'package:or_app/features/training/services/training_v2_form_mapper.dart';
 import 'package:or_app/features/training/training_plan_import_page.dart';
 import 'package:or_app/features/training_analysis/models/training_analysis_report.dart';
@@ -24,13 +34,197 @@ import 'package:or_app/features/training_analysis/services/training_analysis_ser
 import '../../repositories/indexed_db/fake_indexed_db_database.dart';
 
 void main() {
+  for (final mode in ['standard', 'classic', 'base-camp']) {
+    testWidgets('renders Plan V2 controls in $mode', (tester) async {
+      await tester.runAsync(FontReadinessService.instance.ensureReady);
+      final fixture = await _fixture();
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      const key = ValueKey('training-plan-capture');
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: key,
+          child: MaterialApp(
+            theme: StandardTheme.theme,
+            debugShowCheckedModeBanner: false,
+            builder: (context, child) => PresentationCapabilities(
+              decorativeEffects: mode != 'classic',
+              child: mode == 'base-camp'
+                  ? BaseCampScreenEntry(
+                      screen: BaseCampScreen.training,
+                      child: child!,
+                    )
+                  : child!,
+            ),
+            home: TrainingPlanImportPage(service: fixture.service),
+          ),
+        ),
+      );
+      for (var i = 0; i < 16; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('TRAINING METHOD'), findsOneWidget);
+      expect(find.text('REFERENCE DATA'), findsOneWidget);
+      await tester.tap(find.text('FULL BODY').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.tap(find.text('CUSTOM').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('ADD EXERCISE'), findsOneWidget);
+      const path = String.fromEnvironment('TRAINING_CAPTURE_DIR');
+      if (path.isNotEmpty) {
+        await tester.runAsync(() async {
+          final render = tester.renderObject<RenderRepaintBoundary>(
+            find.byKey(key),
+          );
+          final image = await render.toImage();
+          try {
+            final png = await image.toByteData(format: ui.ImageByteFormat.png);
+            await File(
+              '$path/$mode-training-plan.png',
+            ).writeAsBytes(png!.buffer.asUint8List());
+          } finally {
+            image.dispose();
+          }
+        });
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+  test(
+    'all methods resolve each reference strategy without future facts',
+    () async {
+      final fixture = await _fixture();
+      await fixture.container.training.saveNewV2(_session(27));
+      final data = await fixture.service.referenceData();
+      for (final method in TrainingMethod.values) {
+        for (final session in TrainingSplitSession.values) {
+          for (final mode in TrainingReferenceMode.values) {
+            final selected = [
+              for (final group in data.choices(method, session))
+                group.first.key,
+            ];
+            final facts = await fixture.service.describe(
+              TrainingPlanSelection(
+                method: method,
+                session: session,
+                referenceMode: mode,
+                recordId: mode == TrainingReferenceMode.specificSession
+                    ? fixture.targetId
+                    : null,
+                referenceCount: 10,
+                exerciseOrder: selected,
+              ),
+            );
+            expect(facts['operationDate'], '2026-08-25');
+            expect(facts['selectedExerciseIdentities'], selected);
+            expect(jsonEncode(facts), isNot(contains('2026-08-27')));
+            if (method == TrainingMethod.custom &&
+                mode == TrainingReferenceMode.recentAverage) {
+              final reference =
+                  (facts['exerciseReferences'] as List).single as Map;
+              expect(reference['requested'], 10);
+              expect(reference['available'], 7);
+              expect(
+                (reference['derivedStatistics']
+                    as Map)['averageMainSetTopWeightKg'],
+                81,
+              );
+              expect(
+                (reference['derivedStatistics']
+                    as Map)['averageMainSetVolumeKg'],
+                648,
+              );
+            }
+          }
+        }
+      }
+    },
+  );
+
+  test(
+    'versioned prompt validates against saved request and applies',
+    () async {
+      final fixture = await _fixture();
+      final selection = TrainingPlanSelection(
+        method: TrainingMethod.custom,
+        referenceMode: TrainingReferenceMode.personalBest,
+        exerciseOrder: [fixture.identity],
+      );
+      final prompt = await fixture.service.prepareSelection(selection);
+      final request = (await fixture.container.reportSyncHistory.list()).single;
+      expect(request.trainingPlanRequest?['planContractVersion'], 2);
+      expect(prompt, contains(request.requestId));
+      final response = fixture.container.reportSyncCodec.create(
+        direction: ReportSyncDirection.response,
+        exchangeType: ReportSyncExchangeType.trainingPlan,
+        exchangeId: 'training-plan-v2-test-response',
+        operationDate: '2026-08-25',
+        createdAt: request.startedAt,
+        requestId: request.requestId,
+        requestDigest: request.requestDigest,
+        schemaVersion: ReportSyncEnvelope.importSchemaVersion2,
+        confirmationDigest: null,
+        payload: {
+          'planContractVersion': 2,
+          'operationDate': '2026-08-25',
+          'requestId': request.requestId,
+          'requestDigest': request.requestDigest,
+          'sourceDigest': request.trainingPlanRequest!['sourceDigest'],
+          'plan': _response(
+            fixture,
+            sourceDigest: '0' * 64,
+            identity: fixture.identity,
+          ).payload['plan'],
+        },
+      );
+      final encoded = fixture.container.reportSyncCodec.encode(response);
+      await expectLater(
+        fixture.service.preview(
+          encoded,
+          expectedSelection: TrainingPlanSelection(
+            method: TrainingMethod.custom,
+            referenceMode: TrainingReferenceMode.recentAverage,
+            exerciseOrder: [fixture.identity],
+          ),
+        ),
+        throwsA(isA<ReportSyncException>()),
+      );
+      final preview = await fixture.service.preview(
+        encoded,
+        expectedSelection: selection,
+      );
+      final saved = await fixture.service.apply(preview);
+      expect(saved.entryState?['planAuthorityVersion'], 2);
+      await fixture.container.training.updateV2ById(
+        fixture.targetId,
+        _session(24),
+      );
+      await fixture.container.training.saveNewV2(_session(25));
+      await expectLater(
+        fixture.service.apply(preview),
+        throwsA(isA<ReportSyncException>()),
+      );
+    },
+  );
+
   testWidgets('IMPORT PLAN provides paste clear and validate actions', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(450, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final fixture = await _fixture();
     await tester.pumpWidget(
-      MaterialApp(
-        home: TrainingPlanImportPage(
+      _withoutDecorations(
+        TrainingPlanImportPage(
           sourceRecordId: fixture.targetId,
           service: fixture.service,
         ),
@@ -272,9 +466,13 @@ void main() {
   testWidgets('REFERENCE SESSION selects an exact eligible session', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(450, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final fixture = await _fixture(latestCardioDays: const [25]);
     await tester.pumpWidget(
-      MaterialApp(home: TrainingPlanImportPage(service: fixture.service)),
+      _withoutDecorations(TrainingPlanImportPage(service: fixture.service)),
     );
     await tester.pumpAndSettle();
 
@@ -283,6 +481,10 @@ void main() {
     expect(find.textContaining('2026-08-25 —'), findsNothing);
 
     await tester.tap(find.text('AUTO — LATEST STRENGTH'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('SPECIFIC SESSION').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('REFERENCE SESSION'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('2026-08-22 — Bench Press').last);
     await tester.pumpAndSettle();
@@ -294,10 +496,14 @@ void main() {
   testWidgets('unavailable selected reference can recover to AUTO', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(450, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final fixture = await _fixture();
     await tester.pumpWidget(
-      MaterialApp(
-        home: TrainingPlanImportPage(
+      _withoutDecorations(
+        TrainingPlanImportPage(
           sourceRecordId: 'training:00000000-0000-4000-8000-000000000099',
           service: fixture.service,
         ),
@@ -544,8 +750,8 @@ void main() {
         );
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: TrainingPlanImportPage(
+          _withoutDecorations(
+            TrainingPlanImportPage(
               sourceRecordId: fixture.targetId,
               service: fixture.service,
             ),
@@ -613,8 +819,8 @@ void main() {
       );
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: TrainingPlanImportPage(
+        _withoutDecorations(
+          TrainingPlanImportPage(
             sourceRecordId: fixture.targetId,
             service: fixture.service,
           ),
@@ -638,6 +844,10 @@ void main() {
     });
   }
 }
+
+Widget _withoutDecorations(Widget child) => MaterialApp(
+  home: PresentationCapabilities(decorativeEffects: false, child: child),
+);
 
 Future<_Fixture> _fixture({List<int> latestCardioDays = const []}) async {
   final database = FakeIndexedDbDatabase();

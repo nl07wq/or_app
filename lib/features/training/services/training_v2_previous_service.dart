@@ -1,6 +1,7 @@
 import '../../../core/models/training_exercise_v2.dart';
 import '../models/training_record_read_model.dart';
 import 'training_exercise_identity.dart';
+import 'training_master_identity.dart';
 import 'training_v2_statistics_service.dart';
 
 class TrainingV2PreviousResult {
@@ -20,13 +21,17 @@ abstract final class TrainingV2PreviousService {
     required Iterable<TrainingRecordReadModel> preferredRecords,
     required TrainingRecordReadModel targetRecord,
     required TrainingExerciseIdentity identity,
+    TrainingMasterIdentity masters = TrainingMasterIdentity.empty,
   }) {
     TrainingV2PreviousResult? latest;
     for (final record in preferredRecords) {
       if (record.id == targetRecord.id || record.v2Data == null) continue;
       if (_compareRecordOrder(record, targetRecord) >= 0) continue;
-      for (final exercise in record.v2Data!.exercises) {
-        if (TrainingExerciseIdentity.v2(exercise) != identity) continue;
+      for (final (index, exercise) in record.v2Data!.exercises.indexed) {
+        if (masters.forExercise(exercise, recordId: record.id, index: index) !=
+            identity) {
+          continue;
+        }
         final statistics = TrainingV2StatisticsService.calculate(exercise);
         if (statistics.mainSetCount == 0) continue;
         final candidate = TrainingV2PreviousResult(

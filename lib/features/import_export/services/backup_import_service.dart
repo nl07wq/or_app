@@ -82,8 +82,12 @@ class BackupImportService {
           ? BackupSections.allCurrent
                 .where(
                   (section) =>
-                      section != BackupSections.operationState ||
-                      approvedPlan.package.schemaVersion >= 3,
+                      (section != BackupSections.operationState ||
+                          approvedPlan.package.schemaVersion >= 3) &&
+                      (section != BackupSections.customEquipment ||
+                          approvedPlan.package.includedSections.contains(
+                            section,
+                          )),
                 )
                 .toList()
           : const <String>[];

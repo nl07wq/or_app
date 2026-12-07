@@ -98,7 +98,7 @@ void main() {
         controller: AppInitializationController()..markReady(),
         clock: () => timestamp,
       ).createCurrentBundle();
-      expect(bundle.normal.schemaVersion, 18);
+      expect(bundle.normal.schemaVersion, BackupPackage.currentSchemaVersion);
       expect(bundle.normal.databaseVersion, IndexedDbSchema.databaseVersion);
       expect(bundle.normal.data[BackupSections.reminderDefinitions], [
         definition.toRecord(),

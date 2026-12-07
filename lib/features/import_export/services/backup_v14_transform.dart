@@ -116,11 +116,8 @@ abstract final class BackupV14Transform {
   }
 
   static void validatePair(BackupPackage normal, BackupAuditPackage audit) {
-    if ((normal.schemaVersion != 14 &&
-            normal.schemaVersion != 15 &&
-            normal.schemaVersion != 16 &&
-            normal.schemaVersion != 17 &&
-            normal.schemaVersion != 18) ||
+    if (normal.schemaVersion < 14 ||
+        normal.schemaVersion > BackupPackage.currentSchemaVersion ||
         normal.auditArchiveId != audit.archiveId ||
         normal.exportId != audit.normalExportId ||
         normal.digests.package != audit.normalPackageDigest) {
@@ -140,7 +137,11 @@ abstract final class BackupV14Transform {
     final counts = <String, int>{};
     final digests = <String, String>{};
     final fullSections = normal.schemaVersion >= 15
-        ? BackupSections.allCurrent
+        ? BackupSections.allCurrent.where(
+            (section) =>
+                normal.schemaVersion >= 19 ||
+                section != BackupSections.customEquipment,
+          )
         : BackupSections.all;
     for (final section in fullSections) {
       final records = BackupStoreRegistry.validateAndSort(

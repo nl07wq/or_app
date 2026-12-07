@@ -34,6 +34,7 @@ class AppDataInitializationService {
     IndexedDbStoreNames.migrationMetadata,
     IndexedDbStoreNames.migrationQuarantine,
     IndexedDbStoreNames.customTrainingExercises,
+    IndexedDbStoreNames.customTrainingEquipment,
     IndexedDbStoreNames.operationSyncHistory,
     IndexedDbStoreNames.morningBriefRecords,
     IndexedDbStoreNames.dailyDebriefRecords,

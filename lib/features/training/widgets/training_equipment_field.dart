@@ -4,6 +4,11 @@ import 'package:or_app/core/widgets/global_touch_ripple.dart';
 import 'package:or_app/core/services/touch_ripple_audio.dart';
 
 import '../../../core/models/training_equipment_snapshot.dart';
+import '../../../core/services/persistence_access.dart';
+import '../../repositories/app_repository_container.dart';
+import '../../themes/base_camp/widgets/base_camp_operation_panel.dart';
+import '../repository/indexed_db_custom_training_equipment_repository.dart';
+import '../training_edit_page.dart';
 import '../services/training_equipment_candidates.dart';
 
 class TrainingEquipmentField extends StatelessWidget {
@@ -50,13 +55,37 @@ class TrainingEquipmentField extends StatelessWidget {
   }
 
   Future<void> _select(BuildContext context) async {
+    var values = candidates.values;
+    if (PersistenceAccess.canReadIndexedDb) {
+      try {
+        final masters = await IndexedDbCustomTrainingEquipmentRepository(
+          AppRepositoryRegistry.container.database,
+        ).findAll();
+        final byId = {for (final master in masters) master.id: master};
+        values = [
+          ...values.where(
+            (candidate) => !byId.containsKey(candidate.catalogId),
+          ),
+          for (final master in masters)
+            if (!master.archived && master.category != null) master.snapshot,
+        ];
+      } catch (error) {
+        if (context.mounted) {
+          showBaseCampOperationNotice(
+            context,
+            title: 'EQUIPMENT',
+            message: error.toString(),
+          );
+        }
+        return;
+      }
+    }
+    if (!context.mounted) return;
     final selected = await showModalBottomSheet<_EquipmentSelection>(
       context: context,
       isScrollControlled: true,
-      builder: (context) => _EquipmentSheet(
-        candidates: candidates.values,
-        allowCustom: allowCustom,
-      ),
+      builder: (context) =>
+          _EquipmentSheet(candidates: values, allowCustom: allowCustom),
     );
     if (selected == null || selected.value == value) return;
     GlobalTouchRipple.previewFeedback(TouchFeedbackSound.cursor);
@@ -125,6 +154,33 @@ class _EquipmentSheet extends StatelessWidget {
   }
 
   Future<void> _custom(BuildContext context) async {
+    if (!PersistenceAccess.usesCompatibilityStorage) {
+      final item = await showTrainingMasterEditDialog(
+        context,
+        title: 'CUSTOM EQUIPMENT',
+        name: '',
+        equipment: true,
+      );
+      if (item == null || !context.mounted) return;
+      try {
+        PersistenceAccess.requireWrite('customTrainingEquipment.create');
+        final saved = await IndexedDbCustomTrainingEquipmentRepository(
+          AppRepositoryRegistry.container.database,
+        ).create(item.name, item.category!);
+        if (context.mounted) {
+          Navigator.pop(context, _EquipmentSelection(saved.snapshot));
+        }
+      } catch (error) {
+        if (context.mounted) {
+          showBaseCampOperationNotice(
+            context,
+            title: 'CUSTOM EQUIPMENT',
+            message: error.toString(),
+          );
+        }
+      }
+      return;
+    }
     final controller = TextEditingController();
     final name = await showDialog<String>(
       context: context,

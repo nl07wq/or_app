@@ -8,6 +8,7 @@ import '../models/progression_result.dart';
 import '../models/training_record_read_model.dart';
 import '../models/training_v2_form_controller.dart';
 import '../services/training_v2_entry_insight_service.dart';
+import '../services/training_master_identity.dart';
 import 'training_metric_format.dart';
 
 class TrainingV2EntryInsightPanel extends StatelessWidget {
@@ -15,6 +16,7 @@ class TrainingV2EntryInsightPanel extends StatelessWidget {
   final List<TrainingRecordReadModel> preferredRecords;
   final TrainingRecordReadModel? targetRecord;
   final String sessionDate;
+  final TrainingMasterIdentity masterIdentity;
 
   const TrainingV2EntryInsightPanel({
     super.key,
@@ -22,6 +24,7 @@ class TrainingV2EntryInsightPanel extends StatelessWidget {
     required this.preferredRecords,
     required this.targetRecord,
     required this.sessionDate,
+    this.masterIdentity = TrainingMasterIdentity.empty,
   });
 
   @override
@@ -32,6 +35,7 @@ class TrainingV2EntryInsightPanel extends StatelessWidget {
       currentExercise: exercise,
       sessionDate: sessionDate,
       targetRecord: targetRecord,
+      masters: masterIdentity,
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

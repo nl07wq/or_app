@@ -2,6 +2,7 @@ import '../../../core/models/meal_data.dart';
 import 'report_sync_envelope.dart';
 import 'report_sync_issue.dart';
 import 'report_sync_record_utils.dart';
+import '../services/report_sync_canonical_service.dart';
 
 enum ReportSyncHistoryResult {
   success('success'),
@@ -14,7 +15,7 @@ enum ReportSyncHistoryResult {
 }
 
 class ReportSyncHistory {
-  static const currentRecordVersion = 4;
+  static const currentRecordVersion = 5;
   static const fullRecordVersion = 3;
   static const version1Fields = {
     'exchangeId',
@@ -42,6 +43,7 @@ class ReportSyncHistory {
   };
   static const version3Fields = {...version2Fields, 'importedMealSnapshots'};
   static const fields = {...version3Fields, 'detailsArchived'};
+  static const version5Fields = {...fields, 'trainingPlanRequest'};
   final String exchangeId;
   final int recordVersion;
   final ReportSyncExchangeType exchangeType;
@@ -63,6 +65,7 @@ class ReportSyncHistory {
   final int? excludedMealCount;
   final List<MealData> importedMealSnapshots;
   final bool detailsArchived;
+  final Map<String, Object?>? trainingPlanRequest;
 
   ReportSyncHistory({
     required this.exchangeId,
@@ -86,6 +89,7 @@ class ReportSyncHistory {
     this.excludedMealCount,
     Iterable<MealData> importedMealSnapshots = const [],
     this.detailsArchived = false,
+    this.trainingPlanRequest,
   }) : importedMealSnapshots = List.unmodifiable(
          importedMealSnapshots.map(
            (meal) =>
@@ -104,6 +108,16 @@ class ReportSyncHistory {
       throw const FormatException('failureCode does not match result.');
     }
     _validateMealCounts();
+    if (recordVersion == 5 || trainingPlanRequest != null) {
+      if (recordVersion != 5 ||
+          exchangeType != ReportSyncExchangeType.trainingPlan ||
+          direction != ReportSyncDirection.request ||
+          trainingPlanRequest == null ||
+          ReportSyncCanonicalService.digest(trainingPlanRequest!) !=
+              requestDigest) {
+        throw const FormatException('Invalid TRAINING PLAN request history.');
+      }
+    }
   }
 
   Map<String, Object?> toRecord() => {
@@ -133,6 +147,7 @@ class ReportSyncHistory {
         for (final meal in importedMealSnapshots) meal.toJson(),
       ],
     if (recordVersion >= 4) 'detailsArchived': detailsArchived,
+    if (recordVersion == 5) 'trainingPlanRequest': trainingPlanRequest,
   };
 
   factory ReportSyncHistory.fromRecord(Map<String, Object?> json) {
@@ -144,7 +159,8 @@ class ReportSyncHistory {
       1 => version1Fields,
       2 => version2Fields,
       3 => version3Fields,
-      _ => fields,
+      4 => fields,
+      _ => version5Fields,
     });
     T parse<T>(Iterable<T> values, Object? raw, String Function(T) id) {
       if (raw is! String) {
@@ -215,6 +231,9 @@ class ReportSyncHistory {
           ? _requiredBool(json, 'detailsArchived')
           : false,
       recordVersion: version,
+      trainingPlanRequest: version == 5
+          ? Map<String, Object?>.from(json['trainingPlanRequest']! as Map)
+          : null,
     );
   }
 

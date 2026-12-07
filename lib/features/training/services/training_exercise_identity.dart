@@ -24,21 +24,29 @@ class TrainingExerciseIdentity {
   factory TrainingExerciseIdentity.fromV1({
     required String exerciseName,
     required String? equipmentId,
+    String? masterExerciseId,
   }) {
     final normalizedEquipmentId = _normalizeOptional(equipmentId);
     return TrainingExerciseIdentity._(
-      exerciseKey: exerciseIdentityKey(exerciseName),
+      exerciseKey: masterExerciseId ?? exerciseIdentityKey(exerciseName),
       equipmentKey: normalizedEquipmentId == null
           ? _noEquipment
           : 'catalog:$normalizedEquipmentId',
     );
   }
 
-  factory TrainingExerciseIdentity.v2(TrainingExerciseV2 exercise) {
+  factory TrainingExerciseIdentity.v2(
+    TrainingExerciseV2 exercise, {
+    String? masterExerciseId,
+    String? masterEquipmentId,
+  }) {
     final equipment = exercise.equipment;
     return TrainingExerciseIdentity._(
-      exerciseKey: exerciseIdentityKey(exercise.exerciseName),
-      equipmentKey: equipment == null
+      exerciseKey:
+          masterExerciseId ?? exerciseIdentityKey(exercise.exerciseName),
+      equipmentKey: masterEquipmentId != null
+          ? 'catalog:$masterEquipmentId'
+          : equipment == null
           ? _noEquipment
           : canonicalEquipmentIdentityKey(
               catalogId: equipment.catalogId,

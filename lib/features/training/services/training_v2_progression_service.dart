@@ -2,6 +2,7 @@ import '../../../core/models/training_set_v2.dart';
 import '../models/progression_result.dart';
 import '../models/training_record_read_model.dart';
 import 'training_exercise_identity.dart';
+import 'training_master_identity.dart';
 import 'training_v2_previous_service.dart';
 
 abstract final class TrainingV2ProgressionService {
@@ -9,11 +10,13 @@ abstract final class TrainingV2ProgressionService {
     required Iterable<TrainingRecordReadModel> preferredRecords,
     required TrainingRecordReadModel targetRecord,
     required TrainingExerciseIdentity identity,
+    TrainingMasterIdentity masters = TrainingMasterIdentity.empty,
   }) {
     final previous = TrainingV2PreviousService.find(
       preferredRecords: preferredRecords,
       targetRecord: targetRecord,
       identity: identity,
+      masters: masters,
     );
     final topSet = previous?.statistics.topSet;
     return topSet == null ? null : evaluate(topSet);

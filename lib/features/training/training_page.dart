@@ -19,6 +19,7 @@ import 'widgets/training_led_back_button.dart';
 import 'widgets/training_manual_card.dart';
 import 'widgets/training_sync_card.dart';
 import 'training_plan_import_page.dart';
+import 'training_edit_page.dart';
 
 class TrainingPage extends StatefulWidget {
   const TrainingPage({super.key});
@@ -200,6 +201,8 @@ class _TrainingPageState extends State<TrainingPage> {
                         ),
                       ),
                       AppSpacing.gapXL,
+                      const _TrainingEditButton(),
+                      AppSpacing.gapXL,
                       const SectionHeader(
                         icon: Icons.sync,
                         title: 'REPORT SYNC',
@@ -258,9 +261,27 @@ class _TrainingPageState extends State<TrainingPage> {
         ),
       ),
       const BaseCampFacilityEntryAction(
+        description: 'エクササイズと器具の登録を管理します。',
+        child: _TrainingEditButton(),
+      ),
+      const BaseCampFacilityEntryAction(
         description: 'ChatGPTからトレーニング記録を取り込みます。',
         child: TrainingSyncCard(),
       ),
     ],
+  );
+}
+
+class _TrainingEditButton extends StatelessWidget {
+  const _TrainingEditButton();
+
+  @override
+  Widget build(BuildContext context) => OperationButton(
+    icon: Icons.edit_outlined,
+    text: 'TRAINING EDIT',
+    onPressed: () => Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => const TrainingEditPage()),
+    ),
   );
 }

@@ -136,7 +136,7 @@ void main() {
     );
 
     expect(find.byType(TextField), findsNothing);
-    expect(find.text('Select Exercise'), findsOneWidget);
+    expect(find.text('SELECT EXERCISE'), findsOneWidget);
     expect(
       tester
           .widget<InputDecorator>(find.byType(InputDecorator))
@@ -229,7 +229,7 @@ void main() {
   });
 
   test(
-    'catalog removes only exact custom Face Pull and preserves training data',
+    'catalog hides the duplicate custom Face Pull and preserves stored data',
     () async {
       final database = FakeIndexedDbDatabase();
       final initialization = AppInitializationController()..markReady();
@@ -315,7 +315,10 @@ void main() {
       final remaining = await database.findAll(
         IndexedDbStoreNames.customTrainingExercises,
       );
-      expect(remaining.map((record) => record['id']), [partial.id, other.id]);
+      expect(
+        remaining.map((record) => record['id']),
+        unorderedEquals([exact.id, partial.id, other.id]),
+      );
       expect(
         catalog.all.where((name) => exerciseIdentityKey(name) == 'facepull'),
         ['Face Pull'],

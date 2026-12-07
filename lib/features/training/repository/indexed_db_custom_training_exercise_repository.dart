@@ -2,6 +2,8 @@ import '../../../data/indexed_db/indexed_db_database_contract.dart';
 import '../../../data/indexed_db/indexed_db_store_names.dart';
 import '../../repositories/repository_exception.dart';
 import '../models/custom_training_exercise.dart';
+import '../models/active_training_draft.dart';
+import '../models/persisted_training_record.dart';
 import '../models/persisted_custom_training_exercise_record.dart';
 import '../services/exercise_name_localization.dart';
 import 'custom_training_exercise_id_generator.dart';
@@ -73,15 +75,34 @@ class IndexedDbCustomTrainingExerciseRepository
     );
   }
 
+  Future<CustomTrainingExercise> setArchived(String id, bool archived) async {
+    final current = await findById(id);
+    if (current == null) throw StateError('Custom exercise is unavailable.');
+    return _write(
+      id: id,
+      name: current.name,
+      operation: 'customTrainingExercise.setArchived',
+      requireExisting: true,
+      archived: archived,
+    );
+  }
+
   Future<CustomTrainingExercise> _write({
     required String id,
     required String name,
     required String operation,
     required bool requireExisting,
+    bool? archived,
   }) async {
     try {
       PersistedCustomTrainingExerciseRecord.validateId(id);
       final normalizedName = exerciseIdentityKey(name);
+      if (normalizedName.isEmpty ||
+          (archived == null && isBuiltInTrainingExercise(name))) {
+        throw const FormatException(
+          'Exercise name conflicts with a built-in exercise.',
+        );
+      }
       late PersistedCustomTrainingExerciseRecord saved;
       await _database.runTransaction<void>(
         storeNames: const [IndexedDbStoreNames.customTrainingExercises],
@@ -111,7 +132,11 @@ class IndexedDbCustomTrainingExerciseRepository
             final record = PersistedCustomTrainingExerciseRecord.fromRecord(
               value,
             );
-            if (record.id != id && record.normalizedName == normalizedName) {
+            if (record.id != id &&
+                (record.normalizedName == normalizedName ||
+                    record.data.previousNames
+                        .map(exerciseIdentityKey)
+                        .contains(normalizedName))) {
               throw _CustomTrainingExerciseWriteRejected(
                 'Custom Training Exercise normalized name already exists: '
                 '$normalizedName',
@@ -130,7 +155,17 @@ class IndexedDbCustomTrainingExerciseRepository
             createdAt: existing?.createdAt ?? timestamp,
             updatedAt: timestamp,
             migrationSource: existing?.migrationSource,
-            data: CustomTrainingExercise(id: id, name: name),
+            data: CustomTrainingExercise(
+              id: id,
+              name: name,
+              archived: archived ?? existing?.data.archived ?? false,
+              previousNames: List.unmodifiable({
+                ...?existing?.data.previousNames,
+                if (existing != null &&
+                    existing.normalizedName != normalizedName)
+                  existing.data.name,
+              }),
+            ),
           );
           await transaction.put(
             IndexedDbStoreNames.customTrainingExercises,
@@ -250,6 +285,49 @@ class IndexedDbCustomTrainingExerciseRepository
       );
     }
   }
+
+  Future<void> deleteUnused(String id) => _database.runTransaction(
+    storeNames: const [
+      IndexedDbStoreNames.customTrainingExercises,
+      IndexedDbStoreNames.trainingRecords,
+      IndexedDbStoreNames.activeTrainingDrafts,
+    ],
+    mode: IndexedDbTransactionMode.readWrite,
+    action: (tx) async {
+      const store = IndexedDbStoreNames.customTrainingExercises;
+      final raw = await tx.findById(store, id);
+      if (raw == null) return;
+      final master = PersistedCustomTrainingExerciseRecord.fromRecord(raw).data;
+      final names = [
+        master.name,
+        ...master.previousNames,
+      ].map(exerciseIdentityKey).toSet();
+      bool attached(Object? node) {
+        if (node is List) return node.any(attached);
+        if (node is! Map) return false;
+        final name = node['exerciseName'];
+        return (name is String && names.contains(exerciseIdentityKey(name))) ||
+            node.values.any(attached);
+      }
+
+      for (final raw in await tx.findAll(
+        IndexedDbStoreNames.activeTrainingDrafts,
+      )) {
+        if (attached(ActiveTrainingDraft.fromRecord(raw).entryState)) {
+          throw StateError(
+            'Exercise is referenced by an active draft or plan.',
+          );
+        }
+      }
+      for (final raw in await tx.findAll(IndexedDbStoreNames.trainingRecords)) {
+        final record = PersistedTrainingRecord.fromRecord(raw);
+        if (attached(record.toRecord()['data'])) {
+          throw StateError('Exercise has recorded usage. Archive it instead.');
+        }
+      }
+      await tx.deleteById(store, id);
+    },
+  );
 
   @override
   Future<void> clear() async {

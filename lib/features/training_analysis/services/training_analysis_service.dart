@@ -11,6 +11,8 @@ import '../../report_sync/models/report_sync_issue.dart';
 import '../../report_sync/services/report_sync_canonical_service.dart';
 import '../../training/models/training_record_read_model.dart';
 import '../../training/services/training_exercise_identity.dart';
+import '../../training/services/training_master_identity.dart';
+import '../../training/services/training_history_domain_service.dart';
 import '../../training/services/training_volume_formatter.dart';
 import '../models/training_analysis_report.dart';
 import 'training_analysis_metrics_adapter.dart';
@@ -104,8 +106,19 @@ class TrainingAnalysisService {
   Future<String> sourceDigestFor(String targetRecordId) async =>
       ReportSyncCanonicalService.digest(await _factPackage(targetRecordId));
 
-  Future<bool> isCurrent(TrainingAnalysisReport report) async =>
-      report.sourceDigest == await sourceDigestFor(report.targetRecordId);
+  Future<bool> isCurrent(TrainingAnalysisReport report) =>
+      _matchesSourceDigest(report.targetRecordId, report.sourceDigest);
+
+  Future<bool> _matchesSourceDigest(
+    String targetRecordId,
+    Object? digest,
+  ) async {
+    if (digest == await sourceDigestFor(targetRecordId)) return true;
+    return digest ==
+        ReportSyncCanonicalService.digest(
+          await _factPackage(targetRecordId, resolveMasters: false),
+        );
+  }
 
   Future<TrainingAnalysisPreview> preview(
     String targetRecordId,
@@ -138,8 +151,7 @@ class TrainingAnalysisService {
         'Target Training operationDate does not match.',
       );
     }
-    final currentDigest = await sourceDigestFor(targetRecordId);
-    if (payload['sourceDigest'] != currentDigest) {
+    if (!await _matchesSourceDigest(targetRecordId, payload['sourceDigest'])) {
       throw const ReportSyncException(
         ReportSyncIssueCode.integrityFailure,
         'Training facts changed after Prompt generation.',
@@ -263,47 +275,76 @@ class TrainingAnalysisService {
     );
   }
 
-  Future<Map<String, Object?>> _factPackage(String targetRecordId) async {
+  Future<Map<String, Object?>> _factPackage(
+    String targetRecordId, {
+    bool resolveMasters = true,
+  }) async {
     final target = await _requireTarget(targetRecordId);
     final records = await _container.training.findAllRecords();
+    final masters = resolveMasters
+        ? await TrainingMasterIdentity.load(_container)
+        : null;
+    final history = TrainingHistoryDomainService(masterIdentity: masters);
     final currentExercises = _exerciseFacts(target);
-    final metrics = const TrainingAnalysisMetricsAdapter().build(
-      target: target,
-      records: records,
-    );
-    final frequencyRecommendations =
-        const TrainingFrequencyRecommendationService().build(
-          target: target,
-          records: records,
-          now: _clock(),
-        );
+    final resolvedIdentities = target.v2Data == null
+        ? [
+            for (final exercise in target.v1Data!.exercises)
+              masters?.forLegacyExercise(exercise) ??
+                  TrainingExerciseIdentity.v1(exercise),
+          ]
+        : [
+            for (final (index, exercise) in target.v2Data!.exercises.indexed)
+              masters?.forExercise(
+                    exercise,
+                    recordId: target.id,
+                    index: index,
+                  ) ??
+                  TrainingExerciseIdentity.v2(exercise),
+          ];
+    final metrics = TrainingAnalysisMetricsAdapter(
+      domain: history,
+    ).build(target: target, records: records);
+    final frequencyRecommendations = TrainingFrequencyRecommendationService(
+      domain: history,
+    ).build(target: target, records: records, now: _clock());
     return {
       'operationDate': target.localDate,
       'targetRecordId': target.id,
       'recordVersion': target.recordVersion,
       'training': _recordFact(target),
       'comparisons': [
-        for (final current in currentExercises)
+        for (final (index, current) in currentExercises.indexed)
           {
             'exerciseIdentity': current.identity,
             'exerciseName': current.name,
             'current': current.fact,
-            'metrics': _metricsFor(metrics, current.identity),
-            'previous': _comparableFacts(records, target, current),
+            'metrics': _metricsFor(metrics, resolvedIdentities[index]),
+            'previous': _comparableFacts(
+              records,
+              target,
+              resolvedIdentities[index],
+              masters,
+            ),
           },
       ],
       'frequencyRecommendations': [
         for (final recommendation in frequencyRecommendations)
-          _frequencyRecommendationFact(recommendation),
+          _frequencyRecommendationFact(
+            recommendation,
+            currentExercises[resolvedIdentities.indexOf(
+                  recommendation.targetIdentity,
+                )]
+                .identity,
+          ),
       ],
     };
   }
 
   Map<String, Object?> _frequencyRecommendationFact(
     TrainingFrequencyRecommendation recommendation,
+    String sourceIdentity,
   ) => {
-    'exerciseIdentity':
-        '${recommendation.targetIdentity.exerciseKey}|${recommendation.targetIdentity.equipmentKey}',
+    'exerciseIdentity': sourceIdentity,
     'targetMuscles': [
       for (final muscle in recommendation.targetMuscles) muscle.name,
     ],
@@ -322,12 +363,10 @@ class TrainingAnalysisService {
 
   Map<String, Object?> _metricsFor(
     TrainingAnalysisMetrics metrics,
-    String identity,
+    TrainingExerciseIdentity identity,
   ) {
     final exercise = metrics.exercises.firstWhere(
-      (value) =>
-          '${value.identity.exerciseKey}|${value.identity.equipmentKey}' ==
-          identity,
+      (value) => value.identity == identity,
     );
     return {
       'current': _metricValues(exercise.current),
@@ -381,7 +420,8 @@ class TrainingAnalysisService {
   List<Map<String, Object?>> _comparableFacts(
     List<TrainingRecordReadModel> records,
     TrainingRecordReadModel target,
-    _ExerciseFact current,
+    TrainingExerciseIdentity resolved,
+    TrainingMasterIdentity? masters,
   ) {
     final results = <Map<String, Object?>>[];
     for (final record in records) {
@@ -389,8 +429,18 @@ class TrainingAnalysisService {
           !record.sortDateTime.isBefore(target.sortDateTime)) {
         continue;
       }
-      for (final exercise in _exerciseFacts(record)) {
-        if (exercise.identity != current.identity) continue;
+      for (final (index, exercise) in _exerciseFacts(record).indexed) {
+        final v2 = record.v2Data;
+        final identity = v2 == null
+            ? masters?.forLegacyExercise(record.v1Data!.exercises[index]) ??
+                  TrainingExerciseIdentity.v1(record.v1Data!.exercises[index])
+            : masters?.forExercise(
+                    v2.exercises[index],
+                    recordId: record.id,
+                    index: index,
+                  ) ??
+                  TrainingExerciseIdentity.v2(v2.exercises[index]);
+        if (identity != resolved) continue;
         results.add({
           'recordId': record.id,
           'operationDate': record.localDate,

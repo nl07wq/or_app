@@ -25,7 +25,7 @@ void main() {
   final digest = ReportSyncCanonicalService.digest(trainingRequest);
 
   test('Report Sync History version 2 remains readable with counts only', () {
-    expect(ReportSyncHistory.currentRecordVersion, 4);
+    expect(ReportSyncHistory.currentRecordVersion, 5);
     final history = _history(
       recordVersion: 2,
       received: 4,
@@ -545,7 +545,7 @@ const _digest =
     'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 
 ReportSyncHistory _history({
-  int recordVersion = ReportSyncHistory.currentRecordVersion,
+  int recordVersion = ReportSyncHistory.fullRecordVersion,
   int? received,
   int? selected,
   int? imported,

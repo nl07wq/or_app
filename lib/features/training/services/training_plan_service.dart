@@ -16,8 +16,10 @@ import '../models/training_plan_proposal.dart';
 import '../models/training_record_read_model.dart';
 import '../repository/active_training_draft_repository.dart';
 import '../repository/indexed_db_active_training_draft_repository.dart';
+import '../repository/indexed_db_custom_training_equipment_repository.dart';
 import 'equipment_catalog.dart';
 import 'training_exercise_identity.dart';
+import 'training_plan_reference_data.dart';
 
 class TrainingPlanPreparation {
   const TrainingPlanPreparation({
@@ -76,6 +78,123 @@ class TrainingPlanService {
   final ActiveTrainingDraftRepository? _draftRepositoryOverride;
   final DateTime Function() _clock;
 
+  Future<TrainingPlanReferenceData> referenceData() async {
+    final date =
+        (await _container.operationState.requireCurrent()).operationDate;
+    return TrainingPlanReferenceData(
+      await _container.training.findAllRecords(),
+      date.value,
+      exerciseMasters: await _container.customTrainingExercises.findAll(),
+      equipmentMasters: await IndexedDbCustomTrainingEquipmentRepository(
+        _container.database,
+      ).findAll(),
+    );
+  }
+
+  Future<Map<String, Object?>> describe(TrainingPlanSelection selection) async {
+    final data = await referenceData();
+    final date = data.operationDate;
+    final exercises = data.resolve(selection);
+    final strength = data.eligibleRecords.where(
+      (record) => record.strengthTrainingPerformed,
+    );
+    final reference = switch (selection.referenceMode) {
+      TrainingReferenceMode.auto => strength.firstOrNull,
+      TrainingReferenceMode.specificSession =>
+        strength.where((record) => record.id == selection.recordId).firstOrNull,
+      _ => null,
+    };
+    if (selection.referenceMode == TrainingReferenceMode.specificSession &&
+        reference == null) {
+      throw const FormatException('Selected Strength session is unavailable.');
+    }
+    final sources = <String, TrainingRecordReadModel>{};
+    if (reference != null) sources[reference.id] = reference;
+    final references = <Map<String, Object?>>[];
+    for (final exercise in exercises) {
+      final average =
+          selection.referenceMode == TrainingReferenceMode.recentAverage
+          ? data.average(exercise.identity, selection.referenceCount)
+          : null;
+      final best = selection.referenceMode == TrainingReferenceMode.personalBest
+          ? data.best(exercise.identity, selection.bestType)
+          : null;
+      final samples = switch (selection.referenceMode) {
+        TrainingReferenceMode.auto || TrainingReferenceMode.specificSession =>
+          data.fromSession(exercise.identity, reference?.id),
+        TrainingReferenceMode.personalBest =>
+          best == null ? <TrainingReferenceOccurrence>[] : [best],
+        TrainingReferenceMode.recentAverage => average!.samples,
+      };
+      for (final sample in samples) {
+        sources[sample.record.id] = sample.record;
+      }
+      references.add({
+        ...exercise.toJson(),
+        'requested': average?.requested ?? 1,
+        'available': samples.length,
+        if (best != null)
+          'derivedBestScore': selection.bestType == TrainingBestType.maxWeight
+              ? best.statistics.topSet!.weightKg
+              : best.statistics.totalVolume,
+        'occurrences': samples.map((value) => value.toSourceFacts()).toList(),
+        'derivedStatistics': average?.derivedStatistics,
+      });
+    }
+    return {
+      ...selection.toJson(),
+      'operationDate': date,
+      'selectedExerciseIdentities': selection.exerciseOrder,
+      'availableExercises': exercises.map((value) => value.toJson()).toList(),
+      'referenceOperationDate': reference?.localDate,
+      'sourceRecordIds': sources.keys.toList(),
+      'exerciseReferences': references,
+      'originalSourceFacts': sources.values.map(_recordFact).toList(),
+    };
+  }
+
+  Future<String> prepareSelection(TrainingPlanSelection selection) async {
+    if (selection.method == TrainingMethod.fullBody) {
+      throw const FormatException(
+        'The FULL BODY exercise composition is unconfirmed.',
+      );
+    }
+    if (selection.referenceMode == TrainingReferenceMode.personalBest &&
+        selection.bestType == TrainingBestType.estimatedOneRepMax) {
+      throw const FormatException(
+        'No approved estimated 1RM calculation is available.',
+      );
+    }
+    final facts = await describe(selection);
+    final sourceDigest = ReportSyncCanonicalService.digest(facts);
+    final date = facts['operationDate']! as String;
+    final timestamp = _clock().toUtc();
+    final requestId =
+        'training-plan-request:${timestamp.microsecondsSinceEpoch}-'
+        '${sourceDigest.substring(0, 12)}';
+    final payload = <String, Object?>{
+      'planContractVersion': 2,
+      'operationDate': date,
+      'sourceDigest': sourceDigest,
+      'facts': facts,
+    };
+    final request = _container.reportSyncCodec.create(
+      direction: ReportSyncDirection.request,
+      exchangeType: ReportSyncExchangeType.trainingPlan,
+      exchangeId: requestId,
+      requestId: requestId,
+      operationDate: date,
+      createdAt: timestamp,
+      requestDigest: ReportSyncCanonicalService.digest(payload),
+      confirmationDigest: null,
+      payload: payload,
+    );
+    if (await _container.reportSyncHistory.readById(requestId) == null) {
+      await _container.reportSyncPersistence.recordRequest(request);
+    }
+    return _prompt(request, sourceDigest);
+  }
+
   AppRepositoryContainer get _container =>
       _containerOverride ?? AppRepositoryRegistry.container;
 
@@ -130,7 +249,11 @@ class TrainingPlanService {
     );
   }
 
-  Future<TrainingPlanPreview> preview(String rawResponse) async {
+  Future<TrainingPlanPreview> preview(
+    String rawResponse, {
+    TrainingPlanSelection? expectedSelection,
+    bool requireSelection = false,
+  }) async {
     final response = _container.reportSyncCodec.decode(rawResponse.trim());
     if (response.direction != ReportSyncDirection.response ||
         response.exchangeType != ReportSyncExchangeType.trainingPlan ||
@@ -146,27 +269,49 @@ class TrainingPlanService {
       response,
       expectedOperationDate: expectedOperationDate,
     );
+    final extended = response.payload['planContractVersion'] == 2;
+    if (extended && requireSelection && expectedSelection == null) {
+      throw const ReportSyncException(
+        ReportSyncIssueCode.integrityFailure,
+        'TRAINING PLAN selection is incomplete.',
+      );
+    }
     final sourceRecordId = response.payload['sourceRecordId'] as String?;
-    final currentFacts = await _factPackage(targetRecordId: sourceRecordId);
+    final currentFacts = extended
+        ? await _verifiedSelectionFacts(response, expectedSelection)
+        : await _factPackage(targetRecordId: sourceRecordId);
     final expectedSourceRecordId =
         (currentFacts['latestStrengthReference'] as Map?)?['recordId']
             as String?;
-    if (sourceRecordId != expectedSourceRecordId) {
+    if (!extended && sourceRecordId != expectedSourceRecordId) {
       throw const ReportSyncException(
         ReportSyncIssueCode.integrityFailure,
         'Training Plan source identity changed.',
       );
     }
-    final currentDigest = _sourceDigest(currentFacts);
+    final currentDigest = extended
+        ? ReportSyncCanonicalService.digest(currentFacts)
+        : _sourceDigest(currentFacts);
     if (response.payload['sourceDigest'] != currentDigest) {
       throw const ReportSyncException(
         ReportSyncIssueCode.integrityFailure,
         'Training facts changed after Prompt generation.',
       );
     }
-    final allowed = await _allowedExercises(
-      await _container.training.findAllRecords(),
-    );
+    final allowed = extended
+        ? {
+            for (final raw in currentFacts['availableExercises']! as List)
+              raw['exerciseIdentity'] as String: _AllowedExercise(
+                raw['exerciseIdentity'] as String,
+                raw['exerciseName'] as String,
+                raw['equipment'] == null
+                    ? null
+                    : TrainingEquipmentSnapshot.fromJson(
+                        Map<String, Object?>.from(raw['equipment'] as Map),
+                      ),
+              ),
+          }
+        : await _allowedExercises(await _container.training.findAllRecords());
     final rawPlan = Map<String, Object?>.from(response.payload['plan'] as Map);
     final planType = rawPlan['planType'] == null
         ? TrainingPlanType.training
@@ -205,12 +350,22 @@ class TrainingPlanService {
         ),
       );
     }
+    if (extended &&
+        planType == TrainingPlanType.training &&
+        jsonEncode(exercises.map((exercise) => exercise.identity).toList()) !=
+            jsonEncode(currentFacts['selectedExerciseOrder'])) {
+      throw const ReportSyncException(
+        ReportSyncIssueCode.integrityFailure,
+        'TRAINING PLAN exercise composition or order changed.',
+      );
+    }
     return TrainingPlanPreview(
       response: response,
       sourceDigest: currentDigest,
-      referenceOperationDate:
-          (currentFacts['latestStrengthReference'] as Map?)?['operationDate']
-              as String?,
+      referenceOperationDate: extended
+          ? currentFacts['referenceOperationDate'] as String?
+          : (currentFacts['latestStrengthReference'] as Map?)?['operationDate']
+                as String?,
       plan: TrainingPlanProposal(
         operationDate: response.operationDate,
         planType: planType,
@@ -218,6 +373,39 @@ class TrainingPlanService {
         note: rawPlan['note'] as String?,
       ),
     );
+  }
+
+  Future<Map<String, Object?>> _verifiedSelectionFacts(
+    ReportSyncEnvelope response,
+    TrainingPlanSelection? expectedSelection,
+  ) async {
+    final request = await _container.reportSyncHistory.readById(
+      response.requestId!,
+    );
+    final payload = request?.trainingPlanRequest;
+    if (request == null ||
+        payload == null ||
+        request.requestDigest != response.requestDigest ||
+        request.operationDate != response.operationDate ||
+        request.startedAt != response.createdAt ||
+        payload['sourceDigest'] != response.payload['sourceDigest']) {
+      throw const ReportSyncException(
+        ReportSyncIssueCode.integrityFailure,
+        'Authoritative TRAINING PLAN request does not match the response.',
+      );
+    }
+    final selection = TrainingPlanSelection.fromJson(
+      Map<String, Object?>.from(payload['facts']! as Map),
+    );
+    if (expectedSelection != null &&
+        ReportSyncCanonicalService.digest(selection.toJson()) !=
+            ReportSyncCanonicalService.digest(expectedSelection.toJson())) {
+      throw const ReportSyncException(
+        ReportSyncIssueCode.integrityFailure,
+        'TRAINING PLAN selection changed after the prompt was copied.',
+      );
+    }
+    return describe(selection);
   }
 
   Future<ActiveTrainingDraft> apply(TrainingPlanPreview preview) async {
@@ -229,8 +417,15 @@ class TrainingPlanService {
     }
     final sourceRecordId =
         preview.response.payload['sourceRecordId'] as String?;
-    final currentFacts = await _factPackage(targetRecordId: sourceRecordId);
-    if (_sourceDigest(currentFacts) != preview.sourceDigest) {
+    final extended = preview.response.payload['planContractVersion'] == 2;
+    if (extended) {
+      preview = await this.preview(
+        _container.reportSyncCodec.encode(preview.response),
+      );
+    }
+    if (!extended &&
+        _sourceDigest(await _factPackage(targetRecordId: sourceRecordId)) !=
+            preview.sourceDigest) {
       throw const ReportSyncException(
         ReportSyncIssueCode.integrityFailure,
         'Training facts changed after validation.',
@@ -549,6 +744,7 @@ class TrainingPlanService {
   String _prompt(ReportSyncEnvelope request, String sourceDigest) {
     final operationDate = request.operationDate;
     final authoritativeCreatedAt = request.createdAt.toUtc().toIso8601String();
+    final extended = request.payload['planContractVersion'] == 2;
     final example = {
       'format': ReportSyncEnvelope.formatId,
       'envelopeVersion': 1,
@@ -559,9 +755,16 @@ class TrainingPlanService {
       'operationDate': operationDate,
       'createdAt': authoritativeCreatedAt,
       'confirmationDigest': null,
+      if (extended) 'requestId': request.requestId,
+      if (extended) 'requestDigest': request.requestDigest,
       'payload': {
         'operationDate': operationDate,
-        'sourceRecordId': request.payload['sourceRecordId'],
+        if (extended) ...{
+          'planContractVersion': 2,
+          'requestId': request.requestId,
+          'requestDigest': request.requestDigest,
+        } else
+          'sourceRecordId': request.payload['sourceRecordId'],
         'sourceDigest': sourceDigest,
         'plan': {
           'planType': 'training',
@@ -590,7 +793,9 @@ class TrainingPlanService {
 Create the next Operation Reboot TRAINING PLAN from the exact fact package.
 
 RESPONSIBILITY
+${extended ? 'Operation Reboot owns all Formal Training facts. Preserve the exact selected exercise identities, equipment and order for a training plan. Use exerciseReferences for the selected strategy. A personal best is reference evidence and does not prescribe a load. A recent average is a derived statistic. Preserve missing references, actual sample counts and the distinction between warm-up and main sets. Do not invent history or equipment. targetMinReps and targetMaxReps are the lower and upper limits of each target range.' : '''
 Operation Reboot owns all Formal Training facts, Strength reference selection, and comparisons. latestTrainingRecord may be Cardio-only context; use latestStrengthReference as the sole Strength comparison reference. If latestStrengthReference is null, do not invent one. Return a proposal only. Do not modify facts, invent history, create an exercise identity, or create a Formal Training Record. Use only an exact exerciseIdentity and exerciseName from availableExercises. Preserve warmUp/main meaning. targetMinReps is the minimum and targetMaxReps is the upper target.
+'''}
 
 PLAN TYPE CONTRACT
 If Training is appropriate, return "planType": "training" with one or more exercises. If Training is not appropriate and rest should be prioritized, return "planType": "rest", an empty exercises array, and a non-empty Japanese note explaining the reason. Never use an empty exercise array for planType training. Do not infer or alter Formal Facts when choosing the plan type.

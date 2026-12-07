@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'services/training_master_identity.dart';
 import '../../core/widgets/presentation_capabilities.dart';
 
 import 'package:or_app/core/widgets/global_touch_ripple.dart';
@@ -56,6 +57,7 @@ class TrainingEntryPage extends StatefulWidget {
 class _TrainingEntryPageState extends State<TrainingEntryPage> {
   late TrainingV2FormController _form;
   List<TrainingRecordReadModel> _preferredRecords = const [];
+  TrainingMasterIdentity _masterIdentity = TrainingMasterIdentity.empty;
   Object? _expandedItem;
   bool _isSaving = false;
   bool _hasSaved = false;
@@ -140,6 +142,8 @@ class _TrainingEntryPageState extends State<TrainingEntryPage> {
       setState(() {
         _preferredRecords = List.unmodifiable(records);
       });
+      final masterIdentity = await TrainingMasterIdentity.load();
+      if (mounted) setState(() => _masterIdentity = masterIdentity);
     } catch (_) {
       // Built-in candidates remain available; persistence errors surface on save.
     }
@@ -679,6 +683,7 @@ class _TrainingEntryPageState extends State<TrainingEntryPage> {
                             index: index,
                             controller: exercise,
                             preferredRecords: _preferredRecords,
+                            masterIdentity: _masterIdentity,
                             targetRecord: widget.existingRecord,
                             sessionDate: _form.date,
                             expanded: identical(_expandedItem, exercise),

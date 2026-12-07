@@ -3,6 +3,7 @@ import '../../../core/models/training_session_v2.dart';
 import '../../../core/models/training_set_v2.dart';
 import '../models/training_record_read_model.dart';
 import 'training_exercise_identity.dart';
+import 'training_master_identity.dart';
 import 'training_v2_statistics_service.dart';
 
 class TrainingV2PersonalRecord {
@@ -31,13 +32,17 @@ abstract final class TrainingV2PersonalRecordService {
   static TrainingV2PersonalRecord? find({
     required Iterable<TrainingRecordReadModel> preferredRecords,
     required TrainingExerciseIdentity identity,
+    TrainingMasterIdentity masters = TrainingMasterIdentity.empty,
   }) {
     _Candidate? best;
     for (final record in preferredRecords) {
       final session = record.v2Data;
       if (session == null) continue;
-      for (final exercise in session.exercises) {
-        if (TrainingExerciseIdentity.v2(exercise) != identity) continue;
+      for (final (index, exercise) in session.exercises.indexed) {
+        if (masters.forExercise(exercise, recordId: record.id, index: index) !=
+            identity) {
+          continue;
+        }
         final set = TrainingV2StatisticsService.calculate(exercise).heaviestSet;
         if (set == null) continue;
         final candidate = _Candidate(record, session, exercise, set);

@@ -15,6 +15,8 @@ import '../../reminders/models/reminder_occurrence.dart';
 import '../../notifications/models/notification_time_zone.dart';
 import '../../training/models/persisted_custom_training_exercise_record.dart';
 import '../../training/models/persisted_training_record.dart';
+import '../../training/models/custom_training_equipment.dart';
+import '../../training/services/exercise_name_localization.dart';
 import '../../training_analysis/models/training_analysis_report.dart';
 import '../../periodic_report/models/periodic_report.dart';
 import '../../operation_date/models/operation_state.dart';
@@ -36,6 +38,7 @@ abstract final class BackupStoreRegistry {
     BackupSections.training: IndexedDbStoreNames.trainingRecords,
     BackupSections.confirmations: IndexedDbStoreNames.dailyLogConfirmations,
     BackupSections.customExercises: IndexedDbStoreNames.customTrainingExercises,
+    BackupSections.customEquipment: IndexedDbStoreNames.customTrainingEquipment,
     BackupSections.operationState: IndexedDbStoreNames.operationState,
     BackupSections.foodCatalog: IndexedDbStoreNames.foodCatalogRecords,
     BackupSections.foodRecipes: IndexedDbStoreNames.foodRecipeRecords,
@@ -78,6 +81,8 @@ abstract final class BackupStoreRegistry {
         PersistedDailyLogConfirmationRecord.fromRecord(record);
       case BackupSections.customExercises:
         PersistedCustomTrainingExerciseRecord.fromRecord(record);
+      case BackupSections.customEquipment:
+        CustomTrainingEquipment.fromRecord(record);
       case BackupSections.operationState:
         OperationState.fromRecord(record);
       case BackupSections.foodCatalog:
@@ -123,6 +128,7 @@ abstract final class BackupStoreRegistry {
     final ids = <String>{};
     final canonicalDates = <String>{};
     final normalizedNames = <String>{};
+    final historicalEquipment = <String>{};
     for (final source in records) {
       final record = _deepCopyMap(source);
       try {
@@ -158,12 +164,31 @@ abstract final class BackupStoreRegistry {
         }
       }
       if (section == BackupSections.customExercises) {
-        final normalizedName = record['normalizedName'] as String;
-        if (!normalizedNames.add(normalizedName)) {
-          throw BackupException(
-            'unique_index_conflict',
-            '$section contains duplicate normalizedName $normalizedName.',
-          );
+        final exercise = PersistedCustomTrainingExerciseRecord.fromRecord(
+          record,
+        );
+        final names = {
+          exercise.normalizedName,
+          ...exercise.data.previousNames.map(exerciseIdentityKey),
+        };
+        for (final name in names) {
+          if (!normalizedNames.add(name)) {
+            throw BackupException(
+              'unique_index_conflict',
+              '$section contains conflicting exercise identity $name.',
+            );
+          }
+        }
+      }
+      if (section == BackupSections.customEquipment) {
+        final equipment = CustomTrainingEquipment.fromRecord(record);
+        for (final occurrence in equipment.historicalOccurrences) {
+          if (!historicalEquipment.add(occurrence)) {
+            throw const BackupException(
+              'unique_index_conflict',
+              'The same historical equipment occurrence has multiple masters.',
+            );
+          }
         }
       }
       result.add(record);

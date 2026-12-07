@@ -3,6 +3,7 @@ import '../../../core/models/training_exercise.dart';
 import '../../../core/models/training_exercise_v2.dart';
 import '../models/training_record_read_model.dart';
 import 'training_exercise_identity.dart';
+import 'training_master_identity.dart';
 
 /// Stable muscle keys for derived history and recovery analysis.
 enum MuscleGroup {
@@ -291,9 +292,11 @@ class MuscleRecoveryEstimate {
 class TrainingHistoryDomainService {
   const TrainingHistoryDomainService({
     this.recoveryPolicy = const RecoveryReferencePolicy(),
+    this.masterIdentity,
   });
 
   final RecoveryReferencePolicy recoveryPolicy;
+  final TrainingMasterIdentity? masterIdentity;
 
   TrainingSessionAggregate sessionAggregate(TrainingRecordReadModel record) {
     final points = _exercisePoints(record);
@@ -351,17 +354,20 @@ class TrainingHistoryDomainService {
     for (final record in records) {
       for (final point in _exercisePoints(record)) {
         final mapping = ExerciseMuscleRegistry.resolve(point.identity);
-        if (mapping == null || !mapping.targetMuscles.contains(muscle))
+        if (mapping == null || !mapping.targetMuscles.contains(muscle)) {
           continue;
+        }
         final exposure = _Exposure(record, point);
         final endTime = _exactEnd(record);
         if (endTime != null &&
             (latestExact == null ||
-                endTime.isAfter(_exactEnd(latestExact.record)!)))
+                endTime.isAfter(_exactEnd(latestExact.record)!))) {
           latestExact = exposure;
+        }
         if (latestDateOnly == null ||
-            record.localDate.compareTo(latestDateOnly.record.localDate) > 0)
+            record.localDate.compareTo(latestDateOnly.record.localDate) > 0) {
           latestDateOnly = exposure;
+        }
       }
     }
     final exposure =
@@ -374,7 +380,7 @@ class TrainingHistoryDomainService {
         ? latestDateOnly
         : latestExact ?? latestDateOnly;
     final reference = recoveryPolicy.durationFor(muscle);
-    if (exposure == null || reference == null)
+    if (exposure == null || reference == null) {
       return MuscleRecoveryEstimate(
         muscleGroup: muscle,
         lastExposureOperationDate: exposure?.record.localDate,
@@ -395,8 +401,9 @@ class TrainingHistoryDomainService {
             ? RecoveryPrecision.dateOnly
             : RecoveryPrecision.exact,
       );
+    }
     final time = _exactEnd(exposure.record);
-    if (time == null)
+    if (time == null) {
       return MuscleRecoveryEstimate(
         muscleGroup: muscle,
         lastExposureOperationDate: exposure.record.localDate,
@@ -411,6 +418,7 @@ class TrainingHistoryDomainService {
         status: RecoveryStatus.noData,
         precision: RecoveryPrecision.dateOnly,
       );
+    }
     if (now.isBefore(time)) {
       return MuscleRecoveryEstimate(
         muscleGroup: muscle,
@@ -453,10 +461,12 @@ class TrainingHistoryDomainService {
   }
 
   List<ExerciseHistoryPoint> _exercisePoints(TrainingRecordReadModel record) {
-    if (record.v2Data case final session?)
+    if (record.v2Data case final session?) {
       return [
-        for (final exercise in session.exercises) _v2Point(record, exercise),
+        for (final (index, exercise) in session.exercises.indexed)
+          _v2Point(record, exercise, index),
       ];
+    }
     final session = record.v1Data!;
     return [
       for (final exercise in session.exercises) _v1Point(record, exercise),
@@ -472,7 +482,9 @@ class TrainingHistoryDomainService {
       recordId: record.id,
       operationDate: record.localDate,
       startTime: null,
-      identity: TrainingExerciseIdentity.v1(exercise),
+      identity:
+          masterIdentity?.forLegacyExercise(exercise) ??
+          TrainingExerciseIdentity.v1(exercise),
       maxWeight: sets.isEmpty
           ? null
           : sets.map<double>((set) => set.weight).reduce(mathMax),
@@ -492,6 +504,7 @@ class TrainingHistoryDomainService {
   ExerciseHistoryPoint _v2Point(
     TrainingRecordReadModel record,
     TrainingExerciseV2 exercise,
+    int index,
   ) {
     final sets = exercise.sets;
     final main = sets
@@ -507,7 +520,13 @@ class TrainingHistoryDomainService {
       recordId: record.id,
       operationDate: record.localDate,
       startTime: _exactStart(record),
-      identity: TrainingExerciseIdentity.v2(exercise),
+      identity:
+          masterIdentity?.forExercise(
+            exercise,
+            recordId: record.id,
+            index: index,
+          ) ??
+          TrainingExerciseIdentity.v2(exercise),
       maxWeight: sets.isEmpty
           ? null
           : sets.map<double>((set) => set.weightKg).reduce(mathMax),

@@ -98,6 +98,19 @@ class TrainingPlanReportSyncPayloadSchema implements ReportSyncPayloadSchema {
 
   @override
   void validateRequest(Map<String, Object?> payload) {
+    if (payload.containsKey('planContractVersion')) {
+      _exact(payload, const {
+        'planContractVersion',
+        'operationDate',
+        'sourceDigest',
+        'facts',
+      });
+      if (payload['planContractVersion'] != 2) _fail('Invalid plan contract.');
+      _date(payload['operationDate'], 'operationDate');
+      _digestValue(payload['sourceDigest'], 'sourceDigest');
+      _map(payload['facts'], 'facts');
+      return;
+    }
     _exact(payload, const {
       'operationDate',
       'sourceRecordId',
@@ -112,14 +125,28 @@ class TrainingPlanReportSyncPayloadSchema implements ReportSyncPayloadSchema {
 
   @override
   void validateResponse(Map<String, Object?> payload) {
-    _exact(payload, const {
-      'operationDate',
-      'sourceRecordId',
-      'sourceDigest',
-      'plan',
-    });
+    final extended = payload.containsKey('planContractVersion');
+    _exact(
+      payload,
+      extended
+          ? const {
+              'planContractVersion',
+              'operationDate',
+              'requestId',
+              'requestDigest',
+              'sourceDigest',
+              'plan',
+            }
+          : const {'operationDate', 'sourceRecordId', 'sourceDigest', 'plan'},
+    );
     _date(payload['operationDate'], 'operationDate');
-    _nullableText(payload['sourceRecordId'], 'sourceRecordId');
+    if (extended) {
+      if (payload['planContractVersion'] != 2) _fail('Invalid plan contract.');
+      _text(payload['requestId'], 'requestId');
+      _digestValue(payload['requestDigest'], 'requestDigest');
+    } else {
+      _nullableText(payload['sourceRecordId'], 'sourceRecordId');
+    }
     _digestValue(payload['sourceDigest'], 'sourceDigest');
     final plan = _map(payload['plan'], 'plan');
     final hasPlanType = plan.containsKey('planType');

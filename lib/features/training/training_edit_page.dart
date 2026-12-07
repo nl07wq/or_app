@@ -1,0 +1,390 @@
+import 'package:flutter/material.dart';
+
+import '../../core/data/default_training_templates.dart';
+import '../../core/services/persistence_access.dart';
+import '../../core/theme/app_spacing.dart';
+import '../../core/widgets/operation_button.dart';
+import '../../core/widgets/operation_text_field.dart';
+import '../repositories/app_repository_container.dart';
+import '../themes/base_camp/widgets/base_camp_operation_panel.dart';
+import 'models/equipment.dart';
+import 'repository/indexed_db_custom_training_equipment_repository.dart';
+import 'repository/indexed_db_custom_training_exercise_repository.dart';
+import 'services/equipment_catalog.dart';
+import 'services/exercise_name_localization.dart';
+import 'widgets/training_dot_matrix_title.dart';
+import 'widgets/training_kinetic_scaffold.dart';
+import 'widgets/training_led_back_button.dart';
+
+class TrainingEditPage extends StatelessWidget {
+  const TrainingEditPage({super.key});
+
+  @override
+  Widget build(BuildContext context) => TrainingKineticScaffold(
+    appBar: _appBar('TRAINING EDIT'),
+    body: ListView(
+      padding: AppSpacing.cardPadding,
+      children: [
+        for (final category in ['EXERCISE', 'EQUIPMENT']) ...[
+          OperationButton(
+            icon: Icons.fitness_center,
+            text: category,
+            onPressed: () => Navigator.push<void>(
+              context,
+              MaterialPageRoute(
+                builder: (_) =>
+                    TrainingMasterPage(equipment: category == 'EQUIPMENT'),
+              ),
+            ),
+          ),
+          AppSpacing.gapMD,
+        ],
+      ],
+    ),
+  );
+}
+
+class TrainingMasterPage extends StatefulWidget {
+  const TrainingMasterPage({super.key, required this.equipment});
+  final bool equipment;
+
+  @override
+  State<TrainingMasterPage> createState() => _TrainingMasterPageState();
+}
+
+class _TrainingMasterPageState extends State<TrainingMasterPage> {
+  late Future<List<_MasterRow>> _items = _load();
+  bool _busy = false;
+  String? _error;
+  String get _kind => widget.equipment ? 'EQUIPMENT' : 'EXERCISE';
+
+  IndexedDbCustomTrainingExerciseRepository get _exercise =>
+      IndexedDbCustomTrainingExerciseRepository(
+        AppRepositoryRegistry.container.database,
+      );
+  IndexedDbCustomTrainingEquipmentRepository get _equipment =>
+      IndexedDbCustomTrainingEquipmentRepository(
+        AppRepositoryRegistry.container.database,
+      );
+
+  Future<List<_MasterRow>> _load() async {
+    if (widget.equipment) {
+      if (PersistenceAccess.canWriteIndexedDb) {
+        await _equipment.registerHistoricalOccurrences();
+      }
+      return [
+        for (final item in await _equipment.findAll())
+          _MasterRow(
+            item.id,
+            item.name,
+            item.archived,
+            item.category,
+            item.historicalOccurrences.length,
+          ),
+      ];
+    }
+    final records = await AppRepositoryRegistry.container.training
+        .findAllRecords();
+    return [
+      for (final item in await _exercise.findAll())
+        _MasterRow(
+          item.id,
+          item.name,
+          item.archived,
+          null,
+          records.where((record) {
+            final aliases = [
+              item.name,
+              ...item.previousNames,
+            ].map(exerciseIdentityKey).toSet();
+            final names =
+                record.v2Data?.exercises.map((v) => v.exerciseName) ??
+                record.v1Data!.exercises.map((v) => v.exerciseName);
+            return names.map(exerciseIdentityKey).any(aliases.contains);
+          }).length,
+        ),
+    ];
+  }
+
+  Future<void> _run(Future<void> Function() change) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      PersistenceAccess.requireWrite('trainingEdit');
+      await change();
+      if (mounted) setState(() => _items = _load());
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _edit([_MasterRow? row]) async {
+    final input = await showTrainingMasterEditDialog(
+      context,
+      title: row == null ? 'ADD $_kind' : 'EDIT $_kind',
+      name: row?.name ?? '',
+      equipment: widget.equipment,
+      category: row?.category,
+    );
+    if (input == null || !mounted) return;
+    await _run(() async {
+      if (widget.equipment) {
+        if (row == null) {
+          await _equipment.create(input.name, input.category!);
+        } else {
+          await _equipment.update(row.id, input.name, input.category!);
+        }
+      } else {
+        if (row == null) {
+          await _exercise.create(input.name);
+        } else {
+          await _exercise.updateById(row.id, input.name);
+        }
+      }
+    });
+  }
+
+  Future<void> _delete(_MasterRow row) async {
+    final confirmed = await showBaseCampOperationConfirmation(
+      context,
+      title: 'DELETE $_kind',
+      message: row.name,
+      confirmLabel: 'DELETE',
+    );
+    if (!confirmed || !mounted) return;
+    await _run(
+      () => widget.equipment
+          ? _equipment.deleteUnused(row.id)
+          : _exercise.deleteUnused(row.id),
+    );
+  }
+
+  Future<void> _archive(_MasterRow row) => _run(() async {
+    if (widget.equipment) {
+      await _equipment.setArchived(row.id, !row.archived);
+    } else {
+      await _exercise.setArchived(row.id, !row.archived);
+    }
+  });
+
+  Future<void> _link(_MasterRow row, List<_MasterRow> rows) async {
+    final target = await showDialog<_MasterRow>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text('LINK HISTORICAL EQUIPMENT\n${row.name}'),
+        children: [
+          const Padding(
+            padding: AppSpacing.cardPadding,
+            child: Text(
+              'Select the same physical equipment. Recorded snapshots stay unchanged.',
+            ),
+          ),
+          for (final candidate in rows)
+            if (candidate.category != null && !candidate.archived)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, candidate),
+                child: Text(candidate.name),
+              ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('CANCEL'),
+          ),
+        ],
+      ),
+    );
+    if (target == null || !mounted) return;
+    final confirmed = await showBaseCampOperationConfirmation(
+      context,
+      title: 'LINK EQUIPMENT',
+      message: '${row.name} → ${target.name}',
+      confirmLabel: 'LINK',
+    );
+    if (!confirmed || !mounted) return;
+    await _run(
+      () => _equipment.linkHistoricalOccurrence(
+        historicalId: row.id,
+        equipmentId: target.id,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => TrainingKineticScaffold(
+    appBar: _appBar(_kind),
+    body: FutureBuilder<List<_MasterRow>>(
+      future: _items,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) return Center(child: Text('${snapshot.error}'));
+        if (!snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        return ListView(
+          padding: AppSpacing.cardPadding,
+          children: [
+            Text('CUSTOM ${widget.equipment ? 'EQUIPMENT' : 'EXERCISES'}'),
+            AppSpacing.gapSM,
+            OperationButton(
+              icon: Icons.add,
+              text: 'ADD $_kind',
+              onPressed: _busy ? null : () => _edit(),
+            ),
+            if (_error != null)
+              Text(
+                _error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            for (final row in snapshot.data!)
+              ListTile(
+                title: Text(row.name),
+                subtitle: Text(
+                  [
+                    if (row.archived) 'ARCHIVED',
+                    if (row.category != null) row.category!.name,
+                    if (row.legacyOccurrences > 0 && widget.equipment)
+                      '${row.legacyOccurrences} historical snapshot · ${row.id.substring(row.id.length - 8)}',
+                    if (row.legacyOccurrences > 0 && !widget.equipment)
+                      '${row.legacyOccurrences} recorded sessions',
+                  ].join(' · '),
+                ),
+                trailing: PopupMenuButton<String>(
+                  enabled: !_busy,
+                  onSelected: (value) async {
+                    switch (value) {
+                      case 'edit':
+                        await _edit(row);
+                      case 'archive':
+                        await _archive(row);
+                      case 'delete':
+                        await _delete(row);
+                      case 'link':
+                        await _link(row, snapshot.data!);
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    PopupMenuItem(value: 'edit', child: Text('EDIT $_kind')),
+                    PopupMenuItem(
+                      value: 'archive',
+                      child: Text(row.archived ? 'RESTORE' : 'ARCHIVE'),
+                    ),
+                    PopupMenuItem(
+                      value: 'delete',
+                      child: Text('DELETE $_kind'),
+                    ),
+                    if (widget.equipment &&
+                        row.category == null &&
+                        row.legacyOccurrences > 0 &&
+                        !row.archived &&
+                        snapshot.data!.any(
+                          (v) => v.category != null && !v.archived,
+                        ))
+                      const PopupMenuItem(
+                        value: 'link',
+                        child: Text('LINK TO EXISTING EQUIPMENT'),
+                      ),
+                  ],
+                ),
+              ),
+            AppSpacing.gapXL,
+            Text('BUILT-IN ${widget.equipment ? 'EQUIPMENT' : 'EXERCISES'}'),
+            if (widget.equipment)
+              for (final item in builtInEquipment)
+                ListTile(
+                  title: Text(item.displayName),
+                  subtitle: Text(item.category.name),
+                )
+            else
+              for (final name
+                  in defaultTrainingTemplates
+                      .expand((v) => v.exercises)
+                      .toSet())
+                ListTile(title: Text(exerciseDisplayName(name))),
+          ],
+        );
+      },
+    ),
+  );
+}
+
+class _MasterRow {
+  const _MasterRow(
+    this.id,
+    this.name,
+    this.archived,
+    this.category,
+    this.legacyOccurrences,
+  );
+  final String id;
+  final String name;
+  final bool archived;
+  final EquipmentCategory? category;
+  final int legacyOccurrences;
+}
+
+AppBar _appBar(String title) => AppBar(
+  centerTitle: true,
+  leading: const TrainingLedBackButton(),
+  title: TrainingDotMatrixTitle(title: title),
+);
+
+Future<({String name, EquipmentCategory? category})?>
+showTrainingMasterEditDialog(
+  BuildContext context, {
+  required String title,
+  required String name,
+  required bool equipment,
+  EquipmentCategory? category,
+}) async {
+  final controller = TextEditingController(text: name);
+  var value = name;
+  final result = await showDialog<({String name, EquipmentCategory? category})>(
+    context: context,
+    builder: (context) => StatefulBuilder(
+      builder: (context, setState) => AlertDialog(
+        title: Text(title),
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            OperationTextField(
+              controller: controller,
+              label: 'NAME',
+              onChanged: (text) => setState(() => value = text),
+            ),
+            if (equipment)
+              DropdownButtonFormField<EquipmentCategory>(
+                initialValue: category,
+                decoration: const InputDecoration(labelText: 'CATEGORY'),
+                items: [
+                  for (final item in EquipmentCategory.values)
+                    DropdownMenuItem(value: item, child: Text(item.name)),
+                ],
+                onChanged: (item) => setState(() => category = item),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('CANCEL'),
+          ),
+          FilledButton(
+            onPressed: value.trim().isEmpty || (equipment && category == null)
+                ? null
+                : () => Navigator.pop(context, (
+                    name: value.trim(),
+                    category: category,
+                  )),
+            child: const Text('SAVE'),
+          ),
+        ],
+      ),
+    ),
+  );
+  WidgetsBinding.instance.addPostFrameCallback((_) => controller.dispose());
+  return result;
+}

@@ -32,6 +32,9 @@ String exerciseIdentityKey(String name) {
   return normalizedName;
 }
 
+bool isBuiltInTrainingExercise(String name) =>
+    _builtInExerciseNames.containsKey(exerciseIdentityKey(name));
+
 String _normalizeExerciseName(String name) {
   return name.trim().toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '');
 }

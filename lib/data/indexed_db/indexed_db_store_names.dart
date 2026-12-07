@@ -17,6 +17,7 @@ abstract final class IndexedDbStoreNames {
   static const migrationMetadata = 'migration_metadata';
   static const migrationQuarantine = 'migration_quarantine';
   static const customTrainingExercises = 'custom_training_exercises';
+  static const customTrainingEquipment = 'custom_training_equipment';
   static const operationState = 'operation_state';
   static const operationSyncState = 'operation_sync_state';
   static const operationSyncHistory = 'operation_sync_history';
@@ -50,6 +51,7 @@ abstract final class IndexedDbStoreNames {
     migrationMetadata,
     migrationQuarantine,
     customTrainingExercises,
+    customTrainingEquipment,
     operationState,
     operationSyncState,
     operationSyncHistory,

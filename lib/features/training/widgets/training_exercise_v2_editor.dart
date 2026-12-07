@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/training_master_identity.dart';
 
 import 'package:or_app/core/widgets/global_touch_ripple.dart';
 
@@ -18,6 +19,7 @@ class TrainingExerciseV2Editor extends StatefulWidget {
   final int index;
   final TrainingV2ExerciseFormController controller;
   final List<TrainingRecordReadModel> preferredRecords;
+  final TrainingMasterIdentity masterIdentity;
   final TrainingRecordReadModel? targetRecord;
   final String sessionDate;
   final bool expanded;
@@ -32,6 +34,7 @@ class TrainingExerciseV2Editor extends StatefulWidget {
     required this.index,
     required this.controller,
     required this.preferredRecords,
+    this.masterIdentity = TrainingMasterIdentity.empty,
     required this.targetRecord,
     required this.sessionDate,
     required this.expanded,
@@ -138,6 +141,7 @@ class _TrainingExerciseV2EditorState extends State<TrainingExerciseV2Editor> {
             TrainingV2EntryInsightPanel(
               controller: controller,
               preferredRecords: widget.preferredRecords,
+              masterIdentity: widget.masterIdentity,
               targetRecord: widget.targetRecord,
               sessionDate: widget.sessionDate,
             ),

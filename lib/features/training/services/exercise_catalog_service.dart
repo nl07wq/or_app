@@ -23,17 +23,34 @@ class ExerciseCatalogService {
   ExerciseCatalogService._();
 
   static const _customExercisesKey = 'training_custom_exercises';
-  static const _facePullName = 'Face Pull';
   static const _recentLimit = 5;
 
   static Future<ExerciseCatalog> load() async {
     final sessions = await TrainingRepository.getAll();
-    final customExercises = await _loadCustomNames();
+    final customRecords = PersistenceAccess.canReadIndexedDb
+        ? await AppRepositoryRegistry.container.customTrainingExercises
+              .findAll()
+        : const <CustomTrainingExercise>[];
+    final customExercises = PersistenceAccess.canReadIndexedDb
+        ? [
+            for (final record in customRecords)
+              if (!record.archived && !isBuiltInTrainingExercise(record.name))
+                record.name,
+          ]
+        : await _loadCustomNames();
+    final masterByName = {
+      for (final master in customRecords)
+        for (final name in [master.name, ...master.previousNames])
+          if (!isBuiltInTrainingExercise(name))
+            exerciseIdentityKey(name): master,
+    };
 
     final recentByKey = <String, String>{};
     for (final session in sessions) {
       for (final exercise in session.exercises) {
-        _addUnique(recentByKey, exercise.exerciseName);
+        final master = masterByName[exerciseIdentityKey(exercise.exerciseName)];
+        if (master?.archived == true) continue;
+        _addUnique(recentByKey, master?.name ?? exercise.exerciseName);
         if (recentByKey.length == _recentLimit) break;
       }
       if (recentByKey.length == _recentLimit) break;
@@ -64,8 +81,7 @@ class ExerciseCatalogService {
   static Future<void> registerCustom(String name) async {
     final trimmedName = name.trim();
     if (trimmedName.isEmpty) return;
-    if (exerciseIdentityKey(trimmedName) ==
-        exerciseIdentityKey(_facePullName)) {
+    if (isBuiltInTrainingExercise(trimmedName)) {
       return;
     }
 
@@ -152,22 +168,6 @@ class ExerciseCatalogService {
       );
     }
     PersistenceAccess.requireReadable('exerciseCatalog.load');
-    if (PersistenceAccess.canReadIndexedDb) {
-      final repository =
-          AppRepositoryRegistry.container.customTrainingExercises;
-      final records = await repository.findAll();
-      final facePullIdentity = exerciseIdentityKey(_facePullName);
-      final retained = <CustomTrainingExercise>[];
-      for (final record in records) {
-        if (record.name == _facePullName &&
-            exerciseIdentityKey(record.name) == facePullIdentity) {
-          await repository.deleteById(record.id);
-        } else {
-          retained.add(record);
-        }
-      }
-      return List.unmodifiable(retained.map((record) => record.name));
-    }
     if (AppRepositoryRegistry.controller.value.mode ==
         PersistenceMode.legacyReadOnly) {
       final legacy = await CustomTrainingExerciseLegacyReader().read();

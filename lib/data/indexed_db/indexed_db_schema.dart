@@ -91,7 +91,7 @@ abstract final class IndexedDbIndexNames {
 
 abstract final class IndexedDbSchema {
   static const databaseName = 'operation_reboot_db';
-  static const databaseVersion = 19;
+  static const databaseVersion = 20;
   static const oldestCompatibleDatabaseVersion = 3;
   static const keyPath = 'id';
 
@@ -209,6 +209,7 @@ abstract final class IndexedDbSchema {
         ),
       ],
     ),
+    IndexedDbStoreDefinition(name: IndexedDbStoreNames.customTrainingEquipment),
     IndexedDbStoreDefinition(name: IndexedDbStoreNames.operationState),
     IndexedDbStoreDefinition(name: IndexedDbStoreNames.operationSyncState),
     IndexedDbStoreDefinition(

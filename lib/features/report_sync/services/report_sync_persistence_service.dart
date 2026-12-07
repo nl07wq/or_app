@@ -69,8 +69,15 @@ class ReportSyncPersistenceService {
       );
     }
     final now = clock().toUtc();
+    final extendedTrainingPlan =
+        request.exchangeType == ReportSyncExchangeType.trainingPlan &&
+        request.payload['planContractVersion'] == 2;
     return historyRepository.create(
       ReportSyncHistory(
+        recordVersion: extendedTrainingPlan
+            ? 5
+            : ReportSyncHistory.fullRecordVersion,
+        trainingPlanRequest: extendedTrainingPlan ? request.payload : null,
         exchangeId: request.exchangeId,
         exchangeType: request.exchangeType,
         direction: request.direction,

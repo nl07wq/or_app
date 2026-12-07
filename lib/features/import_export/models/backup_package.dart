@@ -35,7 +35,7 @@ class BackupDigests {
 
 class BackupPackage {
   static const schemaName = 'operation-reboot-backup';
-  static const currentSchemaVersion = 18;
+  static const currentSchemaVersion = 19;
   static const legacyFullSchemaVersion = 13;
   static const previousSchemaVersion = 2;
 
@@ -111,6 +111,7 @@ abstract final class BackupSections {
   static const training = 'training';
   static const confirmations = 'dailyLogConfirmations';
   static const customExercises = 'customTrainingExercises';
+  static const customEquipment = 'customTrainingEquipment';
   static const operationState = 'operationState';
   static const foodCatalog = 'foodCatalogRecords';
   static const foodRecipes = 'foodRecipeRecords';
@@ -173,6 +174,7 @@ abstract final class BackupSections {
     reminderOccurrenceStates,
   ];
   static const all = schema13;
+  static const schema19 = [...schema18, customEquipment];
 
   /// Full local snapshot. Current Normal backups intentionally omit the
   /// sections archived separately by the v14+ audit companion.
@@ -182,6 +184,7 @@ abstract final class BackupSections {
     schedules,
     reminderDefinitions,
     reminderOccurrenceStates,
+    customEquipment,
   ];
 
   static List<String> forSchema(int schemaVersion) => switch (schemaVersion) {
@@ -202,6 +205,7 @@ abstract final class BackupSections {
     16 => schema16,
     17 => schema17,
     18 => schema18,
+    19 => schema19,
     _ => throw BackupException(
       'unsupported_schema',
       'Backup schema is not supported.',

@@ -8,7 +8,7 @@ import '../../../core/widgets/operation_card.dart';
 import '../../../core/widgets/section_header.dart';
 import '../models/persisted_training_record.dart';
 import '../models/progression_result.dart';
-import '../services/training_exercise_identity.dart';
+import '../services/training_master_identity.dart';
 import '../services/training_equipment_candidates.dart';
 import '../services/training_cardio_energy_service.dart';
 import '../services/training_energy_service.dart';
@@ -89,24 +89,40 @@ class TrainingV2RecordDetail extends StatelessWidget {
 
   Future<Map<int, _ExerciseAnalysis>> _loadAnalysis() async {
     final records = await TrainingRepository.getReadModels();
+    final master = await TrainingMasterIdentity.load();
     final session = record.readModel.v2Data!;
     return {
-      for (final exercise in session.exercises)
+      for (final (index, exercise) in session.exercises.indexed)
         exercise.order: _ExerciseAnalysis(
           statistics: TrainingV2StatisticsService.calculate(exercise),
           personalRecord: TrainingV2PersonalRecordService.find(
             preferredRecords: records,
-            identity: TrainingExerciseIdentity.v2(exercise),
+            identity: master.forExercise(
+              exercise,
+              recordId: record.id,
+              index: index,
+            ),
+            masters: master,
           ),
           previous: TrainingV2PreviousService.find(
             preferredRecords: records,
             targetRecord: record.readModel,
-            identity: TrainingExerciseIdentity.v2(exercise),
+            identity: master.forExercise(
+              exercise,
+              recordId: record.id,
+              index: index,
+            ),
+            masters: master,
           ),
           progression: TrainingV2ProgressionService.forRecord(
             preferredRecords: records,
             targetRecord: record.readModel,
-            identity: TrainingExerciseIdentity.v2(exercise),
+            identity: master.forExercise(
+              exercise,
+              recordId: record.id,
+              index: index,
+            ),
+            masters: master,
           ),
         ),
     };
