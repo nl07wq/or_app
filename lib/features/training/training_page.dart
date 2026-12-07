@@ -21,6 +21,8 @@ import 'widgets/training_sync_card.dart';
 import 'training_plan_import_page.dart';
 import 'training_edit_page.dart';
 
+const _trainingEditDescription = 'トレーニングで使用する種目・器具を登録・編集・管理します。';
+
 class TrainingPage extends StatefulWidget {
   const TrainingPage({super.key});
 
@@ -201,6 +203,15 @@ class _TrainingPageState extends State<TrainingPage> {
                         ),
                       ),
                       AppSpacing.gapXL,
+                      const SectionHeader(
+                        icon: Icons.edit_outlined,
+                        title: 'TRAINING EDIT',
+                      ),
+                      AppSpacing.gapSM,
+                      const OperationDescription(
+                        text: _trainingEditDescription,
+                      ),
+                      AppSpacing.gapMD,
                       const _TrainingEditButton(),
                       AppSpacing.gapXL,
                       const SectionHeader(
@@ -261,7 +272,8 @@ class _TrainingPageState extends State<TrainingPage> {
         ),
       ),
       const BaseCampFacilityEntryAction(
-        description: 'エクササイズと器具の登録を管理します。',
+        heading: 'TRAINING EDIT',
+        description: _trainingEditDescription,
         child: _TrainingEditButton(),
       ),
       const BaseCampFacilityEntryAction(

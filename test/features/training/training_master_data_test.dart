@@ -10,6 +10,9 @@ import 'package:or_app/core/models/training_equipment_snapshot.dart';
 import 'package:or_app/core/models/training_exercise_v2.dart';
 import 'package:or_app/core/models/training_session_v2.dart';
 import 'package:or_app/core/state/app_initialization_state.dart';
+import 'package:or_app/core/widgets/mixed_script_text.dart';
+import 'package:or_app/core/widgets/operation_button.dart';
+import 'package:or_app/core/widgets/section_header.dart';
 import 'package:or_app/core/widgets/presentation_capabilities.dart';
 import 'package:or_app/features/themes/base_camp/base_camp_presentation.dart';
 import 'package:or_app/features/import_export/models/backup_package.dart';
@@ -26,6 +29,7 @@ import 'package:or_app/features/training/repository/indexed_db_custom_training_e
 import 'package:or_app/features/training/repository/indexed_db_custom_training_exercise_repository.dart';
 import 'package:or_app/features/training/services/training_equipment_candidates.dart';
 import 'package:or_app/features/training/training_edit_page.dart';
+import 'package:or_app/features/training/training_page.dart';
 import 'package:or_app/features/training/widgets/training_ambient_comparison.dart';
 import 'package:or_app/features/training/widgets/training_dot_matrix_title.dart';
 import 'package:or_app/features/training/widgets/training_equipment_field.dart';
@@ -192,17 +196,50 @@ void main() {
       );
       AppRepositoryRegistry.install(AppRepositoryContainer.indexedDb(database));
       addTearDown(AppRepositoryRegistry.resetForTesting);
-      tester.view.physicalSize = Size(width, height);
-      tester.view.devicePixelRatio = 1;
+      const exerciseName = 'Custom cable press';
+      const equipmentName = 'Longname adjustable dual cable training station';
+      const archivedName = 'Retired independent cable station';
+      final exerciseRepository = IndexedDbCustomTrainingExerciseRepository(
+        database,
+      );
+      final equipmentRepository = IndexedDbCustomTrainingEquipmentRepository(
+        database,
+      );
+      final exercise = await exerciseRepository.create(exerciseName);
+      await exerciseRepository.setArchived(exercise.id, true);
+      await exerciseRepository.create('Custom standing press');
+      await equipmentRepository.create(
+        equipmentName,
+        EquipmentCategory.machine,
+      );
+      await AppRepositoryRegistry.container.training.saveNewV2(
+        TrainingSessionV2(
+          date: '2026-08-24T10:00:00+09:00',
+          exercises: [
+            TrainingExerciseV2(
+              exerciseName: exerciseName,
+              order: 1,
+              equipment: TrainingEquipmentSnapshot(name: archivedName),
+            ),
+          ],
+        ),
+      );
+      await equipmentRepository.registerHistoricalOccurrences();
+      final retired = (await equipmentRepository.findAll()).singleWhere(
+        (item) => item.name == archivedName,
+      );
+      await equipmentRepository.setArchived(retired.id, true);
+      tester.view.physicalSize = Size(width * 3, height * 3);
+      tester.view.devicePixelRatio = 3;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       const captureKey = ValueKey('training-edit-capture');
       final app = mode == 'base-camp'
           ? const BaseCampScreenEntry(
               screen: BaseCampScreen.training,
-              child: TrainingEditPage(),
+              child: TrainingPage(),
             )
-          : const TrainingEditPage();
+          : const TrainingPage();
       await tester.pumpWidget(
         RepaintBoundary(
           key: captureKey,
@@ -233,6 +270,38 @@ void main() {
 
       await pumpRoute();
       final standard = mode == 'standard';
+      Finder button(String text) => find.byWidgetPredicate(
+        (widget) => widget is OperationButton && widget.text == text,
+      );
+      Finder copy(String text) => find.byWidgetPredicate(
+        (widget) => widget is MixedScriptText && widget.data == text,
+      );
+      Finder header(String title) => find.byWidgetPredicate(
+        (widget) => widget is SectionHeader && widget.title == title,
+      );
+      const topCopy = 'トレーニングで使用する種目・器具を登録・編集・管理します。';
+      final editButton = button('TRAINING EDIT');
+      await tester.ensureVisible(editButton);
+      await pumpRoute();
+      expect(copy(topCopy), findsOneWidget);
+      expect(
+        tester.getBottomLeft(copy(topCopy)).dy,
+        lessThan(tester.getTopLeft(editButton).dy),
+      );
+      if (mode == 'base-camp') {
+        expect(copy('TRAINING EDIT'), findsNWidgets(2));
+      } else {
+        final editHeader = tester.getTopLeft(header('TRAINING EDIT')).dy;
+        expect(
+          tester.getBottomLeft(header('ANALYSIS REPORT')).dy,
+          lessThan(editHeader),
+        );
+        expect(editHeader, lessThan(tester.getTopLeft(copy(topCopy)).dy));
+        expect(
+          tester.getBottomLeft(editButton).dy,
+          lessThan(tester.getTopLeft(header('REPORT SYNC')).dy),
+        );
+      }
 
       void checkTitle(String title) {
         if (mode == 'base-camp') {
@@ -274,29 +343,6 @@ void main() {
         );
       }
 
-      checkTitle('TRAINING EDIT');
-      expect(find.text('EXERCISE'), findsOneWidget);
-      expect(find.text('EQUIPMENT'), findsOneWidget);
-      for (final category in ['EXERCISE', 'EQUIPMENT']) {
-        final card = find.byKey(ValueKey('training-edit-card-$category'));
-        expect(card, standard ? findsOneWidget : findsNothing);
-        if (standard) {
-          final decoration =
-              tester.widget<DecoratedBox>(card).decoration as BoxDecoration;
-          expect(decoration.color!.a, closeTo(.60, .005));
-          expect(
-            tester
-                .getRect(card)
-                .contains(tester.getCenter(find.text(category))),
-            isTrue,
-          );
-        }
-      }
-      expect(
-        find.byType(TrainingAmbientComparison),
-        mode == 'standard' ? findsOneWidget : findsNothing,
-      );
-
       Future<void> capture(String stage) async {
         const path = String.fromEnvironment('TRAINING_CAPTURE_DIR');
         if (path.isEmpty) return;
@@ -304,7 +350,7 @@ void main() {
           final render = tester.renderObject<RenderRepaintBoundary>(
             find.byKey(captureKey),
           );
-          final image = await render.toImage();
+          final image = await render.toImage(pixelRatio: 3);
           try {
             final png = await image.toByteData(format: ui.ImageByteFormat.png);
             await File(
@@ -316,19 +362,89 @@ void main() {
         });
       }
 
+      final cards = find.byKey(const ValueKey('training-master-item-card'));
+      void checkRows() {
+        if (!standard) {
+          expect(cards, findsNothing);
+          return;
+        }
+        final tiles = find.byType(ListTile);
+        expect(cards.evaluate().length, tiles.evaluate().length);
+        expect(cards, findsWidgets);
+        for (var i = 0; i < tiles.evaluate().length; i++) {
+          final tile = tiles.at(i);
+          final surface = find.ancestor(of: tile, matching: cards);
+          final box = tester.widget<DecoratedBox>(surface);
+          final decoration = box.decoration as BoxDecoration;
+          expect(
+            decoration.color,
+            const Color(0xFF101E2D).withValues(alpha: .85),
+          );
+          expect(decoration.border, Border.all(color: const Color(0xFF496275)));
+          final rect = tester.getRect(surface);
+          final inner = tester.getRect(tile);
+          expect(inner.left - rect.left, 12);
+          expect(inner.right + 12, rect.right);
+          expect(inner.top - rect.top, 12);
+          expect(inner.bottom + 12, rect.bottom);
+        }
+      }
+
+      await capture('training-top');
+      await tester.tap(editButton);
+      await pumpRoute();
+      checkTitle('TRAINING EDIT');
+      expect(
+        find.byType(TrainingAmbientComparison),
+        standard ? findsOneWidget : findsNothing,
+      );
+      expect(cards, findsNothing);
+      for (final (name, description) in [
+        ('EXERCISE', 'トレーニング種目の新規登録・編集・削除を行います。'),
+        ('EQUIPMENT', 'トレーニング器具の新規登録・編集・削除を行います。'),
+      ]) {
+        expect(copy(description), findsOneWidget);
+        expect(
+          mode == 'base-camp' ? find.text(name) : header(name),
+          mode == 'base-camp' ? findsNWidgets(2) : findsOneWidget,
+        );
+        expect(
+          tester.getBottomLeft(copy(description)).dy,
+          lessThan(tester.getTopLeft(button(name)).dy),
+        );
+        expect(find.byKey(ValueKey('training-edit-card-$name')), findsNothing);
+        expect(
+          tester.widget<OperationButton>(button(name)).icon,
+          Icons.fitness_center,
+        );
+      }
       await capture('training-edit');
-      await tester.tap(find.text('EXERCISE'));
+      await tester.tap(button('EXERCISE'));
       await pumpRoute();
       expect(find.text('ADD EXERCISE'), findsOneWidget);
       checkTitle(standard ? 'EXERCISE EDIT' : 'EXERCISE');
+      expect(find.text(exerciseName), findsOneWidget);
+      expect(find.text('Custom standing press'), findsOneWidget);
+      expect(find.textContaining('ARCHIVED'), findsOneWidget);
+      expect(find.textContaining('recorded sessions'), findsOneWidget);
+      checkRows();
       await capture('exercise');
       final nested = tester.element(find.byType(TrainingMasterPage));
       Navigator.of(nested).pop();
       await pumpRoute();
-      await tester.tap(find.text('EQUIPMENT'));
+      await tester.ensureVisible(button('EQUIPMENT'));
+      await tester.tap(button('EQUIPMENT'));
       await pumpRoute();
       expect(find.text('ADD EQUIPMENT'), findsOneWidget);
       checkTitle(standard ? 'EQUIPMENT EDIT' : 'EQUIPMENT');
+      expect(find.text(equipmentName), findsOneWidget);
+      expect(find.text(archivedName), findsOneWidget);
+      expect(find.textContaining('ARCHIVED'), findsOneWidget);
+      expect(
+        find.textContaining(retired.id.substring(retired.id.length - 8)),
+        findsOneWidget,
+      );
+      checkRows();
       await capture('equipment');
       expect(tester.takeException(), isNull);
     });

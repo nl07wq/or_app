@@ -4,11 +4,15 @@ import '../../core/data/default_training_templates.dart';
 import '../../core/services/persistence_access.dart';
 import '../../core/theme/app_radius.dart';
 import '../../core/theme/app_spacing.dart';
+import '../../core/widgets/mixed_script_text.dart';
 import '../../core/widgets/operation_button.dart';
+import '../../core/widgets/operation_description.dart';
 import '../../core/widgets/operation_text_field.dart';
 import '../../core/widgets/presentation_capabilities.dart';
+import '../../core/widgets/section_header.dart';
 import '../repositories/app_repository_container.dart';
 import '../themes/base_camp/base_camp_presentation.dart';
+import '../themes/base_camp/base_camp_retro_terminal.dart';
 import '../themes/base_camp/widgets/base_camp_operation_panel.dart';
 import 'models/equipment.dart';
 import 'repository/indexed_db_custom_training_equipment_repository.dart';
@@ -28,37 +32,71 @@ class TrainingEditPage extends StatelessWidget {
     body: ListView(
       padding: AppSpacing.cardPadding,
       children: [
-        for (final category in ['EXERCISE', 'EQUIPMENT']) ...[
-          _editCard(context, category),
-          AppSpacing.gapMD,
-        ],
+        _TrainingEditSection(
+          title: 'EXERCISE',
+          description: 'トレーニング種目の新規登録・編集・削除を行います。',
+          equipment: false,
+        ),
+        AppSpacing.gapXL,
+        _TrainingEditSection(
+          title: 'EQUIPMENT',
+          description: 'トレーニング器具の新規登録・編集・削除を行います。',
+          equipment: true,
+        ),
       ],
     ),
   );
+}
 
-  Widget _editCard(BuildContext context, String category) {
-    final button = OperationButton(
-      icon: Icons.fitness_center,
-      text: category,
-      onPressed: () => Navigator.push<void>(
-        context,
-        MaterialPageRoute(
-          builder: (_) =>
-              TrainingMasterPage(equipment: category == 'EQUIPMENT'),
+class _TrainingEditSection extends StatelessWidget {
+  const _TrainingEditSection({
+    required this.title,
+    required this.description,
+    required this.equipment,
+  });
+
+  final String title;
+  final String description;
+  final bool equipment;
+
+  @override
+  Widget build(BuildContext context) {
+    final terminal = BaseCampTerminalPaletteScope.maybeOf(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (terminal == null)
+          SectionHeader(icon: Icons.fitness_center, title: title)
+        else
+          BaseCampTerminalSectionHeader(
+            child: Text(
+              title,
+              style: TextStyle(
+                color: terminal.primaryText,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        AppSpacing.gapSM,
+        if (terminal == null)
+          OperationDescription(text: description)
+        else
+          MixedScriptText(
+            description,
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+        AppSpacing.gapMD,
+        OperationButton(
+          icon: Icons.fitness_center,
+          text: title,
+          onPressed: () => Navigator.push<void>(
+            context,
+            MaterialPageRoute(
+              builder: (_) => TrainingMasterPage(equipment: equipment),
+            ),
+          ),
         ),
-      ),
-    );
-    if (!_usesKineticPresentation(context)) return button;
-    return DecoratedBox(
-      key: ValueKey('training-edit-card-$category'),
-      decoration: BoxDecoration(
-        color: const Color(0x99051628),
-        borderRadius: AppRadius.medium,
-        border: Border.all(
-          color: Theme.of(context).colorScheme.primary.withValues(alpha: .30),
-        ),
-      ),
-      child: button,
+      ],
     );
   }
 }
@@ -242,6 +280,9 @@ class _TrainingMasterPageState extends State<TrainingMasterPage> {
         if (!snapshot.hasData) {
           return const Center(child: CircularProgressIndicator());
         }
+        final kinetic = _usesKineticPresentation(context);
+        Widget itemCard(ListTile tile) =>
+            kinetic ? _MasterItemCard(child: tile) : tile;
         return ListView(
           padding: AppSpacing.cardPadding,
           children: [
@@ -258,73 +299,107 @@ class _TrainingMasterPageState extends State<TrainingMasterPage> {
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             for (final row in snapshot.data!)
-              ListTile(
-                title: Text(row.name),
-                subtitle: Text(
-                  [
-                    if (row.archived) 'ARCHIVED',
-                    if (row.category != null) row.category!.name,
-                    if (row.legacyOccurrences > 0 && widget.equipment)
-                      '${row.legacyOccurrences} historical snapshot · ${row.id.substring(row.id.length - 8)}',
-                    if (row.legacyOccurrences > 0 && !widget.equipment)
-                      '${row.legacyOccurrences} recorded sessions',
-                  ].join(' · '),
-                ),
-                trailing: PopupMenuButton<String>(
-                  enabled: !_busy,
-                  onSelected: (value) async {
-                    switch (value) {
-                      case 'edit':
-                        await _edit(row);
-                      case 'archive':
-                        await _archive(row);
-                      case 'delete':
-                        await _delete(row);
-                      case 'link':
-                        await _link(row, snapshot.data!);
-                    }
-                  },
-                  itemBuilder: (_) => [
-                    PopupMenuItem(value: 'edit', child: Text('EDIT $_kind')),
-                    PopupMenuItem(
-                      value: 'archive',
-                      child: Text(row.archived ? 'RESTORE' : 'ARCHIVE'),
-                    ),
-                    PopupMenuItem(
-                      value: 'delete',
-                      child: Text('DELETE $_kind'),
-                    ),
-                    if (widget.equipment &&
-                        row.category == null &&
-                        row.legacyOccurrences > 0 &&
-                        !row.archived &&
-                        snapshot.data!.any(
-                          (v) => v.category != null && !v.archived,
-                        ))
-                      const PopupMenuItem(
-                        value: 'link',
-                        child: Text('LINK TO EXISTING EQUIPMENT'),
+              itemCard(
+                ListTile(
+                  title: Text(row.name),
+                  subtitle: Text(
+                    [
+                      if (row.archived) 'ARCHIVED',
+                      if (row.category != null) row.category!.name,
+                      if (row.legacyOccurrences > 0 && widget.equipment)
+                        '${row.legacyOccurrences} historical snapshot · ${row.id.substring(row.id.length - 8)}',
+                      if (row.legacyOccurrences > 0 && !widget.equipment)
+                        '${row.legacyOccurrences} recorded sessions',
+                    ].join(' · '),
+                  ),
+                  trailing: PopupMenuButton<String>(
+                    enabled: !_busy,
+                    onSelected: (value) async {
+                      switch (value) {
+                        case 'edit':
+                          await _edit(row);
+                        case 'archive':
+                          await _archive(row);
+                        case 'delete':
+                          await _delete(row);
+                        case 'link':
+                          await _link(row, snapshot.data!);
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      PopupMenuItem(value: 'edit', child: Text('EDIT $_kind')),
+                      PopupMenuItem(
+                        value: 'archive',
+                        child: Text(row.archived ? 'RESTORE' : 'ARCHIVE'),
                       ),
-                  ],
+                      PopupMenuItem(
+                        value: 'delete',
+                        child: Text('DELETE $_kind'),
+                      ),
+                      if (widget.equipment &&
+                          row.category == null &&
+                          row.legacyOccurrences > 0 &&
+                          !row.archived &&
+                          snapshot.data!.any(
+                            (v) => v.category != null && !v.archived,
+                          ))
+                        const PopupMenuItem(
+                          value: 'link',
+                          child: Text('LINK TO EXISTING EQUIPMENT'),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             AppSpacing.gapXL,
             Text('BUILT-IN ${widget.equipment ? 'EQUIPMENT' : 'EXERCISES'}'),
             if (widget.equipment)
               for (final item in builtInEquipment)
-                ListTile(
-                  title: Text(item.displayName),
-                  subtitle: Text(item.category.name),
+                itemCard(
+                  ListTile(
+                    title: Text(item.displayName),
+                    subtitle: Text(item.category.name),
+                  ),
                 )
             else
               for (final name
                   in defaultTrainingTemplates
                       .expand((v) => v.exercises)
                       .toSet())
-                ListTile(title: Text(exerciseDisplayName(name))),
+                itemCard(ListTile(title: Text(exerciseDisplayName(name)))),
           ],
         );
       },
+    ),
+  );
+}
+
+class _MasterItemCard extends StatelessWidget {
+  const _MasterItemCard({required this.child});
+
+  final ListTile child;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+    child: DecoratedBox(
+      key: const ValueKey('training-master-item-card'),
+      decoration: BoxDecoration(
+        color: const Color(0xFF101E2D).withValues(alpha: .85),
+        border: Border.all(color: const Color(0xFF496275)),
+        borderRadius: AppRadius.large,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: ListTileTheme(
+          data: ListTileTheme.of(context).copyWith(
+            contentPadding: EdgeInsets.zero,
+            minVerticalPadding: 0,
+            minTileHeight: 0,
+          ),
+          child: child,
+        ),
+      ),
     ),
   );
 }

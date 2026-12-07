@@ -398,11 +398,13 @@ class _TerminalDecorationIndicator extends StatelessWidget {
 class BaseCampFacilityEntryAction extends StatefulWidget {
   const BaseCampFacilityEntryAction({
     super.key,
+    this.heading,
     required this.description,
     required this.child,
     this.supplementary,
   });
 
+  final String? heading;
   final String description;
   final Widget child;
   final Widget? supplementary;
@@ -436,6 +438,19 @@ class _BaseCampFacilityEntryActionState
       key: const ValueKey('base-camp-module-terminal-action'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (widget.heading case final heading?) ...[
+          Semantics(
+            header: true,
+            child: MixedScriptText(
+              heading,
+              style: baseTheme.textTheme.titleSmall?.copyWith(
+                color: palette.primary,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+        ],
         MixedScriptText(
           widget.description,
           key: const ValueKey('base-camp-module-terminal-description'),
