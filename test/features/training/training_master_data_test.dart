@@ -27,6 +27,7 @@ import 'package:or_app/features/training/repository/indexed_db_custom_training_e
 import 'package:or_app/features/training/services/training_equipment_candidates.dart';
 import 'package:or_app/features/training/training_edit_page.dart';
 import 'package:or_app/features/training/widgets/training_ambient_comparison.dart';
+import 'package:or_app/features/training/widgets/training_dot_matrix_title.dart';
 import 'package:or_app/features/training/widgets/training_equipment_field.dart';
 import '../../repositories/indexed_db/fake_indexed_db_database.dart';
 
@@ -172,8 +173,16 @@ void main() {
       },
     );
   }
-  for (final mode in ['standard', 'classic', 'base-camp']) {
-    testWidgets('TRAINING EDIT opens both master routes in $mode', (
+  for (final (mode, width, height) in [
+    ('standard', 320.0, 844.0),
+    ('standard', 375.0, 667.0),
+    ('standard', 390.0, 844.0),
+    ('standard', 430.0, 844.0),
+    ('standard', 844.0, 390.0),
+    ('classic', 390.0, 844.0),
+    ('base-camp', 390.0, 844.0),
+  ]) {
+    testWidgets('TRAINING EDIT opens both master routes in $mode at $width', (
       tester,
     ) async {
       await tester.runAsync(FontReadinessService.instance.ensureReady);
@@ -183,7 +192,7 @@ void main() {
       );
       AppRepositoryRegistry.install(AppRepositoryContainer.indexedDb(database));
       addTearDown(AppRepositoryRegistry.resetForTesting);
-      tester.view.physicalSize = const Size(390, 844);
+      tester.view.physicalSize = Size(width, height);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -223,8 +232,66 @@ void main() {
       }
 
       await pumpRoute();
+      final standard = mode == 'standard';
+
+      void checkTitle(String title) {
+        if (mode == 'base-camp') {
+          expect(
+            find.descendant(
+              of: find.byType(AppBar),
+              matching: find.text(title),
+            ),
+            findsOneWidget,
+          );
+          return;
+        }
+        expect(find.bySemanticsLabel(title), findsOneWidget);
+        if (!standard) return;
+        final frame = find.byType(TrainingDotMatrixFrame);
+        final glyphs = find.byType(TrainingDotMatrixGlyph);
+        expect(
+          tester
+              .widgetList<TrainingDotMatrixGlyph>(glyphs)
+              .map((g) => g.character),
+          title.split(''),
+        );
+        final board = tester.getRect(frame);
+        final screen = Offset.zero & Size(width, height);
+        expect(screen.contains(board.topLeft), isTrue);
+        expect(screen.contains(board.bottomRight), isTrue);
+        for (var i = 0; i < title.length; i++) {
+          final glyph = tester.getRect(glyphs.at(i));
+          expect(board.contains(glyph.topLeft), isTrue);
+          expect(board.contains(glyph.bottomRight), isTrue);
+          final rows = TrainingDotMatrixGeometry.glyphs[title[i]]!;
+          expect(rows, hasLength(7));
+          expect(rows.every((row) => row.length == 5), isTrue);
+          expect(rows.join().contains('1'), title[i] != ' ');
+        }
+        expect(
+          find.byKey(const ValueKey('training-dot-matrix-marquee')),
+          findsNothing,
+        );
+      }
+
+      checkTitle('TRAINING EDIT');
       expect(find.text('EXERCISE'), findsOneWidget);
       expect(find.text('EQUIPMENT'), findsOneWidget);
+      for (final category in ['EXERCISE', 'EQUIPMENT']) {
+        final card = find.byKey(ValueKey('training-edit-card-$category'));
+        expect(card, standard ? findsOneWidget : findsNothing);
+        if (standard) {
+          final decoration =
+              tester.widget<DecoratedBox>(card).decoration as BoxDecoration;
+          expect(decoration.color!.a, closeTo(.60, .005));
+          expect(
+            tester
+                .getRect(card)
+                .contains(tester.getCenter(find.text(category))),
+            isTrue,
+          );
+        }
+      }
       expect(
         find.byType(TrainingAmbientComparison),
         mode == 'standard' ? findsOneWidget : findsNothing,
@@ -241,7 +308,7 @@ void main() {
           try {
             final png = await image.toByteData(format: ui.ImageByteFormat.png);
             await File(
-              '$path/$mode-$stage.png',
+              '$path/$mode-${width.toInt()}-$stage.png',
             ).writeAsBytes(png!.buffer.asUint8List());
           } finally {
             image.dispose();
@@ -253,6 +320,7 @@ void main() {
       await tester.tap(find.text('EXERCISE'));
       await pumpRoute();
       expect(find.text('ADD EXERCISE'), findsOneWidget);
+      checkTitle(standard ? 'EXERCISE EDIT' : 'EXERCISE');
       await capture('exercise');
       final nested = tester.element(find.byType(TrainingMasterPage));
       Navigator.of(nested).pop();
@@ -260,6 +328,7 @@ void main() {
       await tester.tap(find.text('EQUIPMENT'));
       await pumpRoute();
       expect(find.text('ADD EQUIPMENT'), findsOneWidget);
+      checkTitle(standard ? 'EQUIPMENT EDIT' : 'EQUIPMENT');
       await capture('equipment');
       expect(tester.takeException(), isNull);
     });

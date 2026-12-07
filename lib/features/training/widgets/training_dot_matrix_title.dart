@@ -116,6 +116,15 @@ abstract final class TrainingDotMatrixGeometry {
       '10000',
       '01111',
     ],
+    'D': <String>[
+      '11110',
+      '10001',
+      '10001',
+      '10001',
+      '10001',
+      '10001',
+      '11110',
+    ],
     'E': <String>[
       '11111',
       '10000',
@@ -133,6 +142,15 @@ abstract final class TrainingDotMatrixGeometry {
       '10000',
       '10000',
       '11111',
+    ],
+    'M': <String>[
+      '10001',
+      '11011',
+      '10101',
+      '10101',
+      '10001',
+      '10001',
+      '10001',
     ],
     'O': <String>[
       '01110',
@@ -152,6 +170,15 @@ abstract final class TrainingDotMatrixGeometry {
       '10000',
       '10000',
     ],
+    'Q': <String>[
+      '01110',
+      '10001',
+      '10001',
+      '10001',
+      '10101',
+      '10010',
+      '01101',
+    ],
     'S': <String>[
       '01111',
       '10000',
@@ -160,6 +187,24 @@ abstract final class TrainingDotMatrixGeometry {
       '00001',
       '00001',
       '11110',
+    ],
+    'U': <String>[
+      '10001',
+      '10001',
+      '10001',
+      '10001',
+      '10001',
+      '10001',
+      '01110',
+    ],
+    'X': <String>[
+      '10001',
+      '10001',
+      '01010',
+      '00100',
+      '01010',
+      '10001',
+      '10001',
     ],
     'Y': <String>[
       '10001',
@@ -215,6 +260,7 @@ class TrainingDotMatrixFrame extends StatelessWidget {
   const TrainingDotMatrixFrame({
     super.key,
     required this.child,
+    this.width = TrainingDotMatrixGeometry.panelWidth,
     this.palette = const TrainingDotMatrixPalette(
       active: TrainingDotMatrixGeometry.normalActiveColor,
       inactive: Color(0xFF4B4A4A),
@@ -224,11 +270,12 @@ class TrainingDotMatrixFrame extends StatelessWidget {
 
   final Widget child;
   final TrainingDotMatrixPalette palette;
+  final double width;
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: TrainingDotMatrixGeometry.panelWidth,
+      width: width,
       height: TrainingDotMatrixGeometry.panelHeight,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(4),
@@ -258,11 +305,13 @@ class TrainingDotMatrixTitle extends StatefulWidget {
     this.title = TrainingDotMatrixGeometry.word,
     this.titleKey,
     this.activeColor = TrainingDotMatrixGeometry.normalActiveColor,
+    this.fitEntireTitle = false,
   });
 
   final String title;
   final Key? titleKey;
   final Color activeColor;
+  final bool fitEntireTitle;
 
   @override
   State<TrainingDotMatrixTitle> createState() => _TrainingDotMatrixTitleState();
@@ -308,11 +357,15 @@ class _TrainingDotMatrixTitleState extends State<TrainingDotMatrixTitle>
   @override
   void didUpdateWidget(covariant TrainingDotMatrixTitle oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.title != widget.title) _syncMarquee(force: true);
+    if (oldWidget.title != widget.title ||
+        oldWidget.fitEntireTitle != widget.fitEntireTitle) {
+      _syncMarquee(force: true);
+    }
   }
 
   void _syncMarquee({bool force = false}) {
     final enabled =
+        !widget.fitEntireTitle &&
         _isLong &&
         PresentationCapabilities.decorationsOf(context) &&
         !(MediaQuery.maybeOf(context)?.disableAnimations ?? false);
@@ -354,63 +407,83 @@ class _TrainingDotMatrixTitleState extends State<TrainingDotMatrixTitle>
         : (TrainingDotMatrixGeometry.panelWidth -
                   TrainingDotMatrixGeometry.widthFor(widget.title)) /
               2;
+    final titleWidth = TrainingDotMatrixGeometry.widthFor(widget.title);
     return Semantics(
       header: true,
       label: widget.title,
       child: ExcludeSemantics(
         child: RepaintBoundary(
-          child: SizedBox(
-            key: widget.titleKey,
-            width: TrainingDotMatrixGeometry.panelWidth,
-            height: TrainingDotMatrixGeometry.panelHeight,
-            child: TrainingDotMatrixFrame(
-              palette: _palette,
-              child: Stack(
-                clipBehavior: Clip.hardEdge,
-                children: [
-                  if (_marqueeEnabled ?? false)
-                    AnimatedBuilder(
-                      key: const ValueKey('training-dot-matrix-marquee'),
-                      animation: _controller!,
-                      builder: (context, _) {
-                        final left =
-                            _startLeft - _offsetFor(_controller!.value);
-                        return Stack(
-                          clipBehavior: Clip.hardEdge,
-                          children: [
-                            Positioned(
-                              left: left,
-                              top: TrainingDotMatrixGeometry.verticalPadding,
-                              child: _TitleGlyphRun(
-                                title: widget.title,
-                                activeColor: widget.activeColor,
-                              ),
-                            ),
-                            Positioned(
-                              left: left + _streamWidth,
-                              top: TrainingDotMatrixGeometry.verticalPadding,
-                              child: _TitleGlyphRun(
-                                title: widget.title,
-                                activeColor: widget.activeColor,
-                              ),
-                            ),
-                          ],
-                        );
-                      },
-                    )
-                  else
-                    Positioned(
-                      left: staticLeft,
-                      top: TrainingDotMatrixGeometry.verticalPadding,
+          child: widget.fitEntireTitle
+              ? FittedBox(
+                  key: widget.titleKey,
+                  fit: BoxFit.scaleDown,
+                  child: TrainingDotMatrixFrame(
+                    width:
+                        titleWidth +
+                        TrainingDotMatrixGeometry.horizontalPadding * 2,
+                    palette: _palette,
+                    child: Center(
                       child: _TitleGlyphRun(
                         title: widget.title,
                         activeColor: widget.activeColor,
                       ),
                     ),
-                ],
-              ),
-            ),
-          ),
+                  ),
+                )
+              : SizedBox(
+                  key: widget.titleKey,
+                  width: TrainingDotMatrixGeometry.panelWidth,
+                  height: TrainingDotMatrixGeometry.panelHeight,
+                  child: TrainingDotMatrixFrame(
+                    palette: _palette,
+                    child: Stack(
+                      clipBehavior: Clip.hardEdge,
+                      children: [
+                        if (_marqueeEnabled ?? false)
+                          AnimatedBuilder(
+                            key: const ValueKey('training-dot-matrix-marquee'),
+                            animation: _controller!,
+                            builder: (context, _) {
+                              final left =
+                                  _startLeft - _offsetFor(_controller!.value);
+                              return Stack(
+                                clipBehavior: Clip.hardEdge,
+                                children: [
+                                  Positioned(
+                                    left: left,
+                                    top: TrainingDotMatrixGeometry
+                                        .verticalPadding,
+                                    child: _TitleGlyphRun(
+                                      title: widget.title,
+                                      activeColor: widget.activeColor,
+                                    ),
+                                  ),
+                                  Positioned(
+                                    left: left + _streamWidth,
+                                    top: TrainingDotMatrixGeometry
+                                        .verticalPadding,
+                                    child: _TitleGlyphRun(
+                                      title: widget.title,
+                                      activeColor: widget.activeColor,
+                                    ),
+                                  ),
+                                ],
+                              );
+                            },
+                          )
+                        else
+                          Positioned(
+                            left: staticLeft,
+                            top: TrainingDotMatrixGeometry.verticalPadding,
+                            child: _TitleGlyphRun(
+                              title: widget.title,
+                              activeColor: widget.activeColor,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
         ),
       ),
     );
@@ -480,7 +553,7 @@ class _InactiveTrainingMatrixPainter extends CustomPainter {
     ) {
       for (
         var column = 0;
-        column < TrainingDotMatrixGeometry.surfaceMatrixColumnCount;
+        column * TrainingDotMatrixGeometry.dotPitch < size.width;
         column++
       ) {
         canvas.drawCircle(

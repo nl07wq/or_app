@@ -2,10 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../../core/data/default_training_templates.dart';
 import '../../core/services/persistence_access.dart';
+import '../../core/theme/app_radius.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/widgets/operation_button.dart';
 import '../../core/widgets/operation_text_field.dart';
+import '../../core/widgets/presentation_capabilities.dart';
 import '../repositories/app_repository_container.dart';
+import '../themes/base_camp/base_camp_presentation.dart';
 import '../themes/base_camp/widgets/base_camp_operation_panel.dart';
 import 'models/equipment.dart';
 import 'repository/indexed_db_custom_training_equipment_repository.dart';
@@ -21,27 +24,43 @@ class TrainingEditPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => TrainingKineticScaffold(
-    appBar: _appBar('TRAINING EDIT'),
+    appBar: _appBar(context, 'TRAINING EDIT'),
     body: ListView(
       padding: AppSpacing.cardPadding,
       children: [
         for (final category in ['EXERCISE', 'EQUIPMENT']) ...[
-          OperationButton(
-            icon: Icons.fitness_center,
-            text: category,
-            onPressed: () => Navigator.push<void>(
-              context,
-              MaterialPageRoute(
-                builder: (_) =>
-                    TrainingMasterPage(equipment: category == 'EQUIPMENT'),
-              ),
-            ),
-          ),
+          _editCard(context, category),
           AppSpacing.gapMD,
         ],
       ],
     ),
   );
+
+  Widget _editCard(BuildContext context, String category) {
+    final button = OperationButton(
+      icon: Icons.fitness_center,
+      text: category,
+      onPressed: () => Navigator.push<void>(
+        context,
+        MaterialPageRoute(
+          builder: (_) =>
+              TrainingMasterPage(equipment: category == 'EQUIPMENT'),
+        ),
+      ),
+    );
+    if (!_usesKineticPresentation(context)) return button;
+    return DecoratedBox(
+      key: ValueKey('training-edit-card-$category'),
+      decoration: BoxDecoration(
+        color: const Color(0x99051628),
+        borderRadius: AppRadius.medium,
+        border: Border.all(
+          color: Theme.of(context).colorScheme.primary.withValues(alpha: .30),
+        ),
+      ),
+      child: button,
+    );
+  }
 }
 
 class TrainingMasterPage extends StatefulWidget {
@@ -215,7 +234,7 @@ class _TrainingMasterPageState extends State<TrainingMasterPage> {
 
   @override
   Widget build(BuildContext context) => TrainingKineticScaffold(
-    appBar: _appBar(_kind),
+    appBar: _appBar(context, _kind, kineticTitle: '$_kind EDIT'),
     body: FutureBuilder<List<_MasterRow>>(
       future: _items,
       builder: (context, snapshot) {
@@ -325,11 +344,21 @@ class _MasterRow {
   final int legacyOccurrences;
 }
 
-AppBar _appBar(String title) => AppBar(
-  centerTitle: true,
-  leading: const TrainingLedBackButton(),
-  title: TrainingDotMatrixTitle(title: title),
-);
+bool _usesKineticPresentation(BuildContext context) =>
+    !BaseCampPresentation.isActive(context) &&
+    PresentationCapabilities.decorationsOf(context);
+
+AppBar _appBar(BuildContext context, String title, {String? kineticTitle}) {
+  final kinetic = _usesKineticPresentation(context);
+  return AppBar(
+    centerTitle: true,
+    leading: const TrainingLedBackButton(),
+    title: TrainingDotMatrixTitle(
+      title: kinetic ? kineticTitle ?? title : title,
+      fitEntireTitle: kinetic,
+    ),
+  );
+}
 
 Future<({String name, EquipmentCategory? category})?>
 showTrainingMasterEditDialog(
