@@ -394,8 +394,6 @@ class _TrainingPlanImportPageState extends State<TrainingPlanImportPage> {
                   ..._selectionControls(data),
                   AppSpacing.gapSM,
                   const Text('REFERENCE SUMMARY'),
-                  if (_method == TrainingMethod.fullBody)
-                    const Text('FULL BODY — EXERCISE COMPOSITION UNCONFIRMED'),
                   if (_mode == TrainingReferenceMode.specificSession &&
                       _selectedReferenceId != null &&
                       !data.eligibleRecords.any(
@@ -433,9 +431,6 @@ class _TrainingPlanImportPageState extends State<TrainingPlanImportPage> {
                         );
                       },
                     ),
-                  if (_mode == TrainingReferenceMode.personalBest &&
-                      _best == TrainingBestType.estimatedOneRepMax)
-                    const Text('EST. 1RM — UNAVAILABLE'),
                   if (selection == null)
                     const Text('Complete the exercise and reference selection.')
                   else
@@ -459,7 +454,8 @@ class _TrainingPlanImportPageState extends State<TrainingPlanImportPage> {
                               Text(
                                 '${entry['exerciseName']} — '
                                 'REQUESTED ${entry['requested']} / AVAILABLE ${entry['available']}'
-                                '${entry['available'] == 0 ? ' · UNAVAILABLE' : ''}',
+                                '${entry['available'] == 0 ? ' · UNAVAILABLE' : ''}'
+                                '${_estimateSummary(Map<String, Object?>.from(entry as Map))}',
                               ),
                           ],
                         );
@@ -471,12 +467,7 @@ class _TrainingPlanImportPageState extends State<TrainingPlanImportPage> {
                   OperationButton(
                     icon: Icons.content_copy_outlined,
                     text: 'COPY CHATGPT PROMPT',
-                    onPressed:
-                        _busy ||
-                            selection == null ||
-                            _method == TrainingMethod.fullBody ||
-                            (_mode == TrainingReferenceMode.personalBest &&
-                                _best == TrainingBestType.estimatedOneRepMax)
+                    onPressed: _busy || selection == null
                         ? null
                         : () => _copy(selection),
                   ),
@@ -552,6 +543,22 @@ class _TrainingPlanImportPageState extends State<TrainingPlanImportPage> {
       },
     ),
   );
+}
+
+String _estimateSummary(Map<String, Object?> reference) {
+  if (reference.containsKey('estimatedOneRepMax')) {
+    final estimate = reference['estimatedOneRepMax'] as Map?;
+    final kg = estimate?['estimatedKg'] as num?;
+    return kg == null
+        ? '\nEST. 1RM — UNAVAILABLE'
+        : '\nEST. 1RM ${kg.toStringAsFixed(1)} kg (Epley)';
+  }
+  final statistics = reference['derivedStatistics'] as Map?;
+  if (statistics == null) return '';
+  final kg = statistics['estimatedOneRepMaxKg'] as num?;
+  final count = statistics['estimatedOneRepMaxSampleCount'];
+  return '\nEST. 1RM ${kg == null ? 'UNAVAILABLE' : '${kg.toStringAsFixed(1)} kg'}'
+      ' · SAMPLES $count (Epley)';
 }
 
 class _PlanExerciseCard extends StatelessWidget {

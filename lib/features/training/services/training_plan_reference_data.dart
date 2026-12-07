@@ -1,6 +1,7 @@
 import '../../../core/data/default_training_templates.dart';
 import '../../../core/models/training_equipment_snapshot.dart';
 import '../../../core/models/training_exercise_v2.dart';
+import '../../../core/models/training_set_v2.dart';
 import '../models/training_record_read_model.dart';
 import '../models/custom_training_exercise.dart';
 import '../models/custom_training_equipment.dart';
@@ -119,6 +120,28 @@ class TrainingReferenceOccurrence {
   final TrainingExerciseV2 exercise;
   final TrainingV2Statistics statistics;
 
+  ({TrainingSetV2 set, double kg})? get estimatedOneRepMax {
+    ({TrainingSetV2 set, double kg})? best;
+    for (final set in exercise.sets) {
+      final weight = set.weightKg;
+      if (set.setType != TrainingSetType.main ||
+          !weight.isFinite ||
+          weight <= 0 ||
+          set.reps < 1 ||
+          set.reps > 10) {
+        continue;
+      }
+      final kg = set.reps == 1 ? weight : weight * (1 + set.reps / 30);
+      if (!kg.isFinite) continue;
+      if (best == null ||
+          kg > best.kg ||
+          (kg == best.kg && set.setNo < best.set.setNo)) {
+        best = (set: set, kg: kg);
+      }
+    }
+    return best;
+  }
+
   Map<String, Object?> toSourceFacts() => {
     'recordId': record.id,
     'operationDate': record.localDate,
@@ -136,6 +159,11 @@ class TrainingReferenceAverage {
 
   Map<String, Object?>? get derivedStatistics {
     if (samples.isEmpty) return null;
+    final estimates = [
+      for (final sample in samples)
+        if (sample.estimatedOneRepMax case final estimate?)
+          (recordId: sample.record.id, kg: estimate.kg),
+    ];
     double mean(num Function(TrainingV2Statistics) metric) =>
         samples.fold<num>(0, (sum, sample) => sum + metric(sample.statistics)) /
         available;
@@ -144,7 +172,15 @@ class TrainingReferenceAverage {
       'averageMainSetTotalReps': mean((value) => value.totalReps),
       'averageMainSetCount': mean((value) => value.mainSetCount),
       'averageMainSetVolumeKg': mean((value) => value.totalVolume),
-      'estimatedOneRepMaxKg': null,
+      'estimatedOneRepMaxKg': estimates.isEmpty
+          ? null
+          : estimates.fold<double>(0, (sum, estimate) => sum + estimate.kg) /
+                estimates.length,
+      'estimatedOneRepMaxSampleCount': estimates.length,
+      'estimatedOneRepMaxSourceRecordIds': [
+        for (final estimate in estimates) estimate.recordId,
+      ],
+      'estimatedOneRepMaxFormula': 'epley',
     };
   }
 }
@@ -270,11 +306,11 @@ class TrainingPlanReferenceData {
       return [_historicalChoices.values.toList(growable: false)];
     }
     final groups = switch (method) {
-      // The first existing compound template is labeled "Upper Body" in the
-      // catalog. Confirm the intended FULL BODY composition before release.
-      TrainingMethod.fullBody => defaultTrainingTemplates.first.exercises.map(
-        (name) => [name],
-      ),
+      TrainingMethod.fullBody =>
+        defaultTrainingTemplates
+            .singleWhere((template) => template.name == 'Upper Body')
+            .exercises
+            .map((name) => [name]),
       TrainingMethod.twoSplit when session == TrainingSplitSession.a => const [
         ['ベンチプレス'],
         ['ショルダープレス'],
@@ -341,17 +377,22 @@ class TrainingPlanReferenceData {
     TrainingExerciseIdentity identity,
     TrainingBestType type,
   ) {
-    // No approved e1RM formula exists in the current analysis service.
-    if (type == TrainingBestType.estimatedOneRepMax) return null;
     final occurrences = _byIdentity[identity];
     if (occurrences == null) return null;
-    double score(TrainingReferenceOccurrence candidate) => switch (type) {
+    double? score(TrainingReferenceOccurrence candidate) => switch (type) {
       TrainingBestType.maxWeight => candidate.statistics.topSet!.weightKg,
-      _ => candidate.statistics.totalVolume,
+      TrainingBestType.estimatedOneRepMax => candidate.estimatedOneRepMax?.kg,
+      TrainingBestType.maxVolume => candidate.statistics.totalVolume,
     };
-    var highest = occurrences.first;
-    for (final candidate in occurrences.skip(1)) {
-      if (score(candidate) > score(highest)) highest = candidate;
+    TrainingReferenceOccurrence? highest;
+    double? highestScore;
+    for (final candidate in occurrences) {
+      final candidateScore = score(candidate);
+      if (candidateScore == null) continue;
+      if (highestScore == null || candidateScore > highestScore) {
+        highest = candidate;
+        highestScore = candidateScore;
+      }
     }
     return highest;
   }

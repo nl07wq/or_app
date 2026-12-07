@@ -9,6 +9,7 @@ import '../../repositories/app_repository_container.dart';
 import '../../themes/base_camp/widgets/base_camp_operation_panel.dart';
 import '../repository/indexed_db_custom_training_equipment_repository.dart';
 import '../training_edit_page.dart';
+import '../services/equipment_catalog.dart';
 import '../services/training_equipment_candidates.dart';
 
 class TrainingEquipmentField extends StatelessWidget {
@@ -64,7 +65,13 @@ class TrainingEquipmentField extends StatelessWidget {
         final byId = {for (final master in masters) master.id: master};
         values = [
           ...values.where(
-            (candidate) => !byId.containsKey(candidate.catalogId),
+            (candidate) =>
+                !byId.containsKey(candidate.catalogId) &&
+                canonicalEquipmentId(
+                      catalogId: candidate.catalogId,
+                      name: candidate.name,
+                    ) !=
+                    null,
           ),
           for (final master in masters)
             if (!master.archived && master.category != null) master.snapshot,

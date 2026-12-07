@@ -21,6 +21,7 @@ import 'package:or_app/core/services/persistence_access.dart';
 import 'package:or_app/core/state/app_initialization_state.dart';
 import 'package:or_app/core/widgets/startup_gate.dart';
 import 'package:or_app/data/indexed_db/indexed_db_migration_metadata.dart';
+import 'package:or_app/data/indexed_db/indexed_db_schema.dart';
 import 'package:or_app/data/indexed_db/indexed_db_store_names.dart';
 import 'package:or_app/features/activity/repository/activity_repository.dart';
 import 'package:or_app/features/repositories/app_repository_container.dart';
@@ -67,7 +68,11 @@ void main() {
 
       await service.initialize();
 
-      expect(database.schemaVersion, 18);
+      expect(database.schemaVersion, IndexedDbSchema.databaseVersion);
+      expect(
+        await database.findAll(IndexedDbStoreNames.customTrainingEquipment),
+        isEmpty,
+      );
       expect(controller.value.mode, PersistenceMode.indexedDbReadWrite);
       expect(restored, isTrue);
       expect(

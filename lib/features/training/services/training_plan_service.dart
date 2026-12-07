@@ -126,6 +126,10 @@ class TrainingPlanService {
           best == null ? <TrainingReferenceOccurrence>[] : [best],
         TrainingReferenceMode.recentAverage => average!.samples,
       };
+      final useEstimate =
+          selection.referenceMode == TrainingReferenceMode.personalBest &&
+          selection.bestType == TrainingBestType.estimatedOneRepMax;
+      final estimate = useEstimate ? best?.estimatedOneRepMax : null;
       for (final sample in samples) {
         sources[sample.record.id] = sample.record;
       }
@@ -134,15 +138,34 @@ class TrainingPlanService {
         'requested': average?.requested ?? 1,
         'available': samples.length,
         if (best != null)
-          'derivedBestScore': selection.bestType == TrainingBestType.maxWeight
-              ? best.statistics.topSet!.weightKg
-              : best.statistics.totalVolume,
+          'derivedBestScore': switch (selection.bestType) {
+            TrainingBestType.maxWeight => best.statistics.topSet!.weightKg,
+            TrainingBestType.maxVolume => best.statistics.totalVolume,
+            TrainingBestType.estimatedOneRepMax => estimate?.kg,
+          },
+        if (useEstimate)
+          'estimatedOneRepMax': estimate == null
+              ? null
+              : {
+                  'formula': 'epley',
+                  'estimatedKg': estimate.kg,
+                  'recordId': best!.record.id,
+                  'operationDate': best.record.localDate,
+                  'exerciseOrder': best.exercise.order,
+                  'setNo': estimate.set.setNo,
+                  'actualWeightKg': estimate.set.weightKg,
+                  'actualReps': estimate.set.reps,
+                },
         'occurrences': samples.map((value) => value.toSourceFacts()).toList(),
         'derivedStatistics': average?.derivedStatistics,
       });
     }
     return {
       ...selection.toJson(),
+      if (selection.referenceMode == TrainingReferenceMode.recentAverage ||
+          (selection.referenceMode == TrainingReferenceMode.personalBest &&
+              selection.bestType == TrainingBestType.estimatedOneRepMax))
+        'estimatedOneRepMaxFormula': 'epley',
       'operationDate': date,
       'selectedExerciseIdentities': selection.exerciseOrder,
       'availableExercises': exercises.map((value) => value.toJson()).toList(),
@@ -154,17 +177,6 @@ class TrainingPlanService {
   }
 
   Future<String> prepareSelection(TrainingPlanSelection selection) async {
-    if (selection.method == TrainingMethod.fullBody) {
-      throw const FormatException(
-        'The FULL BODY exercise composition is unconfirmed.',
-      );
-    }
-    if (selection.referenceMode == TrainingReferenceMode.personalBest &&
-        selection.bestType == TrainingBestType.estimatedOneRepMax) {
-      throw const FormatException(
-        'No approved estimated 1RM calculation is available.',
-      );
-    }
     final facts = await describe(selection);
     final sourceDigest = ReportSyncCanonicalService.digest(facts);
     final date = facts['operationDate']! as String;
@@ -793,7 +805,7 @@ class TrainingPlanService {
 Create the next Operation Reboot TRAINING PLAN from the exact fact package.
 
 RESPONSIBILITY
-${extended ? 'Operation Reboot owns all Formal Training facts. Preserve the exact selected exercise identities, equipment and order for a training plan. Use exerciseReferences for the selected strategy. A personal best is reference evidence and does not prescribe a load. A recent average is a derived statistic. Preserve missing references, actual sample counts and the distinction between warm-up and main sets. Do not invent history or equipment. targetMinReps and targetMaxReps are the lower and upper limits of each target range.' : '''
+${extended ? 'Operation Reboot owns all Formal Training facts. Preserve the exact selected exercise identities, equipment and order for a training plan. Use exerciseReferences for the selected strategy. A personal best is reference evidence and does not prescribe a load. Recent averages and Epley estimated 1RM are derived statistics. An estimate is neither a performed maximum, a guaranteed capability, nor a prescribed load. Preserve missing references, actual sample counts and the distinction between warm-up and main sets. Do not invent history or equipment. targetMinReps and targetMaxReps are the lower and upper limits of each target range.' : '''
 Operation Reboot owns all Formal Training facts, Strength reference selection, and comparisons. latestTrainingRecord may be Cardio-only context; use latestStrengthReference as the sole Strength comparison reference. If latestStrengthReference is null, do not invent one. Return a proposal only. Do not modify facts, invent history, create an exercise identity, or create a Formal Training Record. Use only an exact exerciseIdentity and exerciseName from availableExercises. Preserve warmUp/main meaning. targetMinReps is the minimum and targetMaxReps is the upper target.
 '''}
 

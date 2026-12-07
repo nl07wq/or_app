@@ -24,11 +24,154 @@ import 'package:or_app/features/training/models/equipment.dart';
 import 'package:or_app/features/training/repository/indexed_db_active_training_draft_repository.dart';
 import 'package:or_app/features/training/repository/indexed_db_custom_training_equipment_repository.dart';
 import 'package:or_app/features/training/repository/indexed_db_custom_training_exercise_repository.dart';
+import 'package:or_app/features/training/services/training_equipment_candidates.dart';
 import 'package:or_app/features/training/training_edit_page.dart';
 import 'package:or_app/features/training/widgets/training_ambient_comparison.dart';
+import 'package:or_app/features/training/widgets/training_equipment_field.dart';
 import '../../repositories/indexed_db/fake_indexed_db_database.dart';
 
 void main() {
+  testWidgets('entry selector reads current equipment master identities', (
+    tester,
+  ) async {
+    final database = FakeIndexedDbDatabase();
+    final container = AppRepositoryContainer.indexedDb(database);
+    AppRepositoryRegistry.beginStartup(
+      controller: AppInitializationController()..markReady(),
+    );
+    AppRepositoryRegistry.install(container);
+    addTearDown(AppRepositoryRegistry.resetForTesting);
+    final repository = IndexedDbCustomTrainingEquipmentRepository(database);
+    final machine = await repository.create(
+      'Old machine',
+      EquipmentCategory.machine,
+    );
+    await container.training.saveNewV2(
+      TrainingSessionV2(
+        date: '2026-08-24T10:00:00+09:00',
+        exercises: [
+          TrainingExerciseV2(
+            exerciseName: 'My Press',
+            order: 1,
+            equipment: TrainingEquipmentSnapshot(name: 'Unresolved machine'),
+          ),
+          TrainingExerciseV2(
+            exerciseName: 'My Press',
+            order: 2,
+            equipment: machine.snapshot,
+          ),
+        ],
+      ),
+    );
+    final candidates = TrainingEquipmentCandidates.forExercise(
+      exerciseName: 'My Press',
+      preferredRecords: await container.training.findAllRecords(),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TrainingEquipmentField(
+            value: null,
+            candidates: candidates,
+            onChanged: (_) {},
+            fieldKey: 'equipment-field',
+          ),
+        ),
+      ),
+    );
+    await repository.update(
+      machine.id,
+      'Renamed machine',
+      EquipmentCategory.machine,
+    );
+    await tester.tap(find.byKey(const Key('equipment-field')));
+    await tester.pumpAndSettle();
+    expect(find.text('Renamed machine'), findsOneWidget);
+    expect(find.text('Old machine'), findsNothing);
+    expect(find.text('Unresolved machine'), findsNothing);
+    await tester.tap(find.text('なし').last);
+    await tester.pumpAndSettle();
+    await repository.setArchived(machine.id, true);
+    await tester.tap(find.byKey(const Key('equipment-field')));
+    await tester.pumpAndSettle();
+    expect(find.text('Renamed machine'), findsNothing);
+  });
+  for (final equipment in [false, true]) {
+    testWidgets(
+      'master form persists CRUD and archive for equipment=$equipment',
+      (tester) async {
+        final database = FakeIndexedDbDatabase();
+        AppRepositoryRegistry.beginStartup(
+          controller: AppInitializationController()..markReady(),
+        );
+        AppRepositoryRegistry.install(
+          AppRepositoryContainer.indexedDb(database),
+        );
+        addTearDown(AppRepositoryRegistry.resetForTesting);
+        final kind = equipment ? 'EQUIPMENT' : 'EXERCISE';
+        Widget page() => MaterialApp(
+          home: PresentationCapabilities(
+            decorativeEffects: false,
+            child: TrainingMasterPage(equipment: equipment),
+          ),
+        );
+        await tester.pumpWidget(page());
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('ADD $kind'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), 'My original item');
+        await tester.pump();
+        if (equipment) {
+          await tester.tap(find.text('CATEGORY'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('machine').last);
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(find.text('SAVE'));
+        await tester.pumpAndSettle();
+        expect(find.text('My original item'), findsOneWidget);
+        final devices = IndexedDbCustomTrainingEquipmentRepository(database);
+        final exercises = IndexedDbCustomTrainingExerciseRepository(database);
+        Future<String> savedId() async => equipment
+            ? (await devices.findAll()).single.id
+            : (await exercises.findAll()).single.id;
+        final id = await savedId();
+        Future<void> menu(String label) async {
+          await tester.tap(find.byType(PopupMenuButton<String>));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(label));
+          await tester.pumpAndSettle();
+        }
+
+        await menu('EDIT $kind');
+        await tester.enterText(find.byType(TextField), 'My renamed item');
+        await tester.pump();
+        await tester.tap(find.text('SAVE'));
+        await tester.pumpAndSettle();
+        expect(await savedId(), id);
+        await menu('ARCHIVE');
+        expect(find.textContaining('ARCHIVED'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+        AppRepositoryRegistry.install(
+          AppRepositoryContainer.indexedDb(database),
+        );
+        await tester.pumpWidget(page());
+        await tester.pumpAndSettle();
+        expect(find.text('My renamed item'), findsOneWidget);
+        expect(find.textContaining('ARCHIVED'), findsOneWidget);
+        await menu('RESTORE');
+        expect(find.textContaining('ARCHIVED'), findsNothing);
+        await menu('DELETE $kind');
+        await tester.tap(find.text('DELETE'));
+        await tester.pumpAndSettle();
+        expect(find.text('My renamed item'), findsNothing);
+        expect(
+          equipment ? await devices.findAll() : await exercises.findAll(),
+          isEmpty,
+        );
+      },
+    );
+  }
   for (final mode in ['standard', 'classic', 'base-camp']) {
     testWidgets('TRAINING EDIT opens both master routes in $mode', (
       tester,

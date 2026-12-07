@@ -11,6 +11,7 @@ import 'package:or_app/core/widgets/presentation_capabilities.dart';
 import 'package:or_app/core/models/cardio_entry.dart';
 import 'package:or_app/core/models/cardio_entry_v2.dart';
 import 'package:or_app/core/models/training_exercise_v2.dart';
+import 'package:or_app/core/models/training_equipment_snapshot.dart';
 import 'package:or_app/core/models/training_session_v2.dart';
 import 'package:or_app/core/models/training_set_v2.dart';
 import 'package:or_app/data/indexed_db/indexed_db_store_names.dart';
@@ -34,6 +35,185 @@ import 'package:or_app/features/training_analysis/services/training_analysis_ser
 import '../../repositories/indexed_db/fake_indexed_db_database.dart';
 
 void main() {
+  test(
+    'Epley uses eligible actual sets, distinct identities and exact scores',
+    () async {
+      final fixture = await _fixture();
+      final repository = fixture.container.training;
+      TrainingSetV2 set(
+        int order,
+        double kg,
+        int reps, {
+        bool warmUp = false,
+      }) => TrainingSetV2(
+        setNo: order,
+        setType: warmUp ? TrainingSetType.warmUp : TrainingSetType.main,
+        weightKg: kg,
+        reps: reps,
+      );
+      Future<void> save(
+        String date,
+        List<TrainingSetV2> sets, {
+        String? equipment,
+      }) async {
+        await repository.saveNewV2(
+          TrainingSessionV2(
+            date: '${date}T10:00:00+09:00',
+            exercises: [
+              TrainingExerciseV2(
+                exerciseName: 'Squat',
+                order: 1,
+                equipment: equipment == null
+                    ? null
+                    : TrainingEquipmentSnapshot(
+                        catalogId: equipment,
+                        name: equipment,
+                      ),
+                sets: sets,
+              ),
+            ],
+          ),
+        );
+      }
+
+      await save('2026-08-19', [set(1, 100, 1)]);
+      await save('2026-08-20', [set(1, 70, 8)]);
+      await save('2026-08-21', [set(1, 60, 10)]);
+      await save('2026-08-22', [
+        set(1, 0, 8),
+        set(2, 200, 11),
+        set(3, 300, 1, warmUp: true),
+      ]);
+      await save('2026-08-23', [set(1, 100.03, 1), set(2, 100.03, 1)]);
+      await save('2026-08-24', [set(1, 100.02, 1)]);
+      await save('2026-08-25', [set(1, 200, 1)], equipment: 'smith_machine');
+      await save('2026-08-26', [set(1, 300, 1)]);
+      final data = await fixture.service.referenceData();
+      final identity = trainingPlanIdentity('Squat', null);
+      final average = data.average(identity, 10);
+      expect(average.available, 6);
+      expect(average.samples.map((value) => value.estimatedOneRepMax?.kg), [
+        100.02,
+        100.03,
+        null,
+        80,
+        closeTo(88.6666666667, .00000001),
+        100,
+      ]);
+      expect(average.derivedStatistics?['estimatedOneRepMaxSampleCount'], 5);
+      expect(
+        average.derivedStatistics?['estimatedOneRepMaxKg'],
+        closeTo(
+          (100.02 + 100.03 + 80 + 70 * (1 + 8 / 30) + 100) / 5,
+          .00000001,
+        ),
+      );
+      expect(
+        data
+            .average(identity, 3)
+            .derivedStatistics?['estimatedOneRepMaxSampleCount'],
+        2,
+      );
+      expect(
+        data
+            .average(identity, 5)
+            .derivedStatistics?['estimatedOneRepMaxSampleCount'],
+        4,
+      );
+
+      final selection = TrainingPlanSelection(
+        method: TrainingMethod.custom,
+        referenceMode: TrainingReferenceMode.personalBest,
+        bestType: TrainingBestType.estimatedOneRepMax,
+        exerciseOrder: ['squat|none'],
+      );
+      final facts = await fixture.service.describe(selection);
+      final reference = (facts['exerciseReferences'] as List).single as Map;
+      final estimate = reference['estimatedOneRepMax'] as Map;
+      expect(estimate['operationDate'], '2026-08-23');
+      expect(estimate['setNo'], 1);
+      expect(estimate['actualWeightKg'], 100.03);
+      expect(estimate['actualReps'], 1);
+      expect(estimate['estimatedKg'], 100.03);
+      expect(estimate['formula'], 'epley');
+      expect((facts['sourceRecordIds'] as List).single, estimate['recordId']);
+      expect(
+        await fixture.service.prepareSelection(selection),
+        contains('Epley'),
+      );
+
+      await save('2026-08-25', [set(1, 100.03, 1)]);
+      final tied = (await fixture.service.referenceData()).best(
+        identity,
+        TrainingBestType.estimatedOneRepMax,
+      );
+      expect(tied?.record.localDate, '2026-08-25');
+      expect(
+        (await fixture.service.referenceData())
+            .best(
+              trainingPlanIdentity(
+                'Squat',
+                TrainingEquipmentSnapshot(
+                  catalogId: 'smith_machine',
+                  name: 'smith_machine',
+                ),
+              ),
+              TrainingBestType.estimatedOneRepMax,
+            )
+            ?.estimatedOneRepMax
+            ?.kg,
+        200,
+      );
+      final unavailable = trainingPlanIdentity(
+        'Squat',
+        TrainingEquipmentSnapshot(catalogId: 'power_rack', name: 'power_rack'),
+      );
+      expect(
+        data.best(unavailable, TrainingBestType.estimatedOneRepMax),
+        isNull,
+      );
+      expect(data.average(unavailable, 3).derivedStatistics, isNull);
+      await save('2026-08-25', [set(1, 55, 11)], equipment: 'power_rack');
+      final ineligible = (await fixture.service.referenceData()).average(
+        unavailable,
+        3,
+      );
+      expect(ineligible.available, 1);
+      expect(ineligible.derivedStatistics?['estimatedOneRepMaxSampleCount'], 0);
+      expect(ineligible.derivedStatistics?['estimatedOneRepMaxKg'], isNull);
+    },
+  );
+
+  test(
+    'FULL BODY keeps the ordered production preset and permits prompt generation',
+    () async {
+      final fixture = await _fixture();
+      final data = await fixture.service.referenceData();
+      final groups = data.choices(
+        TrainingMethod.fullBody,
+        TrainingSplitSession.a,
+      );
+      expect(groups.map((group) => group.first.identity.exerciseKey), [
+        'benchpress',
+        'latpulldown',
+        'legpress',
+        'shoulderpress',
+      ]);
+      expect(
+        groups.first.map((choice) => choice.identity.equipmentKey),
+        containsAll(['none', 'catalog:power_rack', 'catalog:smith_machine']),
+      );
+      final selection = TrainingPlanSelection(
+        method: TrainingMethod.fullBody,
+        referenceMode: TrainingReferenceMode.auto,
+        exerciseOrder: groups.map((group) => group.first.key),
+      );
+      expect(
+        await fixture.service.prepareSelection(selection),
+        contains('fullBody'),
+      );
+    },
+  );
   for (final mode in ['standard', 'classic', 'base-camp']) {
     testWidgets('renders Plan V2 controls in $mode', (tester) async {
       await tester.runAsync(FontReadinessService.instance.ensureReady);
