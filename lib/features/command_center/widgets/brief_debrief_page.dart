@@ -4,6 +4,8 @@ import 'package:or_app/core/widgets/global_touch_ripple.dart';
 import 'package:or_app/core/services/touch_ripple_audio.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
+import '../../../core/widgets/operation_app_bar.dart';
+
 import '../../../core/state/app_initialization_state.dart';
 import '../../../core/services/daily_log_confirmation_service.dart';
 import '../../../core/services/daily_log_confirmation_validation.dart';
@@ -691,7 +693,8 @@ class _DailyDebriefDetailPage extends StatelessWidget {
   Widget build(BuildContext context) => BaseCampRetroTerminalScreen(
     screenKey: 'daily-debrief-detail',
     child: Scaffold(
-      appBar: AppBar(
+      appBar: operationAppBar(
+        context,
         leading: const ActionableBackButton(),
         title: const Text('DAILY DEBRIEF'),
       ),
@@ -1373,10 +1376,11 @@ class _MorningBriefRevisionHistory extends StatelessWidget {
           onTap: () => Navigator.push<void>(
             context,
             MaterialPageRoute(
-              builder: (_) => BaseCampRetroTerminalScreen(
+              builder: (context) => BaseCampRetroTerminalScreen(
                 screenKey: 'daily-brief-revision',
                 child: Scaffold(
-                  appBar: AppBar(
+                  appBar: operationAppBar(
+                    context,
                     leading: const ActionableBackButton(),
                     title: Text(
                       'DAILY BRIEF ${ReportHumanPresentation.revisionLabel(revision.revision)}',
@@ -2206,7 +2210,8 @@ class _MorningBriefDetailPage extends StatelessWidget {
   Widget build(BuildContext context) => BaseCampRetroTerminalScreen(
     screenKey: 'daily-brief-detail',
     child: Scaffold(
-      appBar: AppBar(
+      appBar: operationAppBar(
+        context,
         leading: const ActionableBackButton(),
         title: const Text('DAILY BRIEF'),
       ),
@@ -2227,7 +2232,8 @@ class _MorningBriefArchivePage extends StatelessWidget {
   Widget build(BuildContext context) => BaseCampRetroTerminalScreen(
     screenKey: 'daily-brief-archive',
     child: Scaffold(
-      appBar: AppBar(
+      appBar: operationAppBar(
+        context,
         leading: const ActionableBackButton(),
         title: const Text('DAILY BRIEF BACK NUMBER'),
       ),
@@ -2280,7 +2286,8 @@ class _DailyDebriefArchivePage extends StatelessWidget {
   Widget build(BuildContext context) => BaseCampRetroTerminalScreen(
     screenKey: 'daily-debrief-archive',
     child: Scaffold(
-      appBar: AppBar(
+      appBar: operationAppBar(
+        context,
         leading: const ActionableBackButton(),
         title: const Text('DAILY DEBRIEF BACK NUMBER'),
       ),

@@ -5,6 +5,8 @@ import 'package:or_app/core/services/touch_ripple_audio.dart';
 import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
+import '../../../core/widgets/operation_app_bar.dart';
+
 import '../../../core/models/operation_calendar_period.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/operation_button.dart';
@@ -42,7 +44,10 @@ class PeriodicReportPage extends StatelessWidget {
   Widget build(BuildContext context) => BaseCampRetroTerminalScreen(
     screenKey: 'periodic-report',
     child: Scaffold(
-      appBar: AppBar(title: Text('${_label(initialType)} REPORT')),
+      appBar: operationAppBar(
+        context,
+        title: Text('${_label(initialType)} REPORT'),
+      ),
       // A pushed report must use the same workspace and panel implementation
       // as COMMAND CENTER. The entry point may supply a completed-period
       // anchor, but it must never select a second prompt/import contract.

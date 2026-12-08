@@ -27,10 +27,10 @@ class TrainingSyncCard extends StatelessWidget {
                 MaterialPageRoute(
                   builder: (_) => ReportSyncExchangePage(
                     exchangeType: ReportSyncExchangeType.training,
-                    appBarTitle: TrainingDotMatrixTitle(
+                    appBarTitleBuilder: (_) => const TrainingDotMatrixTitle(
                       title: 'TRAINING REPORT SYNC',
                     ),
-                    appBarLeading: TrainingLedBackButton(),
+                    appBarLeadingBuilder: (_) => const TrainingLedBackButton(),
                     scaffoldBuilder: ({appBar, required body}) =>
                         TrainingKineticScaffold(appBar: appBar, body: body),
                   ),

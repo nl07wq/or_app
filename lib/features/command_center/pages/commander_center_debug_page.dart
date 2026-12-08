@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/widgets/operation_app_bar.dart';
+
 import '../core/command_engine.dart';
 import '../core/morning_brief_builder.dart';
 import '../models/morning_fact.dart';
@@ -23,7 +25,7 @@ class CommanderCenterDebugPage extends StatelessWidget {
     final brief = const MorningBriefBuilder().build(result, fact);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('COMMAND CENTER')),
+      appBar: operationAppBar(context, title: const Text('COMMAND CENTER')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [

@@ -7,6 +7,8 @@ import 'package:or_app/core/widgets/global_touch_ripple.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/widgets/operation_app_bar.dart';
+
 import '../../../core/navigation/app_routes.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/operation_card.dart';
@@ -121,7 +123,7 @@ class AnimationsSandboxPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('ANIMATIONS SANDBOX')),
+    appBar: operationAppBar(context, title: const Text('ANIMATIONS SANDBOX')),
     body: ListView(
       padding: AppSpacing.cardPadding,
       children: [
@@ -1551,7 +1553,7 @@ class _BootSequencePreviewPageState extends State<BootSequencePreviewPage>
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('BOOT SEQUENCE')),
+    appBar: operationAppBar(context, title: const Text('BOOT SEQUENCE')),
     body: AnimatedBuilder(
       animation: Listenable.merge([_controller, _suspensionController]),
       builder: (context, _) {
@@ -1788,7 +1790,7 @@ class _OrloLogoSequencePageState extends State<OrloLogoSequencePage>
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('ORLO LOGO SEQUENCE')),
+    appBar: operationAppBar(context, title: const Text('ORLO LOGO SEQUENCE')),
     body: AnimatedBuilder(
       animation: _controller,
       builder: (context, _) {
@@ -2173,7 +2175,7 @@ class _BootSequenceCalibrationPageState
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('CALIBRATION')),
+    appBar: operationAppBar(context, title: const Text('CALIBRATION')),
     body: ListView(
       padding: AppSpacing.cardPadding,
       children: [
@@ -2288,7 +2290,7 @@ class _EffectLabPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('EFFECT LAB')),
+    appBar: operationAppBar(context, title: const Text('EFFECT LAB')),
     body: ListView(
       padding: AppSpacing.cardPadding,
       children: [
@@ -3046,7 +3048,7 @@ class _HeadlightTestPageState extends State<_HeadlightTestPage> {
   Widget build(BuildContext context) {
     final json = _effectJson(_parameters.toJson());
     return Scaffold(
-      appBar: AppBar(title: const Text('HEADLIGHT TEST')),
+      appBar: operationAppBar(context, title: const Text('HEADLIGHT TEST')),
       body: ListView(
         padding: AppSpacing.cardPadding,
         children: [
@@ -3377,7 +3379,7 @@ class _DustTestPageState extends State<_DustTestPage>
   Widget build(BuildContext context) {
     final json = _effectJson(_parameters.toJson());
     return Scaffold(
-      appBar: AppBar(title: const Text('DUST TEST')),
+      appBar: operationAppBar(context, title: const Text('DUST TEST')),
       body: ListView(
         padding: AppSpacing.cardPadding,
         children: [
@@ -3839,7 +3841,7 @@ class _SuspensionTestPageState extends State<_SuspensionTestPage>
   Widget build(BuildContext context) {
     final json = _effectJson(_parameters.toJson());
     return Scaffold(
-      appBar: AppBar(title: const Text('SUSPENSION TEST')),
+      appBar: operationAppBar(context, title: const Text('SUSPENSION TEST')),
       body: ListView(
         padding: AppSpacing.cardPadding,
         children: [
@@ -4228,7 +4230,7 @@ class _CompositeTestPageState extends State<_CompositeTestPage>
   Widget build(BuildContext context) {
     final json = _effectJson(_parameters);
     return Scaffold(
-      appBar: AppBar(title: const Text('COMPOSITE TEST')),
+      appBar: operationAppBar(context, title: const Text('COMPOSITE TEST')),
       body: ListView(
         padding: AppSpacing.cardPadding,
         children: [
@@ -4643,7 +4645,10 @@ class _AssemblyCalibrationPageState extends State<_AssemblyCalibrationPage> {
   Widget build(BuildContext context) {
     final selected = _selectedWheel;
     return Scaffold(
-      appBar: AppBar(title: const Text('ASSEMBLY CALIBRATION')),
+      appBar: operationAppBar(
+        context,
+        title: const Text('ASSEMBLY CALIBRATION'),
+      ),
       body: ListView(
         padding: AppSpacing.cardPadding,
         children: [
@@ -5039,7 +5044,7 @@ class _MotionCalibrationPageState extends State<_MotionCalibrationPage>
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('MOTION CALIBRATION')),
+    appBar: operationAppBar(context, title: const Text('MOTION CALIBRATION')),
     body: AnimatedBuilder(
       animation: _motionController,
       builder: (context, _) => ListView(
@@ -5988,7 +5993,7 @@ class _Scene2LayoutTestPageState extends State<_Scene2LayoutTestPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('SCENE 2 LAYOUT TEST')),
+    appBar: operationAppBar(context, title: const Text('SCENE 2 LAYOUT TEST')),
     body: ListView(
       padding: AppSpacing.cardPadding,
       children: [
@@ -6271,7 +6276,7 @@ class _Scene2ZoomTestPageState extends State<_Scene2ZoomTestPage>
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('SCENE 2 ZOOM TEST')),
+    appBar: operationAppBar(context, title: const Text('SCENE 2 ZOOM TEST')),
     body: AnimatedBuilder(
       animation: _controller,
       builder: (context, _) => ListView(
@@ -6557,7 +6562,10 @@ class _Scene2CompositeTestPageState extends State<_Scene2CompositeTestPage>
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('SCENE 2 COMPOSITE TEST')),
+    appBar: operationAppBar(
+      context,
+      title: const Text('SCENE 2 COMPOSITE TEST'),
+    ),
     body: AnimatedBuilder(
       animation: _controller,
       builder: (context, _) => ListView(

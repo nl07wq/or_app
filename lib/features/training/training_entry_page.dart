@@ -7,6 +7,8 @@ import '../../core/widgets/presentation_capabilities.dart';
 
 import 'package:or_app/core/widgets/global_touch_ripple.dart';
 
+import '../../core/widgets/operation_app_bar.dart';
+
 import '../../core/repositories/training_repository.dart';
 import '../../core/services/daily_log_mutation_guard.dart';
 import '../../core/theme/app_colors.dart';
@@ -506,6 +508,7 @@ class _TrainingEntryPageState extends State<TrainingEntryPage> {
 
   @override
   Widget build(BuildContext context) {
+    final classic = PresentationCapabilities.staticAppBarOf(context);
     if (_isLoadingDate) {
       return const BaseCampRetroTerminalScreen(
         screenKey: 'training',
@@ -518,11 +521,16 @@ class _TrainingEntryPageState extends State<TrainingEntryPage> {
       return BaseCampRetroTerminalScreen(
         screenKey: 'training',
         child: TrainingKineticScaffold(
-          appBar: AppBar(
+          appBar: operationAppBar(
+            context,
             leading: Navigator.canPop(context)
-                ? const TrainingLedBackButton()
+                ? (classic
+                      ? const ClassicBackButton()
+                      : const TrainingLedBackButton())
                 : null,
-            title: const TrainingDotMatrixTitle(),
+            title: classic
+                ? const Text('TRAINING')
+                : const TrainingDotMatrixTitle(),
           ),
           body: const Center(child: Text('Operation Dateを取得できませんでした。')),
         ),
@@ -539,39 +547,52 @@ class _TrainingEntryPageState extends State<TrainingEntryPage> {
     return BaseCampRetroTerminalScreen(
       screenKey: 'training',
       child: TrainingKineticScaffold(
-        appBar: AppBar(
+        appBar: operationAppBar(
+          context,
+          title: classic ? const Text('TRAINING') : null,
           leading: Navigator.canPop(context)
-              ? TrainingLedBackButton(
-                  activeColor: baseCamp
-                      ? Theme.of(context).colorScheme.onSurface
-                      : switch (presentationState) {
-                          TrainingPresentationState.active => AppColors.success,
-                          TrainingPresentationState.paused => AppColors.warning,
-                          _ => AppColors.primary,
-                        },
-                )
+              ? (classic
+                    ? const ClassicBackButton()
+                    : TrainingLedBackButton(
+                        activeColor: baseCamp
+                            ? Theme.of(context).colorScheme.onSurface
+                            : switch (presentationState) {
+                                TrainingPresentationState.active =>
+                                  AppColors.success,
+                                TrainingPresentationState.paused =>
+                                  AppColors.warning,
+                                _ => AppColors.primary,
+                              },
+                      ))
               : null,
-          // The title is deliberately in the full-width flexible space instead
+          // The decorative title uses the full-width flexible space instead
           // of AppBar.title.  AppBar lays its title out between leading and
           // trailing controls, which shifts it when the recording badge is
           // present.  This overlay keeps the title locked to the viewport
           // center while leaving the controls independently tappable.
-          flexibleSpace: SafeArea(
-            bottom: false,
-            child: IgnorePointer(
-              child: Center(
-                child: baseCamp
-                    ? const Text('TRAINING')
-                    : _TrainingAppBarTitle(
-                        state: presentationState,
-                        animateArrival:
-                            presentationState ==
-                                TrainingPresentationState.active &&
-                            !_confirmationOpen,
-                      ),
-              ),
-            ),
-          ),
+          flexibleSpace: classic
+              ? null
+              : SafeArea(
+                  bottom: false,
+                  child: IgnorePointer(
+                    child: Center(
+                      child: baseCamp
+                          ? const Text('TRAINING')
+                          : _TrainingAppBarTitle(
+                              state: presentationState,
+                              animateArrival:
+                                  presentationState ==
+                                      TrainingPresentationState.active &&
+                                  !_confirmationOpen,
+                            ),
+                    ),
+                  ),
+                ),
+          classicActionsWidth:
+              presentationState == TrainingPresentationState.active ||
+                  presentationState == TrainingPresentationState.paused
+              ? 126
+              : 48,
           actions: [
             if (presentationState == TrainingPresentationState.active ||
                 presentationState == TrainingPresentationState.paused)

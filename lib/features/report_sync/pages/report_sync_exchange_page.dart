@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../../../core/widgets/operation_app_bar.dart';
+
 import '../../../core/models/food_item.dart';
 import '../../../core/models/meal_data.dart';
 import '../../../core/services/daily_log_confirmation_validation.dart';
@@ -97,8 +99,8 @@ class ReportSyncExchangePage extends StatelessWidget {
     this.onTargetDateChanged,
     this.initialTargetDate,
     this.currentOperationDateValidation,
-    this.appBarTitle,
-    this.appBarLeading,
+    this.appBarTitleBuilder,
+    this.appBarLeadingBuilder,
     this.scaffoldBuilder,
   });
 
@@ -111,20 +113,24 @@ class ReportSyncExchangePage extends StatelessWidget {
   final ValueChanged<String>? onTargetDateChanged;
   final String? initialTargetDate;
   final DailyLogValidationResult? currentOperationDateValidation;
-  final Widget? appBarTitle;
-  final Widget? appBarLeading;
+  final WidgetBuilder? appBarTitleBuilder;
+  final WidgetBuilder? appBarLeadingBuilder;
   final ReportSyncPageScaffoldBuilder? scaffoldBuilder;
 
   @override
   Widget build(BuildContext context) {
-    final appBar = AppBar(
-      centerTitle: appBarTitle != null,
+    final classic = PresentationCapabilities.staticAppBarOf(context);
+    final appBar = operationAppBar(
+      context,
+      centerTitle: appBarTitleBuilder != null,
       leading:
-          appBarLeading ??
+          (!classic ? appBarLeadingBuilder?.call(context) : null) ??
           (Navigator.of(context).canPop()
               ? const ActionableBackButton()
               : null),
-      title: appBarTitle ?? Text(_title(exchangeType)),
+      title:
+          (!classic ? appBarTitleBuilder?.call(context) : null) ??
+          Text(_title(exchangeType)),
     );
     final panel = ReportSyncExchangePanel(
       exchangeType: exchangeType,
@@ -2136,7 +2142,8 @@ class _ReportSyncRecordArchivePage extends StatelessWidget {
   Widget build(BuildContext context) => BaseCampRetroTerminalScreen(
     screenKey: 'report-sync-record-archive',
     child: Scaffold(
-      appBar: AppBar(
+      appBar: operationAppBar(
+        context,
         leading: const ActionableBackButton(),
         title: const Text('REPORT SYNC RECORD'),
       ),
@@ -2172,7 +2179,8 @@ class _ReportSyncRecordPage extends StatelessWidget {
   Widget build(BuildContext context) => BaseCampRetroTerminalScreen(
     screenKey: 'report-sync-record-detail',
     child: Scaffold(
-      appBar: AppBar(
+      appBar: operationAppBar(
+        context,
         leading: const ActionableBackButton(),
         title: const Text('REPORT SYNC RECORD'),
       ),

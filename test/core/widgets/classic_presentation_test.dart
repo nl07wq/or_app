@@ -129,12 +129,28 @@ void main() {
             key: ValueKey(route.runtimeType),
             home: PresentationCapabilities(
               decorativeEffects: false,
+              staticAppBar: true,
               child: route,
             ),
           ),
         );
         await tester.pump();
         expect(find.byType(Scaffold), findsWidgets);
+        expect(find.byType(CommandCenterHudSign), findsNothing);
+        final appBar = tester.widget<AppBar>(find.byType(AppBar));
+        expect(appBar.centerTitle, isTrue);
+        final title = tester.widget<Text>(
+          find
+              .descendant(
+                of: find.byType(AppBar),
+                matching: find.byWidgetPredicate(
+                  (widget) => widget is Text && widget.data != '◀',
+                ),
+              )
+              .first,
+        );
+        expect(title.style?.color, Colors.white);
+        expect(title.style?.fontSize, 20);
         expect(find.byType(ActivityAmbientBackground), findsNothing);
         expect(find.byType(StatusAmbientBackground), findsNothing);
         expect(find.byType(TrainingAmbientComparison), findsNothing);
@@ -151,24 +167,6 @@ void main() {
     });
   }
 
-  testWidgets('CLASSIC HUD back action has no decorative delay', (
-    tester,
-  ) async {
-    var backs = 0;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: PresentationCapabilities(
-          decorativeEffects: false,
-          child: Scaffold(
-            body: CommandCenterHudSign(canPop: true, onBack: () => backs++),
-          ),
-        ),
-      ),
-    );
-    await tester.tap(find.byKey(CommandCenterHudSign.backKey));
-    expect(backs, 1);
-  });
-
   testWidgets(
     'CLASSIC sandbox keeps tools while suppressing ambient playback',
     (tester) async {
@@ -182,7 +180,7 @@ void main() {
       );
       expect(find.text('ANIMATIONS SANDBOX'), findsOneWidget);
       await tester.scrollUntilVisible(
-      find.text('Dashboard AMBIENT preview is disabled in CLASSIC.'),
+        find.text('Dashboard AMBIENT preview is disabled in CLASSIC.'),
         360,
       );
       expect(

@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../core/widgets/presentation_capabilities.dart';
+
+import '../../core/widgets/operation_app_bar.dart';
+
 import '../../core/models/meal_data.dart';
 import '../../core/navigation/app_routes.dart';
 import '../../core/services/daily_log_mutation_guard.dart';
@@ -64,7 +68,11 @@ class FoodEditPage extends StatelessWidget {
     return FoodFeatureScaffold(
       appBar: foodFeatureAppBar(
         title: 'EDIT FOOD',
-        leading: Navigator.canPop(context) ? const FoodVfdBackButton() : null,
+        leading: Navigator.canPop(context)
+            ? (PresentationCapabilities.staticAppBarOf(context)
+                  ? const ClassicBackButton()
+                  : const FoodVfdBackButton())
+            : null,
       ),
       body: Padding(
         padding: const EdgeInsets.all(16),

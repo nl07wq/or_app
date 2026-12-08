@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../core/widgets/presentation_capabilities.dart';
+
+import '../../core/widgets/operation_app_bar.dart';
+
 import '../../core/theme/app_spacing.dart';
 import '../../core/services/daily_log_mutation_guard.dart';
 import '../../core/services/persistence_access.dart';
@@ -194,7 +198,8 @@ class _ActivityPageState extends State<ActivityPage> {
     }
     final viewPadding = MediaQuery.paddingOf(context);
     return AmbientPageScaffold(
-      appBar: AppBar(
+      appBar: operationAppBar(
+        context,
         centerTitle: true,
         backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
@@ -203,9 +208,13 @@ class _ActivityPageState extends State<ActivityPage> {
         scrolledUnderElevation: 0,
         forceMaterialTransparency: true,
         leading: Navigator.canPop(context)
-            ? const ActivityMechanicalBackButton()
+            ? (PresentationCapabilities.staticAppBarOf(context)
+                  ? const ClassicBackButton()
+                  : const ActivityMechanicalBackButton())
             : null,
-        title: const ActivityMechanicalCounterTitle(),
+        title: PresentationCapabilities.staticAppBarOf(context)
+            ? const Text('ACTIVITY')
+            : const ActivityMechanicalCounterTitle(),
       ),
       ambient: (_) => const ActivityAmbientBackground(),
       body: SingleChildScrollView(

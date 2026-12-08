@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+
 import '../../core/widgets/presentation_capabilities.dart';
+
+import '../../core/widgets/operation_app_bar.dart';
 
 import '../../core/theme/app_spacing.dart';
 import '../../core/widgets/operation_button.dart';
@@ -97,7 +100,8 @@ class _TrainingPageState extends State<TrainingPage> {
       ),
       child: Scaffold(
         extendBodyBehindAppBar: true,
-        appBar: AppBar(
+        appBar: operationAppBar(
+          context,
           key: const ValueKey('training-page-transparent-appbar'),
           backgroundColor: Colors.transparent,
           surfaceTintColor: Colors.transparent,
@@ -106,11 +110,15 @@ class _TrainingPageState extends State<TrainingPage> {
           scrolledUnderElevation: 0,
           centerTitle: true,
           leading: Navigator.canPop(context)
-              ? const TrainingLedBackButton()
+              ? (PresentationCapabilities.staticAppBarOf(context)
+                    ? const ClassicBackButton()
+                    : const TrainingLedBackButton())
               : null,
-          title: const TrainingDotMatrixTitle(
-            titleKey: ValueKey('training-page-appbar-title'),
-          ),
+          title: PresentationCapabilities.staticAppBarOf(context)
+              ? const Text('TRAINING')
+              : const TrainingDotMatrixTitle(
+                  titleKey: ValueKey('training-page-appbar-title'),
+                ),
         ),
         body: Stack(
           fit: StackFit.expand,

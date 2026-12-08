@@ -250,11 +250,21 @@ void main() {
           MaterialApp(
             home: PresentationCapabilities(
               decorativeEffects: decorations,
+              staticAppBar: !decorations,
               child: const DashboardPage(),
             ),
           ),
         );
         await _settleDashboard(tester);
+        if (!decorations) {
+          final title = find.descendant(
+            of: find.byType(AppBar),
+            matching: find.text('O.R.L.O.'),
+          );
+          expect(title, findsOneWidget);
+          expect(tester.getCenter(title).dx, closeTo(size.width / 2, 0.1));
+          expect(tester.widget<Text>(title).style?.fontSize, 20);
+        }
         final appBar = tester.getRect(find.byType(AppBar));
         final card = tester.getRect(
           find.byKey(const ValueKey('dashboard-weather-glass-operation-date')),

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/widgets/operation_app_bar.dart';
+
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/services/operation_system_metadata.dart';
 import '../../../core/widgets/operation_card.dart';
@@ -17,7 +19,8 @@ class AboutPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: operationAppBar(
+      context,
       leading: const ActionableBackButton(),
       title: const Text('ABOUT'),
     ),

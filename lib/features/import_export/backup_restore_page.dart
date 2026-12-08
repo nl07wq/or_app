@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 
 import 'package:or_app/core/widgets/global_touch_ripple.dart';
 
+import '../../core/widgets/operation_app_bar.dart';
+
 import '../../core/state/app_initialization_state.dart';
 import '../../core/services/persistence_access.dart';
 import '../../core/theme/app_spacing.dart';
@@ -258,7 +260,8 @@ class _BackupRestorePageState extends State<BackupRestorePage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
+      appBar: operationAppBar(
+        context,
         leading: const ActionableBackButton(),
         title: const Text('BACKUP & RESTORE'),
       ),

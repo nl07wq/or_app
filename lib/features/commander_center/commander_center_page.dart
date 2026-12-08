@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/widgets/operation_app_bar.dart';
+
 import '../../core/theme/app_spacing.dart';
 import '../../core/widgets/operation_button.dart';
 import '../../core/widgets/operation_card.dart';
@@ -11,7 +13,7 @@ class CommanderCenterPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('COMMAND CENTER')),
+      appBar: operationAppBar(context, title: const Text('COMMAND CENTER')),
       body: ListView(
         padding: AppSpacing.cardPadding,
         children: const [

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/widgets/operation_app_bar.dart';
+
 import '../../../core/services/system_diagnostics.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/global_touch_ripple.dart';
@@ -83,7 +85,8 @@ class _DashboardDiagnosticPageState extends State<DashboardDiagnosticPage> {
   Widget build(BuildContext context) {
     final diagnostics = SystemDiagnostics.instance;
     return Scaffold(
-      appBar: AppBar(
+      appBar: operationAppBar(
+        context,
         leading: const ActionableBackButton(),
         title: const Text('DASHBOARD DIAGNOSTICS'),
       ),

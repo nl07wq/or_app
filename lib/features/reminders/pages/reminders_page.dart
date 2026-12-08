@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import '../../../core/widgets/operation_app_bar.dart';
 import '../../../core/widgets/presentation_capabilities.dart';
 
 import '../../themes/base_camp/base_camp_presentation.dart';
@@ -411,15 +413,18 @@ class _RemindersPageState extends State<RemindersPage>
   Widget build(BuildContext context) => BaseCampRetroTerminalScreen(
     screenKey: 'reminders',
     child: Scaffold(
-      appBar: AppBar(
+      appBar: operationAppBar(
+        context,
         leading: Navigator.of(context).canPop()
-            ? ActionableFeedbackButton(
-                enabled: true,
-                child: IconButton(
-                  icon: const Icon(Icons.arrow_back),
-                  onPressed: () => Navigator.of(context).maybePop(),
-                ).actionableFeedback(role: ActionableFeedbackRole.exit),
-              )
+            ? (PresentationCapabilities.staticAppBarOf(context)
+                  ? const ClassicBackButton()
+                  : ActionableFeedbackButton(
+                      enabled: true,
+                      child: IconButton(
+                        icon: const Icon(Icons.arrow_back),
+                        onPressed: () => Navigator.of(context).maybePop(),
+                      ).actionableFeedback(role: ActionableFeedbackRole.exit),
+                    ))
             : null,
         title: const Text('REMINDERS'),
       ),
@@ -1348,12 +1353,18 @@ class _ReminderEditorState extends State<_ReminderEditor> {
         if (!didPop) _requestExit();
       },
       child: Scaffold(
-        appBar: AppBar(
+        appBar: operationAppBar(
+          context,
           leading: ActionableFeedbackButton(
             enabled: true,
             role: ActionableFeedbackRole.exit,
             child: IconButton(
-              icon: const Icon(Icons.arrow_back),
+              icon: PresentationCapabilities.staticAppBarOf(context)
+                  ? classicBackGlyph
+                  : const Icon(Icons.arrow_back),
+              tooltip: PresentationCapabilities.staticAppBarOf(context)
+                  ? MaterialLocalizations.of(context).backButtonTooltip
+                  : null,
               onPressed: _requestExit,
             ).actionableFeedback(),
           ),

@@ -11,6 +11,8 @@ import 'package:or_app/core/widgets/section_header.dart';
 import 'package:or_app/features/notifications/widgets/notification_settings_card.dart';
 import 'package:or_app/features/themes/base_camp/widgets/base_camp_operation_panel.dart';
 
+import '../../../core/widgets/operation_app_bar.dart';
+
 class DeviceSettingsPage extends StatelessWidget {
   const DeviceSettingsPage({super.key, this.controller});
 
@@ -21,7 +23,8 @@ class DeviceSettingsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: operationAppBar(
+      context,
       leading: const ActionableBackButton(),
       title: const Text('DEVICE SETTINGS'),
     ),

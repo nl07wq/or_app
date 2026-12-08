@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/widgets/operation_app_bar.dart';
+
 import '../../../core/services/startup_diagnostic.dart';
 import '../../../core/services/active_session_heartbeat.dart';
 import '../../../core/theme/app_spacing.dart';
@@ -61,7 +63,8 @@ class _StartupDiagnosticPageState extends State<StartupDiagnosticPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: operationAppBar(
+      context,
       leading: const ActionableBackButton(),
       title: const Text('STARTUP DIAGNOSTIC'),
     ),

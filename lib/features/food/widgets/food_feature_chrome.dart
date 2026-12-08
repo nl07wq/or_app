@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+
 import '../../../core/widgets/presentation_capabilities.dart';
+
+import '../../../core/widgets/operation_app_bar.dart';
 
 import '../../../core/widgets/operation_card.dart';
 import '../../themes/base_camp/base_camp_presentation.dart';
@@ -108,7 +111,8 @@ class _FoodFeatureAppBar extends StatelessWidget
   @override
   Widget build(BuildContext context) {
     final baseCamp = BaseCampPresentation.isActive(context);
-    return AppBar(
+    return operationAppBar(
+      context,
       centerTitle: true,
       automaticallyImplyLeading: automaticallyImplyLeading,
       leading: leading,
@@ -116,7 +120,7 @@ class _FoodFeatureAppBar extends StatelessWidget
       backgroundColor: baseCamp ? null : const Color(0xCC0D1219),
       surfaceTintColor: Colors.transparent,
       scrolledUnderElevation: 0,
-      title: baseCamp
+      title: baseCamp || PresentationCapabilities.staticAppBarOf(context)
           ? Text(title)
           : FoodVfdScaleDisplayTitle(label: title, mode: mode),
     );

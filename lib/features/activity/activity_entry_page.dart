@@ -6,6 +6,10 @@ import '../themes/base_camp/widgets/base_camp_operation_panel.dart';
 
 import 'package:or_app/core/widgets/global_touch_ripple.dart';
 
+import '../../core/widgets/presentation_capabilities.dart';
+
+import '../../core/widgets/operation_app_bar.dart';
+
 import '../../core/models/activity_data.dart';
 import '../../core/models/bowel_movement_record.dart';
 import '../../core/models/digestive_event.dart';
@@ -691,7 +695,8 @@ class _ActivityEntryPageState extends State<ActivityEntryPage> {
     return BaseCampRetroTerminalScreen(
       screenKey: 'activity-entry',
       child: AmbientPageScaffold(
-        appBar: AppBar(
+        appBar: operationAppBar(
+          context,
           centerTitle: true,
           backgroundColor: baseCamp ? null : Colors.transparent,
           surfaceTintColor: Colors.transparent,
@@ -700,9 +705,11 @@ class _ActivityEntryPageState extends State<ActivityEntryPage> {
           scrolledUnderElevation: 0,
           forceMaterialTransparency: !baseCamp,
           leading: Navigator.canPop(context)
-              ? const ActivityMechanicalBackButton()
+              ? (PresentationCapabilities.staticAppBarOf(context)
+                    ? const ClassicBackButton()
+                    : const ActivityMechanicalBackButton())
               : null,
-          title: baseCamp
+          title: baseCamp || PresentationCapabilities.staticAppBarOf(context)
               ? const Text('ACTIVITY ENTRY')
               : const ActivityMechanicalCounterTitle(
                   mode: ActivityMechanicalCounterMode.entry,

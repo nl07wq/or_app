@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 
 import 'package:material_symbols_icons/symbols.dart';
 
+import '../../core/widgets/operation_app_bar.dart';
+
 import '../../core/engine/activity_summary.dart';
 import '../../core/engine/food_summary.dart';
 import '../../core/engine/operation_status.dart';
@@ -1056,7 +1058,8 @@ class _DashboardPageState extends State<DashboardPage> {
 
                         return Scaffold(
                           extendBodyBehindAppBar: true,
-                          appBar: AppBar(
+                          appBar: operationAppBar(
+                            context,
                             backgroundColor: _topBandPinned
                                 ? Colors.transparent
                                 : null,
@@ -1083,7 +1086,10 @@ class _DashboardPageState extends State<DashboardPage> {
                                               : null,
                                         ),
                                   ),
-                            title: isBaseCamp
+                            title:
+                                PresentationCapabilities.staticAppBarOf(context)
+                                ? const Text('O.R.L.O.')
+                                : isBaseCamp
                                 ? null
                                 : const _DashboardNeonBrandMark(),
                             actions: const [SystemMenuButton()],

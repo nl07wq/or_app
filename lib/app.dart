@@ -260,6 +260,9 @@ class _OperationRebootAppState extends State<OperationRebootApp>
               child: MediaQuery(
                 data: resolvedMediaQuery,
                 child: PresentationCapabilities(
+                  staticAppBar:
+                      settings.presentationTheme ==
+                      AppPresentationTheme.classic,
                   decorativeEffects:
                       settings.presentationTheme.decorativeEffects,
                   child: GlobalTouchRipple(

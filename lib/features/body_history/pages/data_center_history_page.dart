@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../../core/widgets/operation_app_bar.dart';
+
 import '../../../core/navigation/app_routes.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/global_touch_ripple.dart';
@@ -87,14 +89,15 @@ class _DataCenterHistoryPageState extends State<DataCenterHistoryPage>
     final controller = _ambientController;
     final scaffold = Scaffold(
       backgroundColor: isBaseCamp ? null : Colors.transparent,
-      appBar: AppBar(
+      appBar: operationAppBar(
+        context,
         backgroundColor: isBaseCamp ? null : Colors.transparent,
         surfaceTintColor: Colors.transparent,
         shadowColor: Colors.transparent,
         scrolledUnderElevation: 0,
         elevation: 0,
         leading: const ActionableBackButton(),
-        title: isBaseCamp
+        title: isBaseCamp || PresentationCapabilities.staticAppBarOf(context)
             ? const Text('HISTORY')
             : controller == null
             ? HistoryMemoryModuleTitle(variant: _selection.title, seconds: 0)

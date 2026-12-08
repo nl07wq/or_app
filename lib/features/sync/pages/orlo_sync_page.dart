@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:or_app/core/widgets/global_touch_ripple.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/widgets/operation_app_bar.dart';
+
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/operation_button.dart';
 import '../../../core/widgets/operation_card.dart';
@@ -197,7 +199,8 @@ class _OrloSyncPageState extends State<OrloSyncPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: operationAppBar(
+      context,
       leading: const ActionableBackButton(),
       title: Text(widget.title),
     ),

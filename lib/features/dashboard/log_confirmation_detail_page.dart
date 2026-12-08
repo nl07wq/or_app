@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import 'package:or_app/core/widgets/global_touch_ripple.dart';
 
+import '../../core/widgets/operation_app_bar.dart';
+
 import '../../core/engine/activity_summary.dart';
 import '../../core/engine/food_summary.dart';
 import '../../core/engine/training_summary.dart';
@@ -131,7 +133,8 @@ class _LogConfirmationDetailPageState extends State<LogConfirmationDetailPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: operationAppBar(
+      context,
       leading: const ActionableBackButton(),
       title: const Text('LAST FINALIZE'),
     ),

@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 
 import 'package:or_app/core/widgets/global_touch_ripple.dart';
 
+import '../../core/widgets/presentation_capabilities.dart';
+
+import '../../core/widgets/operation_app_bar.dart';
+
 import '../../core/models/training_set_v2.dart';
 import '../../core/repositories/training_repository.dart';
 import '../../core/services/daily_log_mutation_guard.dart';
@@ -67,12 +71,17 @@ class _TrainingHistoryPageState extends State<TrainingHistoryPage> {
   @override
   Widget build(BuildContext context) {
     return TrainingKineticScaffold(
-      appBar: AppBar(
+      appBar: operationAppBar(
+        context,
         centerTitle: true,
         leading: Navigator.canPop(context)
-            ? const TrainingLedBackButton()
+            ? (PresentationCapabilities.staticAppBarOf(context)
+                  ? const ClassicBackButton()
+                  : const TrainingLedBackButton())
             : null,
-        title: const TrainingDotMatrixTitle(title: 'TRAINING RECORD'),
+        title: PresentationCapabilities.staticAppBarOf(context)
+            ? const Text('TRAINING RECORD')
+            : const TrainingDotMatrixTitle(title: 'TRAINING RECORD'),
       ),
       body: Padding(
         padding: AppSpacing.cardPadding,

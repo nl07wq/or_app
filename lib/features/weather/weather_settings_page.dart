@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import 'package:or_app/core/widgets/global_touch_ripple.dart';
 
+import '../../core/widgets/operation_app_bar.dart';
+
 import '../../core/theme/app_spacing.dart';
 import '../../core/widgets/operation_button.dart';
 import '../../core/widgets/operation_text_field.dart';
@@ -97,7 +99,11 @@ class _WeatherSettingsPageState extends State<WeatherSettingsPage> {
   Widget build(BuildContext context) => BaseCampRetroTerminalScreen(
     screenKey: 'weather-settings',
     child: Scaffold(
-      appBar: AppBar(title: const Text('WEATHER LOCATIONS'), centerTitle: true),
+      appBar: operationAppBar(
+        context,
+        title: const Text('WEATHER LOCATIONS'),
+        centerTitle: true,
+      ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(

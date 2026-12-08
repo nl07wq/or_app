@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 
 import 'package:or_app/core/widgets/global_touch_ripple.dart';
 
+import '../../../core/widgets/operation_app_bar.dart';
+
 import '../../../core/state/app_initialization_state.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/operation_card.dart';
@@ -176,7 +178,8 @@ class _OperationSyncPageState extends State<OperationSyncPage> {
     final state = _workspace?.state;
     final requiresRecovery = state?.requiresRecovery ?? false;
     return Scaffold(
-      appBar: AppBar(
+      appBar: operationAppBar(
+        context,
         leading: const ActionableBackButton(),
         title: const Text('OPERATION SYNC'),
       ),
@@ -456,7 +459,11 @@ class _HistoricalImportScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(leading: const ActionableBackButton(), title: Text(title)),
+    appBar: operationAppBar(
+      context,
+      leading: const ActionableBackButton(),
+      title: Text(title),
+    ),
     body: ListView(
       padding: AppSpacing.cardPadding,
       children: [
@@ -731,7 +738,11 @@ class _MixedOperationSyncRecordArchivePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(leading: const ActionableBackButton(), title: Text(title)),
+    appBar: operationAppBar(
+      context,
+      leading: const ActionableBackButton(),
+      title: Text(title),
+    ),
     body: ListView.separated(
       padding: AppSpacing.cardPadding,
       itemCount: records.length,
@@ -755,7 +766,11 @@ class _MixedOperationSyncRecordPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(leading: const ActionableBackButton(), title: Text(title)),
+    appBar: operationAppBar(
+      context,
+      leading: const ActionableBackButton(),
+      title: Text(title),
+    ),
     body: ListView(
       padding: AppSpacing.cardPadding,
       children: [

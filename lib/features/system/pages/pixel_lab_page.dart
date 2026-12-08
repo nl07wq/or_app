@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:or_app/core/widgets/global_touch_ripple.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/widgets/operation_app_bar.dart';
+
 import '../../themes/base_camp/widgets/base_camp_operation_panel.dart';
 
 import '../../../core/theme/app_colors.dart';
@@ -129,7 +131,7 @@ class _PixelLabPageState extends State<PixelLabPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('PIXEL LAB')),
+    appBar: operationAppBar(context, title: const Text('PIXEL LAB')),
     body: FutureBuilder<List<String>>(
       future: _assets,
       builder: (context, snapshot) {

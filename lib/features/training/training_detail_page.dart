@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 
 import 'package:or_app/core/widgets/global_touch_ripple.dart';
 
+import '../../core/widgets/presentation_capabilities.dart';
+
+import '../../core/widgets/operation_app_bar.dart';
+
 import '../../core/models/cardio_entry.dart';
 import '../../core/state/app_initialization_state.dart';
 import '../../core/theme/app_spacing.dart';
@@ -27,22 +31,30 @@ class TrainingDetailPage extends StatelessWidget {
   Widget build(BuildContext context) {
     if (record.readModel.v2Data != null) {
       return TrainingKineticScaffold(
-        appBar: AppBar(
+        appBar: operationAppBar(
+          context,
+          title: PresentationCapabilities.staticAppBarOf(context)
+              ? const Text('TRAINING')
+              : null,
           leading: Navigator.canPop(context)
-              ? const TrainingLedBackButton()
+              ? (PresentationCapabilities.staticAppBarOf(context)
+                    ? const ClassicBackButton()
+                    : const TrainingLedBackButton())
               : null,
           // Keep the visual title centered in the viewport rather than in
           // AppBar's remaining slot beside the analysis/edit actions.
-          flexibleSpace: const SafeArea(
-            bottom: false,
-            child: IgnorePointer(
-              child: Center(
-                child: TrainingDotMatrixTitle(
-                  titleKey: ValueKey('training-detail-appbar-title'),
+          flexibleSpace: PresentationCapabilities.staticAppBarOf(context)
+              ? null
+              : const SafeArea(
+                  bottom: false,
+                  child: IgnorePointer(
+                    child: Center(
+                      child: TrainingDotMatrixTitle(
+                        titleKey: ValueKey('training-detail-appbar-title'),
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-            ),
-          ),
           actions: [
             IconButton(
               icon: const Icon(Icons.analytics_outlined),
@@ -103,20 +115,28 @@ class TrainingDetailPage extends StatelessWidget {
     );
 
     return TrainingKineticScaffold(
-      appBar: AppBar(
-        leading: Navigator.canPop(context)
-            ? const TrainingLedBackButton()
+      appBar: operationAppBar(
+        context,
+        title: PresentationCapabilities.staticAppBarOf(context)
+            ? const Text('TRAINING')
             : null,
-        flexibleSpace: const SafeArea(
-          bottom: false,
-          child: IgnorePointer(
-            child: Center(
-              child: TrainingDotMatrixTitle(
-                titleKey: ValueKey('training-detail-appbar-title'),
+        leading: Navigator.canPop(context)
+            ? (PresentationCapabilities.staticAppBarOf(context)
+                  ? const ClassicBackButton()
+                  : const TrainingLedBackButton())
+            : null,
+        flexibleSpace: PresentationCapabilities.staticAppBarOf(context)
+            ? null
+            : const SafeArea(
+                bottom: false,
+                child: IgnorePointer(
+                  child: Center(
+                    child: TrainingDotMatrixTitle(
+                      titleKey: ValueKey('training-detail-appbar-title'),
+                    ),
+                  ),
+                ),
               ),
-            ),
-          ),
-        ),
       ),
       body: ListView(
         children: [

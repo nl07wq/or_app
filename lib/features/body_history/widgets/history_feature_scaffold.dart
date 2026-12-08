@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/widgets/operation_app_bar.dart';
+
 import '../../../core/widgets/operation_card.dart';
 import '../../../core/widgets/presentation_capabilities.dart';
 import '../../themes/base_camp/base_camp_presentation.dart';
@@ -67,14 +69,15 @@ class _HistoryFeatureScaffoldState extends State<HistoryFeatureScaffold>
     final controller = _controller;
     final scaffold = Scaffold(
       backgroundColor: isBaseCamp ? null : Colors.transparent,
-      appBar: AppBar(
+      appBar: operationAppBar(
+        context,
         backgroundColor: isBaseCamp ? null : Colors.transparent,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
         leading: widget.leading,
         actions: widget.actions,
-        title: isBaseCamp
+        title: isBaseCamp || PresentationCapabilities.staticAppBarOf(context)
             ? Text(widget.title)
             : HistoryMemoryModuleTitle(
                 variant: HistoryTitleVariant.memoryModule,

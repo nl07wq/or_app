@@ -5,6 +5,10 @@ import '../themes/base_camp/base_camp_retro_terminal.dart';
 
 import 'package:or_app/core/widgets/global_touch_ripple.dart';
 
+import '../../core/widgets/presentation_capabilities.dart';
+
+import '../../core/widgets/operation_app_bar.dart';
+
 import '../../core/models/morning_data.dart';
 import '../../core/repositories/morning_repository.dart';
 import '../../core/services/daily_log_mutation_guard.dart';
@@ -82,7 +86,8 @@ class _MorningHistoryPageState extends State<MorningHistoryPage> {
     return BaseCampRetroTerminalScreen(
       screenKey: 'status-record',
       child: AmbientPageScaffold(
-        appBar: AppBar(
+        appBar: operationAppBar(
+          context,
           centerTitle: true,
           backgroundColor: baseCamp ? null : Colors.transparent,
           surfaceTintColor: Colors.transparent,
@@ -91,9 +96,11 @@ class _MorningHistoryPageState extends State<MorningHistoryPage> {
           scrolledUnderElevation: 0,
           forceMaterialTransparency: !baseCamp,
           leading: Navigator.canPop(context)
-              ? const StatusCrtBackButton()
+              ? (PresentationCapabilities.staticAppBarOf(context)
+                    ? const ClassicBackButton()
+                    : const StatusCrtBackButton())
               : null,
-          title: baseCamp
+          title: baseCamp || PresentationCapabilities.staticAppBarOf(context)
               ? const Text('STATUS RECORD')
               : const StatusCrtMonitorTitle(title: 'STATUS RECORD'),
         ),

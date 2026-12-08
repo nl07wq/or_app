@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../core/widgets/presentation_capabilities.dart';
+
+import '../../core/widgets/operation_app_bar.dart';
+
 import '../../core/theme/app_spacing.dart';
 
 import '../../core/widgets/operation_description.dart';
@@ -32,7 +36,11 @@ class _FoodPageState extends State<FoodPage> {
     return FoodFeatureScaffold(
       appBar: foodFeatureAppBar(
         title: 'FOOD',
-        leading: Navigator.canPop(context) ? const FoodVfdBackButton() : null,
+        leading: Navigator.canPop(context)
+            ? (PresentationCapabilities.staticAppBarOf(context)
+                  ? const ClassicBackButton()
+                  : const FoodVfdBackButton())
+            : null,
       ),
       body: SingleChildScrollView(
         padding: AppSpacing.cardPadding,

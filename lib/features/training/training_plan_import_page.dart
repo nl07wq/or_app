@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/widgets/presentation_capabilities.dart';
+
+import '../../core/widgets/operation_app_bar.dart';
+
 import '../../core/theme/app_spacing.dart';
 import '../../core/models/training_set_v2.dart';
 import '../../core/widgets/operation_button.dart';
@@ -349,10 +353,17 @@ class _TrainingPlanImportPageState extends State<TrainingPlanImportPage> {
 
   @override
   Widget build(BuildContext context) => TrainingKineticScaffold(
-    appBar: AppBar(
+    appBar: operationAppBar(
+      context,
       centerTitle: true,
-      leading: Navigator.canPop(context) ? const TrainingLedBackButton() : null,
-      title: const TrainingDotMatrixTitle(title: 'TRAINING PLAN'),
+      leading: Navigator.canPop(context)
+          ? (PresentationCapabilities.staticAppBarOf(context)
+                ? const ClassicBackButton()
+                : const TrainingLedBackButton())
+          : null,
+      title: PresentationCapabilities.staticAppBarOf(context)
+          ? const Text('TRAINING PLAN')
+          : const TrainingDotMatrixTitle(title: 'TRAINING PLAN'),
     ),
     body: FutureBuilder<TrainingPlanReferenceData>(
       future: _references,

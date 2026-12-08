@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/widgets/operation_app_bar.dart';
+
 import '../../core/data/default_training_templates.dart';
 import '../../core/services/persistence_access.dart';
 import '../../core/theme/app_radius.dart';
@@ -427,13 +429,18 @@ bool _usesKineticPresentation(BuildContext context) =>
 
 AppBar _appBar(BuildContext context, String title, {String? kineticTitle}) {
   final kinetic = _usesKineticPresentation(context);
-  return AppBar(
+  return operationAppBar(
+    context,
     centerTitle: true,
-    leading: const TrainingLedBackButton(),
-    title: TrainingDotMatrixTitle(
-      title: kinetic ? kineticTitle ?? title : title,
-      fitEntireTitle: kinetic,
-    ),
+    leading: PresentationCapabilities.staticAppBarOf(context)
+        ? const ClassicBackButton()
+        : const TrainingLedBackButton(),
+    title: PresentationCapabilities.staticAppBarOf(context)
+        ? Text(kineticTitle ?? title)
+        : TrainingDotMatrixTitle(
+            title: kinetic ? kineticTitle ?? title : title,
+            fitEntireTitle: kinetic,
+          ),
   );
 }
 

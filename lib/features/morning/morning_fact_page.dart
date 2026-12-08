@@ -6,6 +6,10 @@ import '../themes/base_camp/widgets/base_camp_operation_panel.dart';
 
 import 'package:or_app/core/widgets/global_touch_ripple.dart';
 
+import '../../core/widgets/presentation_capabilities.dart';
+
+import '../../core/widgets/operation_app_bar.dart';
+
 import '../../core/models/work_type.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/navigation/app_routes.dart';
@@ -414,7 +418,8 @@ class _MorningFactPageState extends State<MorningFactPage> {
     return BaseCampRetroTerminalScreen(
       screenKey: 'status-entry',
       child: AmbientPageScaffold(
-        appBar: AppBar(
+        appBar: operationAppBar(
+          context,
           centerTitle: true,
           backgroundColor: baseCamp ? null : Colors.transparent,
           surfaceTintColor: Colors.transparent,
@@ -423,9 +428,11 @@ class _MorningFactPageState extends State<MorningFactPage> {
           scrolledUnderElevation: 0,
           forceMaterialTransparency: !baseCamp,
           leading: Navigator.canPop(context)
-              ? const StatusCrtBackButton()
+              ? (PresentationCapabilities.staticAppBarOf(context)
+                    ? const ClassicBackButton()
+                    : const StatusCrtBackButton())
               : null,
-          title: baseCamp
+          title: baseCamp || PresentationCapabilities.staticAppBarOf(context)
               ? const Text('STATUS ENTRY')
               : const StatusCrtMonitorTitle(mode: StatusCrtMonitorMode.entry),
         ),

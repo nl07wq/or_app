@@ -4,6 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:or_app/core/widgets/global_touch_ripple.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/widgets/presentation_capabilities.dart';
+
+import '../../../core/widgets/operation_app_bar.dart';
+
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/operation_button.dart';
 import '../../../core/widgets/operation_card.dart';
@@ -75,12 +79,17 @@ class _TrainingAnalysisPageState extends State<TrainingAnalysisPage> {
   @override
   Widget build(BuildContext context) {
     return TrainingKineticScaffold(
-      appBar: AppBar(
+      appBar: operationAppBar(
+        context,
         centerTitle: true,
         leading: Navigator.canPop(context)
-            ? const TrainingLedBackButton()
+            ? (PresentationCapabilities.staticAppBarOf(context)
+                  ? const ClassicBackButton()
+                  : const TrainingLedBackButton())
             : null,
-        title: const TrainingDotMatrixTitle(title: 'TRAINING ANALYSIS REPORT'),
+        title: PresentationCapabilities.staticAppBarOf(context)
+            ? const Text('TRAINING ANALYSIS REPORT')
+            : const TrainingDotMatrixTitle(title: 'TRAINING ANALYSIS REPORT'),
         actions: [
           if (_targetRecordId != null && widget.targetRecordId == null)
             IconButton(
@@ -376,10 +385,17 @@ class _TrainingAnalysisCreatePageState
 
   @override
   Widget build(BuildContext context) => TrainingKineticScaffold(
-    appBar: AppBar(
+    appBar: operationAppBar(
+      context,
       centerTitle: true,
-      leading: Navigator.canPop(context) ? const TrainingLedBackButton() : null,
-      title: const TrainingDotMatrixTitle(title: 'TRAINING ANALYSIS REPORT'),
+      leading: Navigator.canPop(context)
+          ? (PresentationCapabilities.staticAppBarOf(context)
+                ? const ClassicBackButton()
+                : const TrainingLedBackButton())
+          : null,
+      title: PresentationCapabilities.staticAppBarOf(context)
+          ? const Text('TRAINING ANALYSIS REPORT')
+          : const TrainingDotMatrixTitle(title: 'TRAINING ANALYSIS REPORT'),
     ),
     body: SafeArea(
       child: Center(

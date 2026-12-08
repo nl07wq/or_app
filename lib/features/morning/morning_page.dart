@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../core/widgets/presentation_capabilities.dart';
+
+import '../../core/widgets/operation_app_bar.dart';
+
 import '../../core/theme/app_spacing.dart';
 import '../../core/state/app_initialization_state.dart';
 
@@ -51,7 +55,8 @@ class _MorningPageState extends State<MorningPage> {
       return _buildBaseCampEntry(context);
     }
     return AmbientPageScaffold(
-      appBar: AppBar(
+      appBar: operationAppBar(
+        context,
         backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         shadowColor: Colors.transparent,
@@ -59,8 +64,14 @@ class _MorningPageState extends State<MorningPage> {
         scrolledUnderElevation: 0,
         forceMaterialTransparency: true,
         centerTitle: true,
-        leading: Navigator.canPop(context) ? const StatusCrtBackButton() : null,
-        title: const StatusCrtMonitorTitle(),
+        leading: Navigator.canPop(context)
+            ? (PresentationCapabilities.staticAppBarOf(context)
+                  ? const ClassicBackButton()
+                  : const StatusCrtBackButton())
+            : null,
+        title: PresentationCapabilities.staticAppBarOf(context)
+            ? const Text('STATUS')
+            : const StatusCrtMonitorTitle(),
       ),
       ambient: (_) => const StatusAmbientBackground(),
       body: SingleChildScrollView(

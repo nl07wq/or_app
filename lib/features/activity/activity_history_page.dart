@@ -5,6 +5,10 @@ import '../themes/base_camp/base_camp_retro_terminal.dart';
 
 import 'package:or_app/core/widgets/global_touch_ripple.dart';
 
+import '../../core/widgets/presentation_capabilities.dart';
+
+import '../../core/widgets/operation_app_bar.dart';
+
 import '../../core/models/activity_data.dart';
 import '../../core/models/digestive_event.dart';
 import '../../core/widgets/history/history_delete_dialog.dart';
@@ -58,7 +62,8 @@ class _ActivityHistoryPageState extends State<ActivityHistoryPage> {
     return BaseCampRetroTerminalScreen(
       screenKey: 'activity-record',
       child: AmbientPageScaffold(
-        appBar: AppBar(
+        appBar: operationAppBar(
+          context,
           centerTitle: true,
           backgroundColor: baseCamp ? null : Colors.transparent,
           surfaceTintColor: Colors.transparent,
@@ -67,9 +72,11 @@ class _ActivityHistoryPageState extends State<ActivityHistoryPage> {
           scrolledUnderElevation: 0,
           forceMaterialTransparency: !baseCamp,
           leading: Navigator.canPop(context)
-              ? const ActivityMechanicalBackButton()
+              ? (PresentationCapabilities.staticAppBarOf(context)
+                    ? const ClassicBackButton()
+                    : const ActivityMechanicalBackButton())
               : null,
-          title: baseCamp
+          title: baseCamp || PresentationCapabilities.staticAppBarOf(context)
               ? const Text('ACTIVITY RECORD')
               : const ActivityMechanicalCounterTitle(title: 'ACTIVITY RECORD'),
         ),

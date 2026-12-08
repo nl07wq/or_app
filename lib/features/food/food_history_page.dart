@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 
 import 'package:or_app/core/widgets/global_touch_ripple.dart';
 
+import '../../core/widgets/presentation_capabilities.dart';
+
+import '../../core/widgets/operation_app_bar.dart';
+
 import 'food_nutrition_formatter.dart';
 import 'daily_nutrition_analysis_page.dart';
 import 'food_edit_page.dart';
@@ -606,7 +610,11 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
     return FoodFeatureScaffold(
       appBar: foodFeatureAppBar(
         title: 'FOOD RECORD',
-        leading: Navigator.canPop(context) ? const FoodVfdBackButton() : null,
+        leading: Navigator.canPop(context)
+            ? (PresentationCapabilities.staticAppBarOf(context)
+                  ? const ClassicBackButton()
+                  : const FoodVfdBackButton())
+            : null,
       ),
       body: Padding(padding: AppSpacing.cardPadding, child: _buildBody()),
     );

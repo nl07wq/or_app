@@ -4,6 +4,10 @@ import 'package:flutter/foundation.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/widgets/presentation_capabilities.dart';
+
+import '../../core/widgets/operation_app_bar.dart';
+
 import '../../core/repositories/training_repository.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
@@ -121,7 +125,11 @@ class _DataCenterTrainingHistoryPageState
   @override
   Widget build(BuildContext context) => HistoryFeatureScaffold(
     title: 'TRAINING HISTORY',
-    leading: Navigator.canPop(context) ? const TrainingLedBackButton() : null,
+    leading: Navigator.canPop(context)
+        ? (PresentationCapabilities.staticAppBarOf(context)
+              ? const ClassicBackButton()
+              : const TrainingLedBackButton())
+        : null,
     body: FutureBuilder<DateTime>(
       future: _referenceDate,
       builder: (context, referenceSnapshot) {

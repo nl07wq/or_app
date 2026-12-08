@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
-import '../../../core/widgets/presentation_capabilities.dart';
 
 import 'package:or_app/core/widgets/global_touch_ripple.dart';
 import 'package:or_app/core/services/touch_ripple_audio.dart';
 import 'package:material_symbols_icons/symbols.dart';
+
+import '../../../core/widgets/presentation_capabilities.dart';
+
+import '../../../core/widgets/operation_app_bar.dart';
 
 import '../../../core/navigation/app_routes.dart';
 import '../../../core/services/device_settings_controller.dart';
@@ -178,20 +181,24 @@ class _CommandCenterPageState extends State<CommandCenterPage> {
     final route = ModalRoute.of(context);
     final canPop = route?.canPop ?? Navigator.of(context).canPop();
     final isBaseCamp = BaseCampPresentation.isActive(context);
+    final classic = PresentationCapabilities.staticAppBarOf(context);
     return BaseCampRetroTerminalScreen(
       screenKey: 'command-center',
       child: Scaffold(
-        appBar: AppBar(
+        appBar: operationAppBar(
+          context,
           automaticallyImplyLeading: false,
           toolbarHeight: CommandCenterHudSign.height + 4,
           titleSpacing: 8,
-          leading: isBaseCamp && canPop
+          leading: classic && canPop
+              ? const ClassicBackButton()
+              : isBaseCamp && canPop
               ? IconButton(
                   icon: const Icon(Icons.arrow_back),
                   onPressed: () => Navigator.of(context).maybePop(),
                 )
               : null,
-          title: isBaseCamp
+          title: isBaseCamp || classic
               ? const Text('COMMAND CENTER')
               : CommandCenterHudSign(
                   canPop: canPop,

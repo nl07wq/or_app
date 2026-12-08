@@ -4,6 +4,8 @@ import 'dart:ui';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+
+import '../../../core/widgets/operation_app_bar.dart';
 import '../../../core/widgets/presentation_capabilities.dart';
 
 import '../../../core/theme/app_spacing.dart';
@@ -759,18 +761,21 @@ class _CalendarPageState extends State<CalendarPage> {
       screenKey: 'calendar',
       child: Scaffold(
         extendBodyBehindAppBar: transparentStatusAppBar,
-        appBar: AppBar(
+        appBar: operationAppBar(
+          context,
           backgroundColor: transparentStatusAppBar ? Colors.transparent : null,
           surfaceTintColor: transparentStatusAppBar ? Colors.transparent : null,
           shadowColor: transparentStatusAppBar ? Colors.transparent : null,
           scrolledUnderElevation: transparentStatusAppBar ? 0 : null,
           forceMaterialTransparency: transparentStatusAppBar,
           leading: Navigator.of(context).canPop()
-              ? BackButton(
-                  onPressed: () => Navigator.of(context).maybePop(),
-                ).actionableFeedback(role: ActionableFeedbackRole.exit)
+              ? (PresentationCapabilities.staticAppBarOf(context)
+                    ? const ClassicBackButton()
+                    : BackButton(
+                        onPressed: () => Navigator.of(context).maybePop(),
+                      ).actionableFeedback(role: ActionableFeedbackRole.exit))
               : null,
-          title: baseCamp
+          title: baseCamp || PresentationCapabilities.staticAppBarOf(context)
               ? const Text('CALENDAR')
               : const CalendarRingBinderTitle(),
           centerTitle: true,
@@ -6259,7 +6264,8 @@ class _ScheduleEditorState extends State<_ScheduleEditor> {
       screenKey: 'calendar-schedule-editor',
       child: Scaffold(
         extendBodyBehindAppBar: isStatusAmbient,
-        appBar: AppBar(
+        appBar: operationAppBar(
+          context,
           backgroundColor: transparentStatusAppBar ? Colors.transparent : null,
           surfaceTintColor: transparentStatusAppBar ? Colors.transparent : null,
           shadowColor: transparentStatusAppBar ? Colors.transparent : null,

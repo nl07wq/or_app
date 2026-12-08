@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../core/widgets/presentation_capabilities.dart';
+
+import '../../core/widgets/operation_app_bar.dart';
+
 import '../../core/models/meal_data.dart';
 import '../../core/navigation/app_routes.dart';
 import '../../core/services/daily_log_mutation_guard.dart';
@@ -210,7 +214,9 @@ class _FoodEntryPageState extends State<FoodEntryPage> {
               : foodFeatureAppBar(
                   title: 'FOOD ENTRY',
                   leading: Navigator.canPop(context)
-                      ? const FoodVfdBackButton()
+                      ? (PresentationCapabilities.staticAppBarOf(context)
+                            ? const ClassicBackButton()
+                            : const FoodVfdBackButton())
                       : null,
                   mode: FoodVfdScaleDisplayMode.entry,
                 ),

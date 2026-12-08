@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:or_app/core/widgets/global_touch_ripple.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/widgets/operation_app_bar.dart';
+
 import '../../training/services/training_history_domain_service.dart';
 import '../../training/widgets/body_map_svg_prototype.dart';
 import '../services/body_map_geometry_tuner.dart';
@@ -187,7 +189,7 @@ class _BodyMapSvgPreviewPageState extends State<BodyMapSvgPreviewPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('BODY MAP SVG PREVIEW')),
+    appBar: operationAppBar(context, title: const Text('BODY MAP SVG PREVIEW')),
     body: SafeArea(
       child: Center(
         child: ConstrainedBox(
