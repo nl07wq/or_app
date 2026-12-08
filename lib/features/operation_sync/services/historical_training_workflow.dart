@@ -10,6 +10,8 @@ import '../../report_sync/services/report_sync_payload_adapters.dart';
 import '../../repositories/app_repository_container.dart';
 import '../../training/models/persisted_training_record.dart';
 import '../../training/repository/custom_training_exercise_repository.dart';
+import '../../training/repository/indexed_db_custom_training_equipment_repository.dart';
+import '../../training/repository/indexed_db_training_repository.dart';
 import '../../training/repository/training_record_id_generator.dart';
 import '../../training/services/exercise_name_localization.dart';
 import '../../training/services/training_v2_canonical_service.dart';
@@ -431,6 +433,9 @@ ${const JsonEncoder.withIndent('  ').convert(example)}
       final mapped = await TrainingReportSyncPayloadAdapter(
         customExercises,
         idGenerator: _FixedTrainingRecordIdGenerator(targetId),
+        equipmentRepository: IndexedDbCustomTrainingEquipmentRepository(
+          database,
+        ),
         allowNullSessionGrade: true,
         equipmentNamesRequiringIdentityResolution: const {'Dumbbells'},
       ).decodeForImport(envelope);
@@ -883,6 +888,7 @@ ${const JsonEncoder.withIndent('  ').convert(example)}
       storeNames: const [
         IndexedDbStoreNames.trainingRecords,
         IndexedDbStoreNames.operationSyncHistory,
+        IndexedDbStoreNames.customTrainingEquipment,
       ],
       mode: IndexedDbTransactionMode.readWrite,
       action: (transaction) async {
@@ -989,6 +995,7 @@ ${const JsonEncoder.withIndent('  ').convert(example)}
     for (final item in appliedItems) {
       final targetId = item.targetRecordId!;
       final PersistedTrainingRecord expected;
+      PersistedTrainingRecord? previous;
       if (item.disposition == OperationSyncRecordDisposition.conflict) {
         final currentValue = await transaction.findById(
           IndexedDbStoreNames.trainingRecords,
@@ -998,6 +1005,7 @@ ${const JsonEncoder.withIndent('  ').convert(example)}
           throw StateError('Training replace target is missing.');
         }
         final current = PersistedTrainingRecord.fromRecord(currentValue);
+        previous = current;
         if (!_canCompare(current) ||
             current.migrationSource != null ||
             current.id != targetId ||
@@ -1014,6 +1022,11 @@ ${const JsonEncoder.withIndent('  ').convert(example)}
       } else {
         expected = item.persistedRecord!;
       }
+      await IndexedDbTrainingSessionRepository.validateCustomEquipment(
+        transaction,
+        expected.dataV2,
+        previous: previous?.dataV2,
+      );
       await transaction.put(
         IndexedDbStoreNames.trainingRecords,
         expected.toRecord(),

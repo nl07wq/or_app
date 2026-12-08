@@ -452,6 +452,22 @@ class TrainingPlanService {
         'An active Training Session cannot be replaced by a plan.',
       );
     }
+    final customIds = preview.plan.exercises
+        .map((exercise) => exercise.equipment?.catalogId)
+        .whereType<String>()
+        .where(TrainingEquipmentCatalog.isCustomId)
+        .toSet();
+    if (customIds.isNotEmpty) {
+      final catalog = await IndexedDbCustomTrainingEquipmentRepository(
+        _container.database,
+      ).loadCatalog();
+      if (!customIds.every(catalog.isActiveCustom)) {
+        throw const ReportSyncException(
+          ReportSyncIssueCode.integrityFailure,
+          'Custom Equipment is unavailable. Select an active Equipment master.',
+        );
+      }
+    }
     final draft = ActiveTrainingDraft(
       operationDate: preview.plan.operationDate,
       entryState: _entryState(preview),

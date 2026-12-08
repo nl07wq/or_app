@@ -4,6 +4,7 @@ import '../../sync/models/orlo_sync_models.dart';
 import '../../sync/services/orlo_sync_adapter.dart';
 import '../models/training_record_read_model.dart';
 import '../repository/custom_training_exercise_repository.dart';
+import '../repository/indexed_db_custom_training_equipment_repository.dart';
 import '../repository/training_session_repository.dart';
 import '../services/training_cardio_energy_service.dart';
 import '../services/training_energy_service.dart';
@@ -17,6 +18,7 @@ class TrainingSyncAdapter implements OrloSyncAdapter {
     TrainingSessionRepository? repository,
     CustomTrainingExerciseRepository? customExercises,
     TrainingStatusWeightResolver? weightResolver,
+    this.equipmentRepository,
   }) : _repositoryOverride = repository,
        _customExercisesOverride = customExercises,
        _weightResolverOverride = weightResolver;
@@ -24,6 +26,7 @@ class TrainingSyncAdapter implements OrloSyncAdapter {
   final TrainingSessionRepository? _repositoryOverride;
   final CustomTrainingExerciseRepository? _customExercisesOverride;
   final TrainingStatusWeightResolver? _weightResolverOverride;
+  final IndexedDbCustomTrainingEquipmentRepository? equipmentRepository;
 
   TrainingSessionRepository get _repository =>
       _repositoryOverride ?? AppRepositoryRegistry.container.training;
@@ -44,6 +47,14 @@ class TrainingSyncAdapter implements OrloSyncAdapter {
       operationDate: envelope.operationDate,
       idempotencyKey: envelope.idempotencyKey,
       customExercises: _customExercises,
+      equipmentCatalog:
+          await (equipmentRepository ??
+                  (AppRepositoryRegistry.hasContainer
+                      ? IndexedDbCustomTrainingEquipmentRepository(
+                          AppRepositoryRegistry.container.database,
+                        )
+                      : null))
+              ?.loadCatalog(),
     );
     for (final entry in decoded.session.cardioEntries) {
       final snapshotValues = [

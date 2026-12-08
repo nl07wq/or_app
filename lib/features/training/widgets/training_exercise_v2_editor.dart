@@ -7,6 +7,7 @@ import '../../../core/models/training_set_v2.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../models/training_record_read_model.dart';
 import '../models/training_v2_form_controller.dart';
+import '../services/equipment_catalog.dart';
 import '../services/exercise_name_localization.dart';
 import '../services/training_equipment_candidates.dart';
 import 'exercise_selector.dart';
@@ -163,7 +164,9 @@ class _TrainingExerciseV2EditorState extends State<TrainingExerciseV2Editor> {
     _previousExerciseKey = currentKey;
     final selected = widget.controller.equipment;
     setState(() {
-      if (selected != null && !_equipmentCandidates().contains(selected)) {
+      if (selected != null &&
+          !TrainingEquipmentCatalog.isCustomId(selected.catalogId) &&
+          !_equipmentCandidates().contains(selected)) {
         widget.controller.equipment = null;
         widget.controller.equipmentSelectionMade = false;
       }

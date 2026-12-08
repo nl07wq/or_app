@@ -22,9 +22,9 @@ class TrainingMasterIdentity {
     if (container == null && !AppRepositoryRegistry.hasContainer) return empty;
     final source = container ?? AppRepositoryRegistry.container;
     final exercises = await source.customTrainingExercises.findAll();
-    final equipment = await IndexedDbCustomTrainingEquipmentRepository(
+    final catalog = await IndexedDbCustomTrainingEquipmentRepository(
       source.database,
-    ).findAll();
+    ).loadCatalog();
     final aliases = <String, String>{};
     for (final CustomTrainingExercise master in exercises) {
       for (final name in [master.name, ...master.previousNames]) {
@@ -38,7 +38,7 @@ class TrainingMasterIdentity {
       }
     }
     final historical = <String, String>{};
-    for (final master in equipment) {
+    for (final master in catalog.customById.values) {
       for (final occurrence in master.historicalOccurrences) {
         if (historical.containsKey(occurrence)) {
           throw const FormatException(

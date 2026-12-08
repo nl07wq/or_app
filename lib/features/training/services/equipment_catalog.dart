@@ -1,4 +1,42 @@
+import '../../../core/models/training_equipment_snapshot.dart';
+import '../models/custom_training_equipment.dart';
 import '../models/equipment.dart';
+
+/// The selectable catalog at the time of a lookup. Archived and unresolved
+/// entries remain available to history through [customById].
+class TrainingEquipmentCatalog {
+  TrainingEquipmentCatalog(Iterable<CustomTrainingEquipment> masters)
+    : customById = Map.unmodifiable({
+        for (final item in masters) item.id: item,
+      });
+
+  final Map<String, CustomTrainingEquipment> customById;
+
+  static bool isCustomId(String? id) =>
+      id?.startsWith('custom-equipment:') ?? false;
+
+  static bool isActiveMaster(CustomTrainingEquipment item) =>
+      !item.archived && item.category != null;
+
+  bool isActiveCustom(String id) {
+    final master = customById[id];
+    return master != null && isActiveMaster(master);
+  }
+
+  Iterable<TrainingEquipmentSnapshot> selectable(
+    Iterable<Equipment> presets,
+  ) sync* {
+    for (final item in presets) {
+      yield TrainingEquipmentSnapshot(
+        catalogId: item.id,
+        name: item.displayName,
+      );
+    }
+    for (final item in customById.values.where(isActiveMaster)) {
+      yield item.snapshot;
+    }
+  }
+}
 
 const builtInEquipment = <Equipment>[
   Equipment(

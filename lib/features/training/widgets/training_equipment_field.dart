@@ -59,22 +59,18 @@ class TrainingEquipmentField extends StatelessWidget {
     var values = candidates.values;
     if (PersistenceAccess.canReadIndexedDb) {
       try {
-        final masters = await IndexedDbCustomTrainingEquipmentRepository(
+        final catalog = await IndexedDbCustomTrainingEquipmentRepository(
           AppRepositoryRegistry.container.database,
-        ).findAll();
-        final byId = {for (final master in masters) master.id: master};
+        ).loadCatalog();
         values = [
-          ...values.where(
-            (candidate) =>
-                !byId.containsKey(candidate.catalogId) &&
-                canonicalEquipmentId(
-                      catalogId: candidate.catalogId,
-                      name: candidate.name,
-                    ) !=
-                    null,
-          ),
-          for (final master in masters)
-            if (!master.archived && master.category != null) master.snapshot,
+          ...values.where((candidate) {
+            final id = canonicalEquipmentId(
+              catalogId: candidate.catalogId,
+              name: candidate.name,
+            );
+            return id != null && !TrainingEquipmentCatalog.isCustomId(id);
+          }),
+          ...catalog.selectable(const []),
         ];
       } catch (error) {
         if (context.mounted) {
@@ -161,64 +157,31 @@ class _EquipmentSheet extends StatelessWidget {
   }
 
   Future<void> _custom(BuildContext context) async {
-    if (!PersistenceAccess.usesCompatibilityStorage) {
-      final item = await showTrainingMasterEditDialog(
-        context,
-        title: 'CUSTOM EQUIPMENT',
-        name: '',
-        equipment: true,
-      );
-      if (item == null || !context.mounted) return;
-      try {
-        PersistenceAccess.requireWrite('customTrainingEquipment.create');
-        final saved = await IndexedDbCustomTrainingEquipmentRepository(
-          AppRepositoryRegistry.container.database,
-        ).create(item.name, item.category!);
-        if (context.mounted) {
-          Navigator.pop(context, _EquipmentSelection(saved.snapshot));
-        }
-      } catch (error) {
-        if (context.mounted) {
-          showBaseCampOperationNotice(
-            context,
-            title: 'CUSTOM EQUIPMENT',
-            message: error.toString(),
-          );
-        }
-      }
-      return;
-    }
-    final controller = TextEditingController();
-    final name = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('CUSTOM EQUIPMENT'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(labelText: 'EQUIPMENT NAME'),
-        ).inputFeedback(),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('CANCEL'),
-          ).actionableFeedback(role: ActionableFeedbackRole.silent),
-          FilledButton(
-            onPressed: () {
-              final value = controller.text.trim();
-              if (value.isNotEmpty) Navigator.pop(context, value);
-            },
-            child: const Text('ADD'),
-          ).actionableFeedback(role: ActionableFeedbackRole.silent),
-        ],
-      ),
-    );
-    WidgetsBinding.instance.addPostFrameCallback((_) => controller.dispose());
-    if (name == null || !context.mounted) return;
-    Navigator.pop(
+    final item = await showTrainingMasterEditDialog(
       context,
-      _EquipmentSelection(TrainingEquipmentSnapshot(name: name)),
+      title: 'CUSTOM EQUIPMENT',
+      name: '',
+      equipment: true,
     );
+    if (item == null || !context.mounted) return;
+    try {
+      PersistenceAccess.requireWrite('customTrainingEquipment.create');
+      final saved = await IndexedDbCustomTrainingEquipmentRepository(
+        AppRepositoryRegistry.container.database,
+      ).create(item.name, item.category!);
+      if (context.mounted) {
+        Navigator.pop(context, _EquipmentSelection(saved.snapshot));
+      }
+    } catch (error) {
+      if (context.mounted) {
+        showBaseCampOperationNotice(
+          context,
+          title: 'CUSTOM EQUIPMENT',
+          message: error.toString(),
+          result: BaseCampOperationNoticeResult.failure,
+        );
+      }
+    }
   }
 }
 

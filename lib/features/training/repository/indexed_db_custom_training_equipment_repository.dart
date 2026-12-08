@@ -19,6 +19,9 @@ class IndexedDbCustomTrainingEquipmentRepository {
         _store,
       )).map(CustomTrainingEquipment.fromRecord).toList();
 
+  Future<TrainingEquipmentCatalog> loadCatalog() async =>
+      TrainingEquipmentCatalog(await findAll());
+
   Future<CustomTrainingEquipment> create(
     String name,
     EquipmentCategory category,

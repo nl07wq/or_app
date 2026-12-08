@@ -192,7 +192,7 @@ class TrainingPlanReferenceData {
     this.operationDate, {
     Iterable<CustomTrainingExercise> exerciseMasters = const [],
     Iterable<CustomTrainingEquipment> equipmentMasters = const [],
-  }) {
+  }) : _catalog = TrainingEquipmentCatalog(equipmentMasters) {
     final byName = <String, CustomTrainingExercise>{};
     for (final master in exerciseMasters) {
       for (final name in [master.name, ...master.previousNames]) {
@@ -204,9 +204,7 @@ class TrainingPlanReferenceData {
         byName[key] = master;
       }
     }
-    final byEquipmentId = {
-      for (final master in equipmentMasters) master.id: master,
-    };
+    final byEquipmentId = _catalog.customById;
     final byOccurrence = <String, CustomTrainingEquipment>{};
     for (final master in equipmentMasters) {
       for (final occurrence in master.historicalOccurrences) {
@@ -287,6 +285,7 @@ class TrainingPlanReferenceData {
   }
 
   final String operationDate;
+  final TrainingEquipmentCatalog _catalog;
   late final List<TrainingRecordReadModel> eligibleRecords;
   final _historicalChoices = <String, TrainingPlanExerciseChoice>{};
   final _byIdentity =
@@ -334,14 +333,8 @@ class TrainingPlanReferenceData {
     for (final name in group) {
       for (final choice in [
         TrainingPlanExerciseChoice(name, null),
-        for (final equipment in compatibleEquipment(name))
-          TrainingPlanExerciseChoice(
-            name,
-            TrainingEquipmentSnapshot(
-              catalogId: equipment.id,
-              name: equipment.displayName,
-            ),
-          ),
+        for (final equipment in _catalog.selectable(compatibleEquipment(name)))
+          TrainingPlanExerciseChoice(name, equipment),
       ]) {
         result.putIfAbsent(choice.key, () => choice);
       }

@@ -14,6 +14,9 @@ import 'package:or_app/features/training/services/training_status_weight_resolve
 
 import '../../repositories/indexed_db/fake_indexed_db_database.dart';
 
+import 'package:or_app/features/training/models/equipment.dart';
+import 'package:or_app/features/training/repository/indexed_db_custom_training_equipment_repository.dart';
+
 void main() {
   late FakeIndexedDbDatabase database;
   late IndexedDbTrainingSessionRepository repository;
@@ -70,6 +73,36 @@ void main() {
       }
     },
   );
+
+  test('persists active custom catalog IDs and rejects missing IDs', () async {
+    final equipment = IndexedDbCustomTrainingEquipmentRepository(database);
+    final rack = await equipment.create(
+      'Test Custom Rack',
+      EquipmentCategory.rack,
+    );
+    adapter = TrainingSyncAdapter(
+      repository: repository,
+      customExercises: _CustomExercises(),
+      equipmentRepository: equipment,
+    );
+    OrloSyncEnvelope withEquipment(String id) => _envelope(
+      change: (payload) {
+        _exercise(payload)['equipment'] = {'id': id, 'name': rack.name};
+      },
+    );
+    expect(
+      await adapter.validatePayload(withEquipment('custom-equipment:missing')),
+      isNotEmpty,
+    );
+    final envelope = withEquipment(rack.id);
+    expect(await adapter.validatePayload(envelope), isEmpty);
+    await adapter.applyAndVerify(
+      envelope: envelope,
+      expectedPayloadDigest: 'payload-digest',
+    );
+    final saved = (await repository.findAllRecords()).single;
+    expect(saved.v2Data!.exercises.single.equipment!.catalogId, rack.id);
+  });
 
   test('accepts only registered custom exercise identities', () async {
     final envelope = _envelope(

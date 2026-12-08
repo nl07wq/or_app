@@ -1,3 +1,5 @@
+import 'package:or_app/features/training/models/equipment.dart';
+import 'package:or_app/features/training/repository/indexed_db_custom_training_equipment_repository.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -328,71 +330,86 @@ void main() {
     },
   );
 
-  test(
-    'versioned prompt validates against saved request and applies',
-    () async {
-      final fixture = await _fixture();
-      final selection = TrainingPlanSelection(
-        method: TrainingMethod.custom,
-        referenceMode: TrainingReferenceMode.personalBest,
-        exerciseOrder: [fixture.identity],
-      );
-      final prompt = await fixture.service.prepareSelection(selection);
-      final request = (await fixture.container.reportSyncHistory.list()).single;
-      expect(request.trainingPlanRequest?['planContractVersion'], 2);
-      expect(prompt, contains(request.requestId));
-      final response = fixture.container.reportSyncCodec.create(
-        direction: ReportSyncDirection.response,
-        exchangeType: ReportSyncExchangeType.trainingPlan,
-        exchangeId: 'training-plan-v2-test-response',
-        operationDate: '2026-08-25',
-        createdAt: request.startedAt,
-        requestId: request.requestId,
-        requestDigest: request.requestDigest,
-        schemaVersion: ReportSyncEnvelope.importSchemaVersion2,
-        confirmationDigest: null,
-        payload: {
-          'planContractVersion': 2,
-          'operationDate': '2026-08-25',
-          'requestId': request.requestId,
-          'requestDigest': request.requestDigest,
-          'sourceDigest': request.trainingPlanRequest!['sourceDigest'],
-          'plan': _response(
-            fixture,
-            sourceDigest: '0' * 64,
-            identity: fixture.identity,
-          ).payload['plan'],
-        },
-      );
-      final encoded = fixture.container.reportSyncCodec.encode(response);
-      await expectLater(
-        fixture.service.preview(
-          encoded,
-          expectedSelection: TrainingPlanSelection(
-            method: TrainingMethod.custom,
-            referenceMode: TrainingReferenceMode.recentAverage,
-            exerciseOrder: [fixture.identity],
+  for (final withCustomEquipment in [false, true]) {
+    test(
+      'versioned prompt validates and applies (Custom Equipment: $withCustomEquipment)',
+      () async {
+        final fixture = await _fixture(
+          withCustomEquipment: withCustomEquipment,
+        );
+        final selection = TrainingPlanSelection(
+          method: TrainingMethod.custom,
+          referenceMode: TrainingReferenceMode.personalBest,
+          exerciseOrder: [fixture.identity],
+        );
+        final prompt = await fixture.service.prepareSelection(selection);
+        final request =
+            (await fixture.container.reportSyncHistory.list()).single;
+        expect(request.trainingPlanRequest?['planContractVersion'], 2);
+        expect(prompt, contains(request.requestId));
+        final response = fixture.container.reportSyncCodec.create(
+          direction: ReportSyncDirection.response,
+          exchangeType: ReportSyncExchangeType.trainingPlan,
+          exchangeId: 'training-plan-v2-test-response',
+          operationDate: '2026-08-25',
+          createdAt: request.startedAt,
+          requestId: request.requestId,
+          requestDigest: request.requestDigest,
+          schemaVersion: ReportSyncEnvelope.importSchemaVersion2,
+          confirmationDigest: null,
+          payload: {
+            'planContractVersion': 2,
+            'operationDate': '2026-08-25',
+            'requestId': request.requestId,
+            'requestDigest': request.requestDigest,
+            'sourceDigest': request.trainingPlanRequest!['sourceDigest'],
+            'plan': _response(
+              fixture,
+              sourceDigest: '0' * 64,
+              identity: fixture.identity,
+            ).payload['plan'],
+          },
+        );
+        final encoded = fixture.container.reportSyncCodec.encode(response);
+        await expectLater(
+          fixture.service.preview(
+            encoded,
+            expectedSelection: TrainingPlanSelection(
+              method: TrainingMethod.custom,
+              referenceMode: TrainingReferenceMode.recentAverage,
+              exerciseOrder: [fixture.identity],
+            ),
           ),
-        ),
-        throwsA(isA<ReportSyncException>()),
-      );
-      final preview = await fixture.service.preview(
-        encoded,
-        expectedSelection: selection,
-      );
-      final saved = await fixture.service.apply(preview);
-      expect(saved.entryState?['planAuthorityVersion'], 2);
-      await fixture.container.training.updateV2ById(
-        fixture.targetId,
-        _session(24),
-      );
-      await fixture.container.training.saveNewV2(_session(25));
-      await expectLater(
-        fixture.service.apply(preview),
-        throwsA(isA<ReportSyncException>()),
-      );
-    },
-  );
+          throwsA(isA<ReportSyncException>()),
+        );
+        final preview = await fixture.service.preview(
+          encoded,
+          expectedSelection: selection,
+        );
+        final saved = await fixture.service.apply(preview);
+        expect(saved.entryState?['planAuthorityVersion'], 2);
+        if (withCustomEquipment) {
+          final custom = (await IndexedDbCustomTrainingEquipmentRepository(
+            fixture.container.database,
+          ).findAll()).single;
+          final restored = await fixture.drafts.findByOperationDate(
+            '2026-08-25',
+          );
+          final exercises = restored!.entryState!['exercises'] as List;
+          expect(exercises.single['equipment'], custom.snapshot.toJson());
+        }
+        await fixture.container.training.updateV2ById(
+          fixture.targetId,
+          _session(24),
+        );
+        await fixture.container.training.saveNewV2(_session(25));
+        await expectLater(
+          fixture.service.apply(preview),
+          throwsA(isA<ReportSyncException>()),
+        );
+      },
+    );
+  }
 
   testWidgets('IMPORT PLAN provides paste clear and validate actions', (
     tester,
@@ -1029,14 +1046,22 @@ Widget _withoutDecorations(Widget child) => MaterialApp(
   home: PresentationCapabilities(decorativeEffects: false, child: child),
 );
 
-Future<_Fixture> _fixture({List<int> latestCardioDays = const []}) async {
+Future<_Fixture> _fixture({
+  List<int> latestCardioDays = const [],
+  bool withCustomEquipment = false,
+}) async {
   final database = FakeIndexedDbDatabase();
   final container = AppRepositoryContainer.indexedDb(database);
   await container.operationState.createInitial(
     OperationLocalDate.parse('2026-08-25'),
   );
+  final equipment = withCustomEquipment
+      ? (await IndexedDbCustomTrainingEquipmentRepository(
+          database,
+        ).create('Plan Studio Rack', EquipmentCategory.rack)).snapshot
+      : null;
   for (final day in const [18, 19, 20, 21, 22, 23, 24]) {
-    await container.training.saveNewV2(_session(day));
+    await container.training.saveNewV2(_session(day, equipment));
   }
   for (final day in latestCardioDays) {
     await container.training.saveNewV2(_cardioSession(day));
@@ -1102,23 +1127,25 @@ Future<_Fixture> _fixture({List<int> latestCardioDays = const []}) async {
   );
 }
 
-TrainingSessionV2 _session(int day) => TrainingSessionV2(
-  date: '2026-08-${day.toString().padLeft(2, '0')}T10:00:00+09:00',
-  exercises: [
-    TrainingExerciseV2(
-      exerciseName: 'Bench Press',
-      order: 1,
-      sets: [
-        TrainingSetV2(
-          setNo: 1,
-          setType: TrainingSetType.main,
-          weightKg: 60 + day.toDouble(),
-          reps: 8,
+TrainingSessionV2 _session(int day, [TrainingEquipmentSnapshot? equipment]) =>
+    TrainingSessionV2(
+      date: '2026-08-${day.toString().padLeft(2, '0')}T10:00:00+09:00',
+      exercises: [
+        TrainingExerciseV2(
+          exerciseName: 'Bench Press',
+          equipment: equipment,
+          order: 1,
+          sets: [
+            TrainingSetV2(
+              setNo: 1,
+              setType: TrainingSetType.main,
+              weightKg: 60 + day.toDouble(),
+              reps: 8,
+            ),
+          ],
         ),
       ],
-    ),
-  ],
-);
+    );
 
 TrainingSessionV2 _cardioSession(int day) => TrainingSessionV2(
   date: '2026-08-${day.toString().padLeft(2, '0')}T10:00:00+09:00',

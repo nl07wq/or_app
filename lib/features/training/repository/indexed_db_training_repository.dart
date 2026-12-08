@@ -2,11 +2,14 @@ import 'dart:convert';
 
 import '../../../core/models/training_session.dart';
 import '../../../core/models/training_session_v2.dart';
+import '../../../core/models/training_equipment_snapshot.dart';
 import '../../../data/indexed_db/indexed_db_database_contract.dart';
 import '../../../data/indexed_db/indexed_db_store_names.dart';
 import '../../repositories/repository_exception.dart';
 import '../migration/training_record_lineage.dart';
 import '../models/persisted_training_record.dart';
+import '../models/custom_training_equipment.dart';
+import '../services/equipment_catalog.dart';
 import '../services/training_v2_canonical_service.dart';
 import 'training_record_id_generator.dart';
 import 'training_session_repository.dart';
@@ -85,7 +88,10 @@ class IndexedDbTrainingSessionRepository
         throw StateError('TRAINING SYNC canonical digest mismatch.');
       }
       return await _database.runTransaction<TrainingSyncCreateResult>(
-        storeNames: const [IndexedDbStoreNames.trainingRecords],
+        storeNames: const [
+          IndexedDbStoreNames.trainingRecords,
+          IndexedDbStoreNames.customTrainingEquipment,
+        ],
         mode: IndexedDbTransactionMode.readWrite,
         action: (transaction) async {
           final stored = await transaction.findAll(
@@ -136,6 +142,7 @@ class IndexedDbTrainingSessionRepository
               );
             }
           }
+          await validateCustomEquipment(transaction, session);
           final timestamp = _now().toUtc();
           final saved = PersistedTrainingRecord.v2(
             id: recordId,
@@ -222,7 +229,10 @@ class IndexedDbTrainingSessionRepository
       final localDate = PersistedTrainingRecord.localDateFromV2Session(session);
       late PersistedTrainingRecord saved;
       await _database.runTransaction<void>(
-        storeNames: const [IndexedDbStoreNames.trainingRecords],
+        storeNames: const [
+          IndexedDbStoreNames.trainingRecords,
+          IndexedDbStoreNames.customTrainingEquipment,
+        ],
         mode: IndexedDbTransactionMode.readWrite,
         action: (transaction) async {
           final existingValue = await transaction.findById(
@@ -247,6 +257,11 @@ class IndexedDbTrainingSessionRepository
             throw StateError('TRAINING record already exists: $id');
           }
 
+          await validateCustomEquipment(
+            transaction,
+            session,
+            previous: existing?.dataV2,
+          );
           final timestamp = _now().toUtc();
           saved = PersistedTrainingRecord.v2(
             id: id,
@@ -284,6 +299,55 @@ class IndexedDbTrainingSessionRepository
         code: RepositoryErrorCode.transactionFailed,
         cause: error,
       );
+    }
+  }
+
+  static Future<void> validateCustomEquipment(
+    IndexedDbTransaction transaction,
+    TrainingSessionV2 session, {
+    TrainingSessionV2? previous,
+  }) async {
+    final originalSnapshots = <(String, String), int>{};
+    if (previous != null) {
+      for (final snapshot in [
+        ...previous.exercises.map((entry) => entry.equipment),
+        ...previous.cardioEntries.map((entry) => entry.equipment),
+      ].whereType<TrainingEquipmentSnapshot>()) {
+        final id = snapshot.catalogId;
+        if (id == null || !TrainingEquipmentCatalog.isCustomId(id)) continue;
+        originalSnapshots.update(
+          (id, snapshot.name),
+          (count) => count + 1,
+          ifAbsent: () => 1,
+        );
+      }
+    }
+    final checkedIds = <String>{};
+    for (final snapshot in [
+      ...session.exercises.map((entry) => entry.equipment),
+      ...session.cardioEntries.map((entry) => entry.equipment),
+    ].whereType<TrainingEquipmentSnapshot>()) {
+      final id = snapshot.catalogId;
+      if (id == null || !TrainingEquipmentCatalog.isCustomId(id)) continue;
+      final key = (id, snapshot.name);
+      final originalCount = originalSnapshots[key] ?? 0;
+      if (originalCount > 0) {
+        originalSnapshots[key] = originalCount - 1;
+        continue;
+      }
+      if (!checkedIds.add(id)) continue;
+      final raw = await transaction.findById(
+        IndexedDbStoreNames.customTrainingEquipment,
+        id,
+      );
+      if (raw == null ||
+          !TrainingEquipmentCatalog.isActiveMaster(
+            CustomTrainingEquipment.fromRecord(raw),
+          )) {
+        throw const FormatException(
+          'Custom Equipment is unavailable. Select an active Equipment master.',
+        );
+      }
     }
   }
 

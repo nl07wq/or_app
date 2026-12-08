@@ -7,6 +7,7 @@ import '../../food/repository/food_repository.dart';
 import '../../food/repository/food_meal_id_generator.dart';
 import '../../food/models/persisted_food_record.dart';
 import '../../training/repository/custom_training_exercise_repository.dart';
+import '../../training/repository/indexed_db_custom_training_equipment_repository.dart';
 import '../../training/repository/training_record_id_generator.dart';
 import '../../training/services/exercise_name_localization.dart';
 import '../../training/sync/training_sync_schema.dart';
@@ -18,11 +19,13 @@ import 'report_sync_import_schema_v2.dart';
 class TrainingReportSyncPayloadAdapter {
   final CustomTrainingExerciseRepository customExercises;
   final TrainingRecordIdGenerator? idGenerator;
+  final IndexedDbCustomTrainingEquipmentRepository? equipmentRepository;
   final bool allowNullSessionGrade;
   final Set<String> equipmentNamesRequiringIdentityResolution;
   const TrainingReportSyncPayloadAdapter(
     this.customExercises, {
     this.idGenerator,
+    this.equipmentRepository,
     this.allowNullSessionGrade = false,
     this.equipmentNamesRequiringIdentityResolution = const {},
   });
@@ -38,6 +41,7 @@ class TrainingReportSyncPayloadAdapter {
         response.direction != ReportSyncDirection.response) {
       throw const FormatException('Training response required.');
     }
+    final equipmentCatalog = await equipmentRepository?.loadCatalog();
     if (response.schemaVersion == ReportSyncEnvelope.importSchemaVersion2) {
       const TrainingReportSyncPayloadSchemaV2().validateResponse(
         response.payload,
@@ -63,6 +67,7 @@ class TrainingReportSyncPayloadAdapter {
         operationDate: response.operationDate,
         idempotencyKey: recordId,
         customExercises: customExercises,
+        equipmentCatalog: equipmentCatalog,
         allowNullSessionGrade: allowNullSessionGrade,
         equipmentNamesRequiringIdentityResolution:
             equipmentNamesRequiringIdentityResolution,
@@ -78,6 +83,7 @@ class TrainingReportSyncPayloadAdapter {
       operationDate: response.operationDate,
       idempotencyKey: response.payload['idempotencyKey'] as String,
       customExercises: customExercises,
+      equipmentCatalog: equipmentCatalog,
     );
     return TrainingReportSyncMappedPayload(decoded: decoded, payload: payload);
   }

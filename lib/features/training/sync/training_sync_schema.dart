@@ -76,6 +76,7 @@ abstract final class TrainingSyncSchema {
     required String? operationDate,
     required String idempotencyKey,
     required CustomTrainingExerciseRepository customExercises,
+    TrainingEquipmentCatalog? equipmentCatalog,
     bool allowNullSessionGrade = false,
     Set<String> equipmentNamesRequiringIdentityResolution = const {},
   }) async {
@@ -143,6 +144,7 @@ abstract final class TrainingSyncSchema {
         json['equipment'],
         name,
         equipmentNamesRequiringIdentityResolution,
+        equipmentCatalog,
       );
       final sets = <TrainingSetV2>[];
       final setValues = _list(json, 'sets');
@@ -251,6 +253,7 @@ abstract final class TrainingSyncSchema {
     Object? value,
     String exerciseName,
     Set<String> namesRequiringIdentityResolution,
+    TrainingEquipmentCatalog? equipmentCatalog,
   ) {
     if (value == null) return null;
     final json = _asMap(value, 'equipment');
@@ -276,6 +279,12 @@ abstract final class TrainingSyncSchema {
         catalogId: canonical.id,
         name: canonical.displayName,
       );
+    }
+    if (TrainingEquipmentCatalog.isCustomId(id)) {
+      if (equipmentCatalog?.isActiveCustom(id) != true) {
+        throw const FormatException('Custom Equipment is unavailable.');
+      }
+      return TrainingEquipmentSnapshot(catalogId: id, name: name);
     }
     final catalog = equipmentById(id);
     if (catalog == null ||

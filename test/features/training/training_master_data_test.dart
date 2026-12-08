@@ -9,7 +9,9 @@ import 'package:or_app/core/theme/app_theme.dart';
 import 'package:or_app/core/models/training_equipment_snapshot.dart';
 import 'package:or_app/core/models/training_exercise_v2.dart';
 import 'package:or_app/core/models/training_session_v2.dart';
+import 'package:or_app/core/models/training_set_v2.dart';
 import 'package:or_app/core/state/app_initialization_state.dart';
+import 'package:or_app/data/indexed_db/indexed_db_store_names.dart';
 import 'package:or_app/core/widgets/mixed_script_text.dart';
 import 'package:or_app/core/widgets/operation_button.dart';
 import 'package:or_app/core/widgets/section_header.dart';
@@ -25,9 +27,11 @@ import 'package:or_app/features/repositories/app_repository_container.dart';
 import 'package:or_app/features/training/models/active_training_draft.dart';
 import 'package:or_app/features/training/models/equipment.dart';
 import 'package:or_app/features/training/repository/indexed_db_active_training_draft_repository.dart';
+import 'package:or_app/features/training/models/training_record_read_model.dart';
 import 'package:or_app/features/training/repository/indexed_db_custom_training_equipment_repository.dart';
 import 'package:or_app/features/training/repository/indexed_db_custom_training_exercise_repository.dart';
 import 'package:or_app/features/training/services/training_equipment_candidates.dart';
+import 'package:or_app/features/training/services/exercise_equipment_mapping.dart';
 import 'package:or_app/features/training/services/training_plan_reference_data.dart';
 import 'package:or_app/features/training/training_edit_page.dart';
 import 'package:or_app/features/training/training_entry_page.dart';
@@ -35,9 +39,114 @@ import 'package:or_app/features/training/training_page.dart';
 import 'package:or_app/features/training/widgets/training_ambient_comparison.dart';
 import 'package:or_app/features/training/widgets/training_dot_matrix_title.dart';
 import 'package:or_app/features/training/widgets/training_equipment_field.dart';
+import 'package:or_app/features/training_analysis/services/training_analysis_service.dart';
 import '../../repositories/indexed_db/fake_indexed_db_database.dart';
 
 void main() {
+  test(
+    'built-in and registered equipment have equivalent Plan references',
+    () async {
+      final container = AppRepositoryContainer.indexedDb(
+        FakeIndexedDbDatabase(),
+      );
+      final equipment = IndexedDbCustomTrainingEquipmentRepository(
+        container.database,
+      );
+      final custom = await equipment.create(
+        'Studio rack',
+        EquipmentCategory.rack,
+      );
+      final preset = TrainingEquipmentSnapshot(
+        catalogId: 'power_rack',
+        name: 'Power Rack',
+      );
+      TrainingPlanReferenceData referencesFor(
+        List<TrainingRecordReadModel> records,
+      ) => TrainingPlanReferenceData(
+        records,
+        '2026-08-25',
+        equipmentMasters: [custom],
+      );
+      final empty = referencesFor([]);
+      expect(
+        empty
+            .choices(TrainingMethod.fullBody, TrainingSplitSession.a)
+            .first
+            .map((choice) => choice.key),
+        containsAll([
+          TrainingPlanExerciseChoice('Bench Press', preset).key,
+          TrainingPlanExerciseChoice('Bench Press', custom.snapshot).key,
+        ]),
+      );
+      for (final snapshot in [preset, custom.snapshot]) {
+        for (final (day, kilos) in [(20, 70.0), (21, 80.0)]) {
+          await container.training.saveNewV2(
+            TrainingSessionV2(
+              date: '2026-08-${day}T10:00:00+09:00',
+              exercises: [
+                TrainingExerciseV2(
+                  exerciseName: 'Bench Press',
+                  order: 1,
+                  equipment: snapshot,
+                  sets: [
+                    TrainingSetV2(
+                      setNo: 1,
+                      setType: TrainingSetType.main,
+                      weightKg: kilos,
+                      reps: 5,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        }
+      }
+      final references = referencesFor(
+        await container.training.findAllRecords(),
+      );
+      final sourceIds = <String>{};
+      for (final snapshot in [preset, custom.snapshot]) {
+        final identity = trainingPlanIdentity('Bench Press', snapshot);
+        final best = references.best(identity, TrainingBestType.maxWeight)!;
+        final recent = references.average(identity, 3);
+        expect(best.statistics.topSet?.weightKg, 80);
+        expect(recent.available, 2);
+        expect(recent.derivedStatistics?['averageMainSetTopWeightKg'], 75);
+        sourceIds.addAll(recent.samples.map((item) => item.record.id));
+      }
+      for (final snapshot in [preset, custom.snapshot]) {
+        final identity = trainingPlanIdentity('Bench Press', snapshot);
+        final pair = references.average(identity, 3).samples;
+        final analysis = await TrainingAnalysisService(
+          container: container,
+        ).prepare(pair.first.record.id);
+        expect(analysis.prompt, contains(pair.last.record.id));
+        for (final other in sourceIds.difference(
+          pair.map((item) => item.record.id).toSet(),
+        )) {
+          expect(analysis.prompt, isNot(contains(other)));
+        }
+      }
+      expect(sourceIds, hasLength(4));
+      final all = await container.training.findAllRecords();
+      final saved = all.firstWhere(
+        (record) =>
+            record.v2Data!.exercises.single.equipment!.catalogId == custom.id,
+      );
+      await equipment.setArchived(custom.id, true);
+      await expectLater(
+        container.training.saveNewV2(saved.v2Data!),
+        throwsA(anything),
+      );
+      await container.training.updateV2ById(saved.id, saved.v2Data!);
+      expect((await container.training.findAllRecords()).length, all.length);
+      await equipment.setArchived(custom.id, false);
+      await equipment.registerHistoricalOccurrences();
+      expect((await equipment.findAll()).single.historicalOccurrences, isEmpty);
+    },
+  );
+
   testWidgets(
     'inline equipment is reused by two formal sessions and never becomes a legacy item',
     (tester) async {
@@ -85,6 +194,27 @@ void main() {
         await tap(find.text('ベンチプレス').first);
         await tap(find.byKey(const Key('v2-exercise-0-equipment')));
         if (masterId == null) {
+          await tap(find.text('CUSTOM EQUIPMENT'));
+          await tester.enterText(find.widgetWithText(TextField, 'NAME'), name);
+          await tester.pump();
+          await tap(find.text('CATEGORY'));
+          await tap(find.text('rack').last);
+          database.failNextPutForStore =
+              IndexedDbStoreNames.customTrainingEquipment;
+          await tester.tap(find.text('SAVE'));
+          await tester.pump(const Duration(milliseconds: 450));
+          await tester.pump(const Duration(milliseconds: 350));
+          expect(
+            find.textContaining('Fake store operation failed'),
+            findsWidgets,
+          );
+          expect(await equipment.findAll(), isEmpty);
+          expect(await container.training.findAllRecords(), isEmpty);
+          final failedDraft = await drafts.findByOperationDate('2026-08-25');
+          expect(
+            (failedDraft!.entryState!['exercises'] as List).single['equipment'],
+            isNull,
+          );
           await tap(find.text('CUSTOM EQUIPMENT'));
           await tester.enterText(find.widgetWithText(TextField, 'NAME'), name);
           await tester.pump();
@@ -140,6 +270,13 @@ void main() {
         before,
       );
       final current = (await equipment.findAll()).single;
+      final catalog = await equipment.loadCatalog();
+      expect(
+        catalog
+            .selectable(compatibleEquipment('Bench Press'))
+            .map((v) => v.catalogId),
+        containsAll(['power_rack', masterId]),
+      );
       final references = TrainingPlanReferenceData(
         records,
         '2026-08-25',
