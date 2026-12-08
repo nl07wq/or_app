@@ -601,7 +601,10 @@ class _FoodNutritionPanel extends StatelessWidget {
                     child: OperationTextField(
                       controller: calorieController,
                       label: 'CALORIES',
-                      keyboardType: TextInputType.number,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                        signed: false,
+                      ),
                       focusNode: calorieFocusNode,
                       onChanged: onCaloriesChanged,
                     ),
@@ -725,7 +728,10 @@ class _FoodNutritionPanel extends StatelessWidget {
         child: OperationTextField(
           controller: controller,
           label: label,
-          keyboardType: TextInputType.number,
+          keyboardType: const TextInputType.numberWithOptions(
+            decimal: true,
+            signed: false,
+          ),
           focusNode: focusNode,
           onChanged: onChanged,
         ),
