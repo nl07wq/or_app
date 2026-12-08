@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +17,8 @@ import 'package:or_app/features/operation_date/models/operation_local_date.dart'
 import 'package:or_app/features/repositories/app_repository_container.dart';
 import 'package:or_app/features/themes/base_camp/base_camp_retro_theme.dart';
 import 'package:or_app/features/training/training_edit_page.dart';
+import 'package:or_app/features/training/training_page.dart';
+import 'package:or_app/features/training/widgets/training_kinetic_scaffold.dart';
 import 'package:or_app/features/training/widgets/training_dot_matrix_title.dart';
 import 'package:or_app/features/training/widgets/training_led_back_button.dart';
 import 'package:or_app/features/training_analysis/pages/training_analysis_page.dart';
@@ -120,6 +124,101 @@ void main() {
         expect(find.text('ROOT'), findsOneWidget);
         expect(tester.takeException(), isNull);
       }
+    });
+  }
+
+  for (final width in [320.0, 375.0, 390.0, 430.0]) {
+    testWidgets('CLASSIC TRAINING masks scrolling content at ${width}dp', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(Size(width, 700));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      const frameKey = ValueKey('training-raster');
+      Widget host(Widget page) => MaterialApp(
+        theme: StandardTheme.theme,
+        builder: (_, child) => MediaQuery(
+          data: MediaQueryData(
+            size: Size(width, 700),
+            padding: const EdgeInsets.only(top: 24),
+          ),
+          child: PresentationCapabilities(
+            decorativeEffects: false,
+            staticAppBar: true,
+            child: RepaintBoundary(key: frameKey, child: child!),
+          ),
+        ),
+        home: page,
+      );
+
+      Future<Color> headerPixel() async {
+        final boundary = tester.renderObject<RenderRepaintBoundary>(
+          find.byKey(frameKey),
+        );
+        final pixel = await tester.runAsync(() async {
+          final image = await boundary.toImage();
+          try {
+            final bytes = (await image.toByteData(
+              format: ui.ImageByteFormat.rawRgba,
+            ))!;
+            final offset = (68 * image.width + 8) * 4;
+            return Color.fromARGB(
+              bytes.getUint8(offset + 3),
+              bytes.getUint8(offset),
+              bytes.getUint8(offset + 1),
+              bytes.getUint8(offset + 2),
+            );
+          } finally {
+            image.dispose();
+          }
+        });
+        return pixel!;
+      }
+
+      await tester.pumpWidget(host(const TrainingPage()));
+      await tester.pumpAndSettle();
+      final bar = find.byType(AppBar);
+      final scroll = find.byType(SingleChildScrollView).first;
+      final firstHeader = find.text('MANUAL ENTRY').first;
+      final barBounds = tester.getRect(bar);
+      expect(barBounds.height, 80);
+      expect(tester.getTopLeft(firstHeader).dy - barBounds.bottom, 28);
+      final reference = StandardTheme.theme.appBarTheme.backgroundColor;
+      expect(await headerPixel(), reference);
+      await tester.drag(scroll, const Offset(0, -175));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(bar), barBounds);
+      expect(tester.getBottomLeft(firstHeader).dy, lessThan(barBounds.bottom));
+      expect(await headerPixel(), reference);
+
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      const firstRow = ValueKey('first-nested-row');
+      await tester.pumpWidget(
+        host(
+          TrainingKineticScaffold(
+            appBar: AppBar(title: const Text('Nested training')),
+            body: ListView(
+              controller: controller,
+              padding: EdgeInsets.zero,
+              children: const [
+                ColoredBox(
+                  key: firstRow,
+                  color: Color(0xFFFF00FF),
+                  child: SizedBox(height: 240),
+                ),
+                SizedBox(height: 1100),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getRect(bar), barBounds);
+      expect(tester.getTopLeft(find.byKey(firstRow)).dy, 80);
+      controller.jumpTo(120);
+      await tester.pumpAndSettle();
+      expect(controller.offset, 120);
+      expect(await headerPixel(), reference);
     });
   }
 

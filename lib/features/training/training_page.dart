@@ -81,6 +81,7 @@ class _TrainingPageState extends State<TrainingPage> {
     final contentTopPadding =
         mediaQuery.padding.top + kToolbarHeight + AppSpacing.lg;
     final showAmbient = PresentationCapabilities.decorationsOf(context);
+    final classic = PresentationCapabilities.staticAppBarOf(context);
     if (showAmbient && !_backgroundReady && !_backgroundFailed) {
       return const Scaffold(
         backgroundColor: Color(0xff030914),
@@ -103,18 +104,18 @@ class _TrainingPageState extends State<TrainingPage> {
         appBar: operationAppBar(
           context,
           key: const ValueKey('training-page-transparent-appbar'),
-          backgroundColor: Colors.transparent,
+          backgroundColor: classic ? null : Colors.transparent,
           surfaceTintColor: Colors.transparent,
           shadowColor: Colors.transparent,
           elevation: 0,
           scrolledUnderElevation: 0,
           centerTitle: true,
           leading: Navigator.canPop(context)
-              ? (PresentationCapabilities.staticAppBarOf(context)
+              ? (classic
                     ? const ClassicBackButton()
                     : const TrainingLedBackButton())
               : null,
-          title: PresentationCapabilities.staticAppBarOf(context)
+          title: classic
               ? const Text('TRAINING')
               : const TrainingDotMatrixTitle(
                   titleKey: ValueKey('training-page-appbar-title'),

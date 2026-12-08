@@ -89,6 +89,7 @@ class _TrainingKineticScaffoldState extends State<TrainingKineticScaffold> {
     }
     final topInset = MediaQuery.paddingOf(context).top + kToolbarHeight;
     final inheritedTheme = Theme.of(context);
+    final classic = PresentationCapabilities.staticAppBarOf(context);
     final scaffold = Scaffold(
       backgroundColor: Colors.transparent,
       extendBodyBehindAppBar: true,
@@ -134,7 +135,9 @@ class _TrainingKineticScaffoldState extends State<TrainingKineticScaffold> {
         ],
         scaffoldBackgroundColor: Colors.transparent,
         appBarTheme: inheritedTheme.appBarTheme.copyWith(
-          backgroundColor: Colors.transparent,
+          backgroundColor: classic
+              ? inheritedTheme.appBarTheme.backgroundColor
+              : Colors.transparent,
           surfaceTintColor: Colors.transparent,
           shadowColor: Colors.transparent,
           elevation: 0,
