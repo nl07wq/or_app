@@ -307,7 +307,9 @@ class _TrainingMasterPageState extends State<TrainingMasterPage> {
                       if (row.archived) 'ARCHIVED',
                       if (row.category != null) row.category!.name,
                       if (row.legacyOccurrences > 0 && widget.equipment)
-                        '${row.legacyOccurrences} historical snapshot · ${row.id.substring(row.id.length - 8)}',
+                        '${row.category == null ? 'Unresolved legacy' : 'Linked legacy'} '
+                            '${row.legacyOccurrences == 1 ? 'snapshot' : 'snapshots'} '
+                            '(${row.legacyOccurrences}) · ${row.id.substring(row.id.length - 8)}',
                       if (row.legacyOccurrences > 0 && !widget.equipment)
                         '${row.legacyOccurrences} recorded sessions',
                     ].join(' · '),

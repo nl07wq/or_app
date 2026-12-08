@@ -28,7 +28,9 @@ import 'package:or_app/features/training/repository/indexed_db_active_training_d
 import 'package:or_app/features/training/repository/indexed_db_custom_training_equipment_repository.dart';
 import 'package:or_app/features/training/repository/indexed_db_custom_training_exercise_repository.dart';
 import 'package:or_app/features/training/services/training_equipment_candidates.dart';
+import 'package:or_app/features/training/services/training_plan_reference_data.dart';
 import 'package:or_app/features/training/training_edit_page.dart';
+import 'package:or_app/features/training/training_entry_page.dart';
 import 'package:or_app/features/training/training_page.dart';
 import 'package:or_app/features/training/widgets/training_ambient_comparison.dart';
 import 'package:or_app/features/training/widgets/training_dot_matrix_title.dart';
@@ -36,6 +38,174 @@ import 'package:or_app/features/training/widgets/training_equipment_field.dart';
 import '../../repositories/indexed_db/fake_indexed_db_database.dart';
 
 void main() {
+  testWidgets(
+    'inline equipment is reused by two formal sessions and never becomes a legacy item',
+    (tester) async {
+      final database = FakeIndexedDbDatabase();
+      final container = AppRepositoryContainer.indexedDb(database);
+      AppRepositoryRegistry.beginStartup(
+        controller: AppInitializationController()..markReady(),
+      );
+      AppRepositoryRegistry.install(container);
+      addTearDown(AppRepositoryRegistry.resetForTesting);
+      await container.operationState.createInitial(
+        OperationLocalDate.parse('2026-08-25'),
+      );
+      final equipment = IndexedDbCustomTrainingEquipmentRepository(database);
+      final drafts = IndexedDbActiveTrainingDraftRepository(database);
+      tester.view.physicalSize = const Size(600, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      Future<void> openEntry() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(
+          MaterialApp(
+            home: PresentationCapabilities(
+              decorativeEffects: false,
+              child: TrainingEntryPage(activeTrainingDraftRepository: drafts),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> tap(Finder target) async {
+        await tester.ensureVisible(target);
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      const name = 'ELEIKO パワーラック';
+      String? masterId;
+      for (final weight in ['70', '80']) {
+        await openEntry();
+        await tap(find.text('START TRAINING'));
+        await tap(find.byKey(const Key('exercise-selector')));
+        await tap(find.text('ベンチプレス').first);
+        await tap(find.byKey(const Key('v2-exercise-0-equipment')));
+        if (masterId == null) {
+          await tap(find.text('CUSTOM EQUIPMENT'));
+          await tester.enterText(find.widgetWithText(TextField, 'NAME'), name);
+          await tester.pump();
+          await tap(find.text('CATEGORY'));
+          await tap(find.text('rack').last);
+          await tap(find.text('SAVE'));
+        } else {
+          await tap(find.text(name).last);
+        }
+        final master = (await equipment.findAll()).single;
+        masterId ??= master.id;
+        expect(master.id, masterId);
+        expect(master.name, name);
+        expect(master.category, EquipmentCategory.rack);
+        expect(master.historicalOccurrences, isEmpty);
+        final draft = await drafts.findByOperationDate('2026-08-25');
+        final exercise =
+            (draft?.entryState?['exercises'] as List).single as Map;
+        expect(exercise['equipment'], {'catalogId': masterId, 'name': name});
+        await expectLater(equipment.deleteUnused(masterId), throwsStateError);
+        await tester.enterText(
+          find.widgetWithText(TextField, 'WEIGHT'),
+          weight,
+        );
+        await tester.enterText(find.widgetWithText(TextField, 'REPS'), '5');
+        await tap(find.text('SAVE TRAINING'));
+        await tap(find.text('NO'));
+        await equipment.registerHistoricalOccurrences();
+        await equipment.registerHistoricalOccurrences();
+        expect((await equipment.findAll()).single.id, masterId);
+        expect(await drafts.findByOperationDate('2026-08-25'), isNull);
+      }
+      final records = await container.training.findAllRecords();
+      expect(records, hasLength(2));
+      final snapshots = records.map(
+        (record) => record.v2Data!.exercises.single.equipment!.toJson(),
+      );
+      expect(snapshots, everyElement({'catalogId': masterId, 'name': name}));
+      final before = records.map((record) => record.v2Data!.toJson()).toList();
+      await expectLater(equipment.deleteUnused(masterId!), throwsStateError);
+      await equipment.update(
+        masterId,
+        'ELEIKO Rack renamed',
+        EquipmentCategory.rack,
+      );
+      await equipment.setArchived(masterId, true);
+      await equipment.setArchived(masterId, false);
+      expect((await equipment.findAll()).single.id, masterId);
+      expect(
+        (await container.training.findAllRecords())
+            .map((r) => r.v2Data!.toJson())
+            .toList(),
+        before,
+      );
+      final current = (await equipment.findAll()).single;
+      final references = TrainingPlanReferenceData(
+        records,
+        '2026-08-25',
+        equipmentMasters: [current],
+      );
+      final identity = trainingPlanIdentity('Bench Press', current.snapshot);
+      final average = references.average(identity, 3);
+      expect(average.available, 2);
+      expect(average.derivedStatistics?['averageMainSetTopWeightKg'], 75);
+      expect(
+        references
+            .best(identity, TrainingBestType.maxWeight)
+            ?.statistics
+            .topSet
+            ?.weightKg,
+        80,
+      );
+      expect(
+        references
+            .average(trainingPlanIdentity('Bench Press', null), 3)
+            .available,
+        0,
+      );
+
+      final bundle = await BackupExportService(
+        database: database,
+        clock: () => DateTime.utc(2026, 8, 25),
+      ).createCurrentBundle();
+      expect(bundle.normal.schemaVersion, 19);
+      final restored = FakeIndexedDbDatabase();
+      final importer = BackupImportService(
+        database: restored,
+        controller: AppInitializationController()..markReady(),
+        restore: () async {},
+        restoreDeviceSettings: (_) async {},
+      );
+      expect(
+        (await importer.execute(
+          await importer.dryRun(
+            BackupV14Transform.hydratePackage(bundle.normal, bundle.audit),
+            BackupImportMode.replaceAll,
+          ),
+        )).success,
+        isTrue,
+      );
+      expect(
+        (await IndexedDbCustomTrainingEquipmentRepository(
+          restored,
+        ).findAll()).single.id,
+        masterId,
+      );
+      final restoredRecords = await AppRepositoryContainer.indexedDb(
+        restored,
+      ).training.findAllRecords();
+      expect(
+        restoredRecords.map((r) => r.id),
+        unorderedEquals(records.map((r) => r.id)),
+      );
+      expect(
+        restoredRecords.map(
+          (r) => r.v2Data!.exercises.single.equipment!.toJson(),
+        ),
+        everyElement({'catalogId': masterId, 'name': name}),
+      );
+    },
+  );
   testWidgets('entry selector reads current equipment master identities', (
     tester,
   ) async {
@@ -444,6 +614,10 @@ void main() {
         find.textContaining(retired.id.substring(retired.id.length - 8)),
         findsOneWidget,
       );
+      expect(
+        find.textContaining('Unresolved legacy snapshot (1)'),
+        findsOneWidget,
+      );
       checkRows();
       await capture('equipment');
       expect(tester.takeException(), isNull);
@@ -511,7 +685,9 @@ void main() {
               TrainingExerciseV2(
                 exerciseName: 'Bench Press',
                 order: 1,
-                equipment: TrainingEquipmentSnapshot(name: 'Local gym bench'),
+                equipment: TrainingEquipmentSnapshot(
+                  name: 'Hammer Strength Linear Leg Press',
+                ),
               ),
             ],
           ),
