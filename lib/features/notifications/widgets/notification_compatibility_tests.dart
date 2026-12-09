@@ -68,6 +68,17 @@ class _NotificationCompatibilityTestsState
       ? DateTime.fromMillisecondsSinceEpoch(value).toLocal().toString()
       : '—';
 
+  String _result(Object? value) => switch (value) {
+    null => 'queued on server',
+    'dispatch_interrupted' => 'dispatch incomplete',
+    'provider_accepted' => 'provider accepted',
+    'provider_rejected' => 'provider rejected',
+    'transport_exception' => 'transport exception',
+    'encryption_signing_failed' => 'encryption/signing failed',
+    'push_error' => 'legacy push error (details unavailable)',
+    _ => value.toString(),
+  };
+
   @override
   Widget build(BuildContext context) => ExpansionTile(
     title: const Text('NOTIFICATION COMPATIBILITY TESTS'),
@@ -101,14 +112,15 @@ class _NotificationCompatibilityTestsState
       if (_message case final message?) Text(message),
       for (final test in _tests)
         ListTile(
-          title: Text(
-            'TEST ${test['variant']} · ${test['result'] ?? 'queued'}',
-          ),
+          title: Text('TEST ${test['variant']} · ${_result(test['result'])}'),
           subtitle: SelectableText(
             [
               'ID ${test['id']}',
               'Scheduled ${_time(test['scheduledAt'])}',
               'Dispatched ${_time(test['dispatchedAt'])}',
+              if (test['httpStatus'] case final int status) 'HTTP $status',
+              if (test['reason'] case final String reason) 'Reason $reason',
+              'Device receipt requires independent confirmation',
               if (test['receipt'] case final Map<String, dynamic> receipt) ...[
                 'Worker ${_time(receipt['handledAt'])} · ${receipt['result']}',
                 '${receipt['title']} ${jsonEncode(receipt['options'])}',

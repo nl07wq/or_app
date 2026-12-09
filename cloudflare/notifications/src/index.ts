@@ -33,6 +33,9 @@ import {
   diagnosticCooldownMs,
   diagnosticMaxLatenessMs,
   diagnosticPayload,
+  diagnosticProviderReason,
+  diagnosticPushRequest,
+  diagnosticTransportReason,
   diagnosticRetentionMs,
   isDiagnosticVariant,
   isDiagnosticPushEndpoint,
@@ -161,6 +164,13 @@ export class NotificationProfile extends DurableObject<Env> {
         id TEXT PRIMARY KEY, installation_id TEXT NOT NULL, variant TEXT NOT NULL,
         created_at INTEGER NOT NULL, trigger_at INTEGER NOT NULL,
         dispatched_at INTEGER, result TEXT, UNIQUE(installation_id, variant))`);
+      const diagnosticColumns = [...sql.exec('PRAGMA table_info(notification_diagnostics)')];
+      if (!diagnosticColumns.some((column) => column.name === 'http_status')) {
+        sql.exec('ALTER TABLE notification_diagnostics ADD COLUMN http_status INTEGER');
+      }
+      if (!diagnosticColumns.some((column) => column.name === 'reason')) {
+        sql.exec('ALTER TABLE notification_diagnostics ADD COLUMN reason TEXT');
+      }
       sql.exec(`CREATE INDEX IF NOT EXISTS projections_due ON projections(trigger_at, retry_at)`);
     });
   }
@@ -372,7 +382,7 @@ export class NotificationProfile extends DurableObject<Env> {
     const sql = this.ctx.storage.sql;
     if (request.method === 'GET') {
       const tests = [...sql.exec(
-        `SELECT id, variant, trigger_at AS scheduledAt, dispatched_at AS dispatchedAt, result
+        `SELECT id, variant, trigger_at AS scheduledAt, dispatched_at AS dispatchedAt, result, http_status AS httpStatus, reason
          FROM notification_diagnostics WHERE installation_id = ? AND created_at > ?
          ORDER BY created_at DESC`, installationId, Date.now() - diagnosticRetentionMs,
       )];
@@ -404,7 +414,7 @@ export class NotificationProfile extends DurableObject<Env> {
       `INSERT INTO notification_diagnostics(id, installation_id, variant, created_at, trigger_at)
        VALUES (?, ?, ?, ?, ?) ON CONFLICT(installation_id, variant) DO UPDATE SET
        id=excluded.id, created_at=excluded.created_at, trigger_at=excluded.trigger_at,
-       dispatched_at=NULL, result=NULL`,
+       dispatched_at=NULL, result=NULL, http_status=NULL, reason=NULL`,
       id, installationId, body.variant, now, scheduledAt,
     );
     await this.scheduleNextAlarm();
@@ -413,8 +423,9 @@ export class NotificationProfile extends DurableObject<Env> {
 
   private async deliverDiagnostic(test: DiagnosticDelivery): Promise<void> {
     const sql = this.ctx.storage.sql;
-    const finish = (result: string) => sql.exec(
-      'UPDATE notification_diagnostics SET result=? WHERE id=?', result, test.id,
+    const finish = (result: string, status: number | null = null, reason: string | null = null) => sql.exec(
+      'UPDATE notification_diagnostics SET result=?, http_status=?, reason=? WHERE id=?',
+      result, status, reason, test.id,
     );
     if (Date.now() - test.trigger_at > diagnosticMaxLatenessMs) {
       finish('expired');
@@ -432,16 +443,31 @@ export class NotificationProfile extends DurableObject<Env> {
     // Claim before the outbound request. A retry of the alarm must never
     // send the same diagnostic twice if a response was lost.
     finish('dispatch_interrupted');
+    let push;
     try {
-      const push = await this.buildPush(
-        diagnosticPayload(test.variant, test.id, test.trigger_at), row,
-      );
-      sql.exec('UPDATE notification_diagnostics SET dispatched_at=? WHERE id=?', Date.now(), test.id);
-      const response = await fetch(row.endpoint, { ...push, redirect: 'error', signal: AbortSignal.timeout(10_000) });
-      finish(response.ok ? `accepted:${response.status}` : `http:${response.status}`);
+      push = await this.buildPush(diagnosticPayload(test.variant, test.id, test.trigger_at), row);
     } catch {
-      finish('push_error');
+      finish('encryption_signing_failed', null, 'push_request_build_failed');
+      return;
     }
+
+    let response: Response;
+    try {
+      const request = diagnosticPushRequest(push);
+      sql.exec('UPDATE notification_diagnostics SET dispatched_at=? WHERE id=?', Date.now(), test.id);
+      response = await fetch(row.endpoint, request);
+    } catch (error) {
+      finish('transport_exception', null, diagnosticTransportReason(error));
+      return;
+    }
+    if (response.ok) {
+      finish('provider_accepted', response.status);
+      return;
+    }
+    // Keep the status even when reading a response body fails or is interrupted.
+    finish('provider_rejected', response.status);
+    const reason = await diagnosticProviderReason(response);
+    if (reason) finish('provider_rejected', response.status, reason);
   }
 
   private buildPush(data: string, value: Record<string, string | number>) {

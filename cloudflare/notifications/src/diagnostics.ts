@@ -46,3 +46,60 @@ export function isDiagnosticPushEndpoint(endpoint: string): boolean {
     return false;
   }
 }
+
+const providerReasons = new Set([
+  'badauthorizationheader', 'badexpirationdate', 'badjwt', 'badrequest',
+  'badvapidpublickey', 'badvapidpublickeyencoding', 'badvapidtoken',
+  'devicetokennotfortopic', 'expiredprovidertoken', 'forbidden', 'invalidregistration',
+  'invalidprovidertoken', 'messagetoobig', 'missingauthorizationheader',
+  'notregistered', 'payloadtoolarge', 'ratelimited', 'subscriptiongone',
+  'toomanyrequests', 'unregistered', 'vapidpublickeymismatch',
+  'baddevicetoken', 'invalidtoken', 'unsupportedcontentencoding',
+]);
+
+// Only fixed provider codes leave this function. Provider free text can
+// include identifiers, endpoints or other request details.
+export async function diagnosticProviderReason(response: Response): Promise<string | null> {
+  if (response.status >= 300 && response.status < 400) return 'redirect_not_followed';
+  if (!response.body) return null;
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  let length = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      length += value.byteLength;
+      if (length > 4096) return null;
+      text += decoder.decode(value, { stream: true });
+    }
+    text += decoder.decode();
+    const body = JSON.parse(text);
+    for (const reason of [
+      body?.reason, body?.error?.status, body?.error?.details?.[0]?.errorCode,
+      body?.error,
+    ]) {
+      if (typeof reason !== 'string') continue;
+      const code = reason.toLowerCase().replaceAll('_', '');
+      if (providerReasons.has(code)) return code;
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    void reader.cancel().catch(() => {});
+  }
+}
+
+export function diagnosticPushRequest(init: RequestInit): RequestInit {
+  // workerd supports manual and follow. Inspect redirects as HTTP responses
+  // without forwarding a VAPID header or encrypted body to another origin.
+  return { ...init, redirect: 'manual', signal: AbortSignal.timeout(10_000) };
+}
+
+export function diagnosticTransportReason(error: unknown): string {
+  const name = error instanceof Error ? error.name : '';
+  if (name === 'TimeoutError' || name === 'AbortError') return 'request_timeout';
+  return 'outbound_request_failed';
+}
