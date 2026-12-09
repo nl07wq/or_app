@@ -31,6 +31,11 @@ external JSNumber _wallTimeToEpoch(
 @JS('orAppPush.serviceWorkerState')
 external JSPromise<JSString> _serviceWorkerState();
 
+@JS('orAppPush.prepareDiagnostics')
+external JSPromise<JSBoolean> _prepareDiagnostics();
+@JS('orAppPush.diagnosticReceipt')
+external JSPromise<JSString> _diagnosticReceipt(JSString variant);
+
 class PushBridge {
   const PushBridge();
   String permission() => _permission().toDart;
@@ -53,5 +58,9 @@ class PushBridge {
       _wallTimeToEpoch(localDate.toJS, localTime.toJS, timeZone.toJS).toDartInt;
   Future<String> serviceWorkerState() async =>
       (await _serviceWorkerState().toDart).toDart;
+  Future<bool> prepareDiagnostics() async =>
+      (await _prepareDiagnostics().toDart).toDart;
+  Future<String> diagnosticReceipt(String variant) async =>
+      (await _diagnosticReceipt(variant.toJS).toDart).toDart;
   Stream<void> get onlineEvents => html.window.onOnline.map((_) {});
 }

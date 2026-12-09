@@ -29,6 +29,25 @@ import {
   type AlarmScheduleResult,
 } from './reconciliation';
 
+import {
+  diagnosticCooldownMs,
+  diagnosticMaxLatenessMs,
+  diagnosticPayload,
+  diagnosticRetentionMs,
+  isDiagnosticVariant,
+  isDiagnosticPushEndpoint,
+  type DiagnosticVariant,
+} from './diagnostics';
+
+interface DiagnosticDelivery {
+  id: string;
+  installation_id: string;
+  variant: DiagnosticVariant;
+  created_at: number;
+  trigger_at: number;
+  dispatched_at: number | null;
+  result: string | null;
+}
 interface Env {
   PROFILES: DurableObjectNamespace<NotificationProfile>;
   ALLOWED_ORIGIN: string;
@@ -138,6 +157,10 @@ export class NotificationProfile extends DurableObject<Env> {
       if (!projectionColumns.some((column) => column.name === 'end_date')) {
         sql.exec('ALTER TABLE projections ADD COLUMN end_date TEXT');
       }
+      sql.exec(`CREATE TABLE IF NOT EXISTS notification_diagnostics (
+        id TEXT PRIMARY KEY, installation_id TEXT NOT NULL, variant TEXT NOT NULL,
+        created_at INTEGER NOT NULL, trigger_at INTEGER NOT NULL,
+        dispatched_at INTEGER, result TEXT, UNIQUE(installation_id, variant))`);
       sql.exec(`CREATE INDEX IF NOT EXISTS projections_due ON projections(trigger_at, retry_at)`);
     });
   }
@@ -195,6 +218,8 @@ export class NotificationProfile extends DurableObject<Env> {
       }
       const subscription = url.pathname.match(/^\/installations\/([^/]+)\/subscription$/);
       if (subscription) return this.subscription(request, decodeURIComponent(subscription[1]));
+      const diagnostics = url.pathname.match(/^\/installations\/([^/]+)\/diagnostics$/);
+      if (diagnostics) return this.diagnostics(request, diagnostics[1]);
       if (url.pathname === '/projections/reconcile' && request.method === 'PUT') return this.reconcile(request);
       if (url.pathname === '/status' && request.method === 'GET') return this.status();
       return json({ error: 'not_found' }, 404);
@@ -236,6 +261,7 @@ export class NotificationProfile extends DurableObject<Env> {
     if (request.method === 'DELETE') {
       this.ctx.storage.sql.exec('DELETE FROM subscriptions WHERE installation_id = ?', installationId);
       this.ctx.storage.sql.exec('DELETE FROM installations WHERE id = ?', installationId);
+      this.ctx.storage.sql.exec('DELETE FROM notification_diagnostics WHERE installation_id = ?', installationId);
       return new Response(null, { status: 204 });
     }
     if (request.method !== 'PUT') return json({ error: 'method_not_allowed' }, 405);
@@ -341,6 +367,95 @@ export class NotificationProfile extends DurableObject<Env> {
     });
   }
 
+  private async diagnostics(request: Request, installationId: string): Promise<Response> {
+    if (!validProfileId(installationId)) return json({ error: 'invalid_installation' }, 400);
+    const sql = this.ctx.storage.sql;
+    if (request.method === 'GET') {
+      const tests = [...sql.exec(
+        `SELECT id, variant, trigger_at AS scheduledAt, dispatched_at AS dispatchedAt, result
+         FROM notification_diagnostics WHERE installation_id = ? AND created_at > ?
+         ORDER BY created_at DESC`, installationId, Date.now() - diagnosticRetentionMs,
+      )];
+      return json({ tests });
+    }
+    if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
+    const body = await request.json<{ variant?: unknown; delaySeconds?: unknown }>();
+    if (!isDiagnosticVariant(body.variant) || (body.delaySeconds !== 0 && body.delaySeconds !== 60)) {
+      return json({ error: 'invalid_diagnostic' }, 400);
+    }
+    const subscription = [...sql.exec(
+      'SELECT endpoint FROM subscriptions WHERE installation_id = ?', installationId,
+    )][0] as { endpoint: string } | undefined;
+    if (!subscription || !isDiagnosticPushEndpoint(subscription.endpoint)) {
+      return json({ error: 'diagnostic_subscription_required' }, 409);
+    }
+    const now = Date.now();
+    if ([...sql.exec(
+      `SELECT 1 FROM notification_diagnostics
+       WHERE created_at > ? OR (installation_id = ? AND variant = ? AND result IS NULL) LIMIT 1`,
+      now - diagnosticCooldownMs, installationId, body.variant,
+    )].length) {
+      return json({ error: 'diagnostic_busy' }, 429);
+    }
+    sql.exec('DELETE FROM notification_diagnostics WHERE created_at <= ?', now - diagnosticRetentionMs);
+    const id = crypto.randomUUID();
+    const scheduledAt = now + body.delaySeconds * 1000;
+    sql.exec(
+      `INSERT INTO notification_diagnostics(id, installation_id, variant, created_at, trigger_at)
+       VALUES (?, ?, ?, ?, ?) ON CONFLICT(installation_id, variant) DO UPDATE SET
+       id=excluded.id, created_at=excluded.created_at, trigger_at=excluded.trigger_at,
+       dispatched_at=NULL, result=NULL`,
+      id, installationId, body.variant, now, scheduledAt,
+    );
+    await this.scheduleNextAlarm();
+    return json({ id, variant: body.variant, scheduledAt }, 202);
+  }
+
+  private async deliverDiagnostic(test: DiagnosticDelivery): Promise<void> {
+    const sql = this.ctx.storage.sql;
+    const finish = (result: string) => sql.exec(
+      'UPDATE notification_diagnostics SET result=? WHERE id=?', result, test.id,
+    );
+    if (Date.now() - test.trigger_at > diagnosticMaxLatenessMs) {
+      finish('expired');
+      return;
+    }
+    const row = [...sql.exec(
+      'SELECT endpoint, p256dh, auth FROM subscriptions WHERE installation_id=?',
+      test.installation_id,
+    )][0] as { endpoint: string; p256dh: string; auth: string } | undefined;
+    if (!row || !isDiagnosticPushEndpoint(row.endpoint)) {
+      finish('subscription_unavailable');
+      return;
+    }
+
+    // Claim before the outbound request. A retry of the alarm must never
+    // send the same diagnostic twice if a response was lost.
+    finish('dispatch_interrupted');
+    try {
+      const push = await this.buildPush(
+        diagnosticPayload(test.variant, test.id, test.trigger_at), row,
+      );
+      sql.exec('UPDATE notification_diagnostics SET dispatched_at=? WHERE id=?', Date.now(), test.id);
+      const response = await fetch(row.endpoint, { ...push, redirect: 'error', signal: AbortSignal.timeout(10_000) });
+      finish(response.ok ? `accepted:${response.status}` : `http:${response.status}`);
+    } catch {
+      finish('push_error');
+    }
+  }
+
+  private buildPush(data: string, value: Record<string, string | number>) {
+    const subscription: PushSubscription = {
+      endpoint: String(value.endpoint), expirationTime: null,
+      keys: { p256dh: String(value.p256dh), auth: String(value.auth) },
+    };
+    const vapid: VapidKeys = {
+      subject: this.env.VAPID_SUBJECT,
+      publicKey: this.env.VAPID_PUBLIC_KEY,
+      privateKey: this.env.VAPID_PRIVATE_KEY,
+    };
+    return buildPushPayload({ data, options: { ttl: 300 } }, subscription, vapid);
+  }
   private status(): Response {
     const sql = this.ctx.storage.sql;
     const installations = sql.exec('SELECT COUNT(*) AS count FROM installations').one() as { count: number };
@@ -386,6 +501,11 @@ export class NotificationProfile extends DurableObject<Env> {
       expired: expiration.count,
     });
     for (const row of due) await this.deliver(row);
+    const tests = [...this.ctx.storage.sql.exec(
+      `SELECT * FROM notification_diagnostics WHERE result IS NULL AND trigger_at <= ?
+       ORDER BY trigger_at LIMIT 1`, now,
+    )] as unknown as DiagnosticDelivery[];
+    for (const test of tests) await this.deliverDiagnostic(test);
     await this.scheduleNextAlarm();
   }
 
@@ -421,11 +541,6 @@ export class NotificationProfile extends DurableObject<Env> {
       endTime: row.end_time ? String(row.end_time) : null,
       endDate: row.end_date ? String(row.end_date) : null,
     };
-    const vapid: VapidKeys = {
-      subject: this.env.VAPID_SUBJECT,
-      publicKey: this.env.VAPID_PUBLIC_KEY,
-      privateKey: this.env.VAPID_PRIVATE_KEY,
-    };
     let retryable = false;
     let success = 0;
     for (const value of subscriptions) {
@@ -443,11 +558,7 @@ export class NotificationProfile extends DurableObject<Env> {
       }
       this.ctx.storage.sql.exec('UPDATE projections SET last_attempt_at=? WHERE id=?', attemptAt, row.id);
       try {
-        const subscription: PushSubscription = {
-          endpoint: String(value.endpoint), expirationTime: null,
-          keys: { p256dh: String(value.p256dh), auth: String(value.auth) },
-        };
-        const init = await buildPushPayload({ data: notificationPayload(projection), options: { ttl: 300 } }, subscription, vapid);
+        const init = await this.buildPush(notificationPayload(projection), value);
         const sendAt = Date.now();
         if (isPushExpired(triggerAt, sendAt)) {
           if (success > 0) {
@@ -460,7 +571,7 @@ export class NotificationProfile extends DurableObject<Env> {
           }
           return;
         }
-        const response = await fetch(subscription.endpoint, init);
+        const response = await fetch(String(value.endpoint), init);
         this.logDeliveryDiagnostic('push_result', {
           projection: projectionCorrelationId(String(row.id)),
           triggerAt, attemptAt: sendAt, latenessMs: sendAt - triggerAt,
@@ -553,7 +664,11 @@ export class NotificationProfile extends DurableObject<Env> {
   }
 
   private async scheduleNextAlarm(): Promise<AlarmScheduleResult> {
-    const nextCursor = this.ctx.storage.sql.exec(nextProjectionAlarmSql);
+    const nextCursor = this.ctx.storage.sql.exec(`
+      SELECT * FROM (${nextProjectionAlarmSql})
+      UNION ALL
+      SELECT id, trigger_at, trigger_at AS due_at FROM notification_diagnostics WHERE result IS NULL
+      ORDER BY due_at LIMIT 1`);
     const row = [...nextCursor][0] as
       { id: string; trigger_at: number; due_at: number } | undefined;
     const currentAlarm = await this.ctx.storage.getAlarm();

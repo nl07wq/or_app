@@ -82,6 +82,42 @@
     return guess;
   }
 
+  async function prepareDiagnostics() {
+    const worker = await navigator.serviceWorker.getRegistration(swPath);
+    if (!registrationUsesPushWorker(worker)) return false;
+    await worker.update();
+    const deadline = Date.now() + 8000;
+    do {
+      worker.waiting?.postMessage('activate-notification-diagnostics-v1');
+      const active = worker.active;
+      if (!active) return false;
+      const supported = await new Promise((resolve) => {
+        const channel = new MessageChannel();
+        const finish = (ok) => {
+          clearTimeout(timer);
+          channel.port1.close();
+          resolve(ok);
+        };
+        const timer = setTimeout(() => finish(false), 450);
+        channel.port1.onmessage = (event) => finish(event.data === true);
+        try {
+          active.postMessage('notification-diagnostics-v1', [channel.port2]);
+        } catch (_) {
+          finish(false);
+        }
+      });
+      if (supported) return true;
+    } while (Date.now() < deadline);
+    return false;
+  }
+
+  async function diagnosticReceipt(variant) {
+    if (!['A', 'B', 'C', 'D'].includes(variant)) return '{}';
+    const url = new URL('.notification-diagnostics/' + variant, document.baseURI);
+    const receipt = await caches.match(url.href, { cacheName: 'or-app-notification-diagnostics-v1' });
+    return receipt ? receipt.text() : '{}';
+  }
+
   window.orAppPush = {
     permission: () => 'Notification' in window ? Notification.permission : 'unsupported',
     timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'Etc/UTC',
@@ -89,6 +125,8 @@
     subscribe,
     request,
     wallTimeToEpoch,
+    prepareDiagnostics,
+    diagnosticReceipt,
     serviceWorkerState: async () => {
       if (!('serviceWorker' in navigator)) return 'unsupported';
       const current = await navigator.serviceWorker.getRegistration(swPath);

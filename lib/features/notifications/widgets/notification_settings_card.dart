@@ -7,6 +7,7 @@ import '../../../core/widgets/operation_button.dart';
 import '../../../core/widgets/operation_card.dart';
 import '../models/notification_configuration.dart';
 import '../services/notification_profile_controller.dart';
+import 'notification_compatibility_tests.dart';
 import '../../themes/base_camp/base_camp_presentation.dart';
 import '../../themes/base_camp/widgets/base_camp_operation_panel.dart';
 import '../../themes/base_camp/widgets/base_camp_terminal_popup.dart';
@@ -16,7 +17,9 @@ class NotificationSettingsCard extends StatelessWidget {
     super.key,
     required this.settings,
     required this.onSettingsChanged,
+    // Keep the named injection parameter for settings tests.
     NotificationProfileController? profileController,
+    // ignore: prefer_initializing_formals
   }) : _profileController = profileController;
 
   final DeviceSettings settings;
@@ -96,6 +99,8 @@ class NotificationSettingsCard extends StatelessWidget {
                 icon: const Icon(Icons.key_outlined),
                 label: const Text('Recovery Secretで復旧'),
               ).actionableFeedback(),
+              const Divider(),
+              NotificationCompatibilityTests(profile: profile),
             ],
           ),
         ),
@@ -195,7 +200,7 @@ class NotificationSettingsCard extends StatelessWidget {
 
   Future<void> _enterPairing(BuildContext context) async {
     final payload = await _textDialog(context, 'PAIRING PAYLOAD', 'QRの内容を貼り付け');
-    if (payload == null) return;
+    if (payload == null || !context.mounted) return;
     await _run(context, () => profile.consumePairingPayload(payload));
   }
 
@@ -208,7 +213,7 @@ class NotificationSettingsCard extends StatelessWidget {
       'Recovery Secret',
       obscure: true,
     );
-    if (secret == null) return;
+    if (secret == null || !context.mounted) return;
     await _run(context, () => profile.recoverProfile(profileId.trim(), secret));
   }
 

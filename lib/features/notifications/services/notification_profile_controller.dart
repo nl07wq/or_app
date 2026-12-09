@@ -243,6 +243,53 @@ class NotificationProfileController
     await reconcileFromRepositories();
   }
 
+  String get _diagnosticsUrl =>
+      '$_apiBase/v1/profiles/$_profileId/installations/$_installationId/diagnostics';
+
+  Future<void> sendDiagnostic(String variant, {required bool delayed}) async {
+    _requireApi();
+    await initialize();
+    if (!configured || _bridge.permission() != 'granted') {
+      throw StateError('Enable notifications on this installation first.');
+    }
+    if (!await _bridge.prepareDiagnostics()) {
+      throw StateError('The active push worker does not support diagnostics.');
+    }
+    await _bridge.request(
+      _diagnosticsUrl,
+      'POST',
+      token: _profileSecret,
+      body: jsonEncode({'variant': variant, 'delaySeconds': delayed ? 60 : 0}),
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> readDiagnostics() async {
+    _requireApi();
+    await initialize();
+    if (!configured) return [];
+    final raw = await _bridge.request(
+      _diagnosticsUrl,
+      'GET',
+      token: _profileSecret,
+    );
+    final response = jsonDecode(raw) as Map<String, dynamic>;
+    final tests = (response['tests'] as List<dynamic>)
+        .cast<Map<String, dynamic>>();
+    for (final test in tests) {
+      try {
+        final receipt =
+            jsonDecode(
+                  await _bridge.diagnosticReceipt(test['variant'] as String),
+                )
+                as Map<String, dynamic>;
+        if (receipt['id'] == test['id']) test['receipt'] = receipt;
+      } catch (_) {
+        // The server record is still useful if local storage is unavailable.
+      }
+    }
+    return tests;
+  }
+
   /// Starts a safe recovery once the authoritative repository container is
   /// ready. This is deliberately non-blocking for Flutter's first frame.
   Future<void> startBackgroundRecovery() async {
