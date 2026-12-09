@@ -8,7 +8,6 @@ import '../../../core/widgets/operation_card.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../schedule/widgets/shared_time_picker.dart';
 import '../../themes/base_camp/base_camp_retro_theme.dart';
-import '../../themes/base_camp/base_camp_retro_terminal.dart';
 import 'base_camp_status_style.dart';
 import 'sleep_score_gauge.dart';
 
@@ -160,12 +159,19 @@ class RecoveryCard extends StatelessWidget {
           if (sleepTimeUnmeasured)
             const _UnmeasuredValue(title: 'Sleep Score')
           else if (sleepType == SleepType.sleep)
-            _SleepScoreGauge(
-              key: ValueKey('status-sleep-score-hud-${sleepType.name}'),
-              title: "Sleep Score",
-              controller: sleepScoreController,
-              initiallyExpanded: initiallyExpanded,
-            )
+            isBaseCampStatus(context)
+                ? _BaseCampSleepScoreGauge(
+                    key: ValueKey('status-sleep-score-hud-${sleepType.name}'),
+                    title: 'Sleep Score',
+                    controller: sleepScoreController,
+                    initiallyExpanded: initiallyExpanded,
+                  )
+                : _SleepScoreGauge(
+                    key: ValueKey('status-sleep-score-hud-${sleepType.name}'),
+                    title: "Sleep Score",
+                    controller: sleepScoreController,
+                    initiallyExpanded: initiallyExpanded,
+                  )
           else ...[
             Row(
               children: [
@@ -344,6 +350,110 @@ class _SleepDurationOrbitalInputState
   }
 }
 
+class _BaseCampSleepScoreGauge extends StatefulWidget {
+  const _BaseCampSleepScoreGauge({
+    super.key,
+    required this.title,
+    required this.controller,
+    required this.initiallyExpanded,
+  });
+  final String title;
+  final TextEditingController controller;
+  final bool initiallyExpanded;
+  @override
+  State<_BaseCampSleepScoreGauge> createState() =>
+      _BaseCampSleepScoreGaugeState();
+}
+
+class _BaseCampSleepScoreGaugeState extends State<_BaseCampSleepScoreGauge> {
+  int _value = 80;
+  late bool _editing;
+  @override
+  void initState() {
+    super.initState();
+    _editing =
+        widget.initiallyExpanded ||
+        int.tryParse(widget.controller.text) == null;
+    _read();
+    widget.controller.addListener(_read);
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_read);
+    super.dispose();
+  }
+
+  void _read() {
+    final v = (int.tryParse(widget.controller.text) ?? _value).clamp(0, 100);
+    if (v != _value && mounted) setState(() => _value = v);
+  }
+
+  void _set(double v) =>
+      widget.controller.text = v.round().clamp(0, 100).toString();
+  void _step(int delta) => _set(_value + delta.toDouble());
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    if (!_editing && widget.controller.text.isNotEmpty) {
+      return _CollapsedRecoveryValue(
+        key: const ValueKey('status-sleep-score-collapsed'),
+        label: widget.title,
+        value: '$_value',
+        onTap: () => setState(() => _editing = true),
+      );
+    }
+    return Container(
+      height: 178,
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
+      decoration: BoxDecoration(
+        color: c.surfaceContainer,
+        border: Border.all(color: c.outline),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(widget.title, style: Theme.of(context).textTheme.labelMedium),
+          const SizedBox(height: 4),
+          BaseCampStatusLcdWindow(
+            key: const ValueKey('status-sleep-score-lcd-window'),
+            height: 48,
+            child: BaseCampStatusFittedReadout(
+              key: const ValueKey('status-sleep-score-lcd-readout'),
+              text: '$_value /100',
+              style: baseCampStatusReadoutStyle(
+                context,
+                Theme.of(context).textTheme.headlineLarge,
+                fontSize: 24,
+              ),
+            ),
+          ),
+          const SizedBox(height: 7),
+          BaseCampInstrumentGauge(
+            key: const ValueKey('status-sleep-score-ruler'),
+            position: _value / 100,
+            semanticLabel: 'Sleep score $_value',
+            onChanged: (normalized) => _set(normalized * 100),
+            markerKey: const ValueKey('status-sleep-score-marker'),
+          ),
+          const SizedBox(height: 8),
+          BaseCampStatusInstrumentControlRow(
+            decreaseKey: const ValueKey('status-sleep-score-minus'),
+            increaseKey: const ValueKey('status-sleep-score-plus'),
+            completeKey: const ValueKey('status-sleep-score-done'),
+            decreaseTooltip: 'Decrease sleep score',
+            increaseTooltip: 'Increase sleep score',
+            onDecrease: _value <= 0 ? null : () => _step(-1),
+            onIncrease: _value >= 100 ? null : () => _step(1),
+            onComplete: () => setState(() => _editing = false),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _SleepScoreGauge extends StatefulWidget {
   const _SleepScoreGauge({
     super.key,
@@ -412,13 +522,10 @@ class _SleepScoreGaugeState extends State<_SleepScoreGauge> {
         }
 
         final theme = Theme.of(context);
-        final colors = theme.colorScheme;
-        final baseCamp = isBaseCampStatus(context);
-        final numericStyle = baseCamp
-            ? baseCampStatusReadoutStyle(context, theme.textTheme.headlineLarge)
-            : (theme.textTheme.headlineLarge ?? const TextStyle()).copyWith(
-                fontFamily: 'ShareTechMono',
-              );
+        final numericStyle =
+            (theme.textTheme.headlineLarge ?? const TextStyle()).copyWith(
+              fontFamily: 'ShareTechMono',
+            );
         final numericReadout = Text.rich(
           key: const ValueKey('status-sleep-score-lcd-readout'),
           TextSpan(
@@ -436,41 +543,6 @@ class _SleepScoreGaugeState extends State<_SleepScoreGauge> {
           maxLines: 1,
           softWrap: false,
         );
-        final readout = baseCamp
-            ? BaseCampStatusLcdWindow(
-                key: const ValueKey('status-sleep-score-lcd-window'),
-                height: 48,
-                padding: const EdgeInsets.symmetric(horizontal: 5),
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final measure = TextPainter(
-                      text: TextSpan(
-                        style: numericReadout.style,
-                        children: [numericReadout.textSpan!],
-                      ),
-                      textDirection: Directionality.of(context),
-                      textScaler: MediaQuery.textScalerOf(context),
-                      maxLines: 1,
-                    )..layout();
-                    final scaleX = (constraints.maxWidth / measure.width).clamp(
-                      0.0,
-                      1.0,
-                    );
-                    measure.dispose();
-                    return OverflowBox(
-                      alignment: Alignment.centerLeft,
-                      minWidth: 0,
-                      maxWidth: double.infinity,
-                      child: Transform.scale(
-                        scaleX: scaleX,
-                        alignment: Alignment.centerLeft,
-                        child: numericReadout,
-                      ),
-                    );
-                  },
-                ),
-              )
-            : numericReadout;
         void complete() => setState(() => _editing = false);
         final controls = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -485,29 +557,16 @@ class _SleepScoreGaugeState extends State<_SleepScoreGauge> {
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                     child: Tooltip(
                       message: design.label,
-                      child: baseCamp
-                          ? BaseCampMechanicalButton(
-                              key: ValueKey(
-                                'status-sleep-score-gauge-${design.name}',
-                              ),
-                              selected: _design == design,
-                              onPressed: () => _selectGauge(design),
-                              width: 44,
-                              height: 40,
-                              child: Text(design.name.toUpperCase()),
-                            )
-                          : ChoiceChip(
-                              key: ValueKey(
-                                'status-sleep-score-gauge-${design.name}',
-                              ),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 2,
-                              ),
-                              label: Text(design.name.toUpperCase()),
-                              selected: _design == design,
-                              showCheckmark: false,
-                              onSelected: (_) => _selectGauge(design),
-                            ),
+                      child: ChoiceChip(
+                        key: ValueKey(
+                          'status-sleep-score-gauge-${design.name}',
+                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 2),
+                        label: Text(design.name.toUpperCase()),
+                        selected: _design == design,
+                        showCheckmark: false,
+                        onSelected: (_) => _selectGauge(design),
+                      ),
                     ),
                   ),
               ],
@@ -516,10 +575,7 @@ class _SleepScoreGaugeState extends State<_SleepScoreGauge> {
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                if (baseCamp)
-                  Expanded(child: readout)
-                else
-                  Flexible(child: readout),
+                Flexible(child: numericReadout),
                 const SizedBox(width: 8),
                 _stepButton(
                   context,
@@ -546,57 +602,29 @@ class _SleepScoreGaugeState extends State<_SleepScoreGauge> {
                   key: const ValueKey('status-sleep-score-display-gauge'),
                   design: _design,
                   score: score,
-                  palette: baseCamp
-                      ? BaseCampTerminalPaletteScope.of(context)
-                      : null,
                 ),
               ),
             ),
-            if (baseCamp)
-              BaseCampInstrumentGauge(
-                key: const ValueKey('status-sleep-score-ruler'),
-                position: score / 100,
-                semanticLabel: 'Sleep score $score',
-                onChanged: (value) => _set(value * 100),
-                markerKey: const ValueKey('status-sleep-score-marker'),
-              )
-            else
-              Slider(
-                key: const ValueKey('status-sleep-score-ruler'),
-                value: score.toDouble(),
-                max: 100,
-                divisions: 100,
-                semanticFormatterCallback: (value) =>
-                    'Sleep score ${value.round()}',
-                onChanged: _set,
-              ),
+            Slider(
+              key: const ValueKey('status-sleep-score-ruler'),
+              value: score.toDouble(),
+              max: 100,
+              divisions: 100,
+              semanticFormatterCallback: (value) =>
+                  'Sleep score ${value.round()}',
+              onChanged: _set,
+            ),
             Align(
               alignment: Alignment.centerRight,
-              child: baseCamp
-                  ? BaseCampStatusCompletionButton(
-                      key: const ValueKey('status-sleep-score-done'),
-                      width: 100,
-                      onPressed: complete,
-                    )
-                  : TextButton(
-                      key: const ValueKey('status-sleep-score-done'),
-                      onPressed: complete,
-                      child: const Text('完了'),
-                    ).actionableFeedback(role: ActionableFeedbackRole.cursor),
+              child: TextButton(
+                key: const ValueKey('status-sleep-score-done'),
+                onPressed: complete,
+                child: const Text('完了'),
+              ).actionableFeedback(role: ActionableFeedbackRole.cursor),
             ),
           ],
         );
-        return baseCamp
-            ? Container(
-                padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainer,
-                  border: Border.all(color: colors.outline),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: controls,
-              )
-            : controls;
+        return controls;
       },
     );
   }
@@ -609,19 +637,6 @@ class _SleepScoreGaugeState extends State<_SleepScoreGauge> {
     VoidCallback? onPressed,
   ) {
     final buttonKey = ValueKey('status-sleep-score-$key');
-    if (isBaseCampStatus(context)) {
-      return Tooltip(
-        message: tooltip,
-        child: BaseCampMechanicalButton(
-          key: buttonKey,
-          width: 44,
-          height: 44,
-          onPressed: onPressed,
-          padding: EdgeInsets.zero,
-          child: Icon(icon),
-        ),
-      );
-    }
     final colors = Theme.of(context).colorScheme;
     final enabled = onPressed != null;
     final radius = BorderRadius.circular(10);
