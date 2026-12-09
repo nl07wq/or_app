@@ -64,6 +64,14 @@ void main() {
       expect(controller.text, '7');
       await tester.tap(find.byKey(const Key('foot-pain-done')));
       await tester.pump();
+      final readout = tester.widget<Text>(
+        find.byKey(const Key('foot-pain-current-value')),
+      );
+      final span = readout.textSpan! as TextSpan;
+      expect(readout.style?.fontSize, 36);
+      expect((span.children!.single as TextSpan).style?.fontSize, 12);
+      expect(find.byKey(const Key('foot-pain-minus')), findsNothing);
+      expect(find.byKey(const Key('foot-pain-plus')), findsNothing);
       expect(find.text('LV.7 /10'), findsOneWidget);
       expect(find.byKey(const Key('foot-pain-scale')), findsNothing);
       await tester.tap(find.byKey(const Key('foot-pain-current-value-button')));

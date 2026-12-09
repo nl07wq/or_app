@@ -514,8 +514,12 @@ class _SleepScoreGaugeState extends State<_SleepScoreGauge> {
             ),
             const SizedBox(height: 8),
             Row(
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Expanded(child: readout),
+                if (baseCamp)
+                  Expanded(child: readout)
+                else
+                  Flexible(child: readout),
                 const SizedBox(width: 8),
                 _stepButton(
                   context,

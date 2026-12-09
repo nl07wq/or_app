@@ -79,6 +79,17 @@ void main() {
     expect((span.children!.single as TextSpan).style?.fontSize, 12);
     expect(tester.getRect(minus).right + 8, tester.getRect(plus).left);
     expect(tester.getRect(readout).right, lessThan(tester.getRect(minus).left));
+    final row = find.ancestor(of: minus, matching: find.byType(Row)).first;
+    final bounds = tester.getRect(row);
+    final groupLeft = tester
+        .getTopLeft(
+          find.byKey(const ValueKey('status-sleep-score-lcd-readout')),
+        )
+        .dx;
+    expect(
+      (groupLeft + tester.getRect(plus).right) / 2,
+      closeTo(bounds.center.dx, .1),
+    );
     final outline = tester.widget<Material>(
       find.descendant(of: plus, matching: find.byType(Material)),
     );

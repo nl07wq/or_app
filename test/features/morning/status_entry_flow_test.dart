@@ -233,6 +233,14 @@ void main() {
       await tester.ensureVisible(done);
       await tester.tap(done);
       await tester.pump();
+      final pain = find.byKey(const Key('foot-pain-scale'));
+      await tester.ensureVisible(pain);
+      final rail = tester.getRect(pain);
+      await tester.tapAt(
+        Offset(rail.left + 18 + (rail.width - 36) / 3, rail.center.dy),
+      );
+      await tester.pump();
+      expect(find.text('LV.4 /10'), findsOneWidget);
       await tester.ensureVisible(find.text('SAVE STATUS'));
       await tester.tap(find.text('SAVE STATUS'));
       await tester.pump();
@@ -254,6 +262,7 @@ void main() {
       final saved = await AppRepositoryRegistry.container.status
           .findByLocalDate('2026-08-15');
       expect(saved?.sleepScore, 59);
+      expect(saved?.footPain, 4);
       await tester.tap(find.text('NO'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));

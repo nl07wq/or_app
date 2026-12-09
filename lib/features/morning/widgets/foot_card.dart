@@ -113,15 +113,10 @@ class _FootCardState extends State<FootCard> {
                           style: TextStyle(fontWeight: FontWeight.bold),
                         ),
                       ),
-                      Text(
-                        _hasSelectedValue ? 'LV.$_selectedValue /10' : '未選択',
-                        key: const Key('foot-pain-current-value'),
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
-                          color: color,
-                          fontFamily: 'ShareTechMono',
-                        ),
+                      _painReadout(
+                        color,
+                        baseCamp: baseCamp,
+                        weight: FontWeight.w700,
                       ),
                       Icon(Icons.edit_outlined, size: 18, color: color),
                     ],
@@ -140,15 +135,10 @@ class _FootCardState extends State<FootCard> {
                       style: TextStyle(fontWeight: FontWeight.bold),
                     ),
                   ),
-                  Text(
-                    _hasSelectedValue ? 'LV.$_selectedValue /10' : '未選択',
-                    key: const Key('foot-pain-current-value'),
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w600,
-                      color: color,
-                      fontFamily: 'ShareTechMono',
-                    ),
+                  _painReadout(
+                    color,
+                    baseCamp: baseCamp,
+                    weight: FontWeight.w600,
                   ),
                 ],
               ),
@@ -160,6 +150,7 @@ class _FootCardState extends State<FootCard> {
               key: const Key('foot-pain-scale'),
               value: _hasSelectedValue ? _selectedValue : null,
               onChanged: _selectPainLevel,
+              segmented: !baseCamp,
             ),
 
             AppSpacing.gapMD,
@@ -178,6 +169,41 @@ class _FootCardState extends State<FootCard> {
             ),
           ],
         ],
+      ),
+    );
+  }
+
+  Widget _painReadout(
+    Color color, {
+    required bool baseCamp,
+    required FontWeight weight,
+  }) {
+    final style = TextStyle(
+      fontSize: 20,
+      fontWeight: weight,
+      color: color,
+      fontFamily: 'ShareTechMono',
+    );
+    const key = Key('foot-pain-current-value');
+    if (baseCamp || !_hasSelectedValue) {
+      return Text(
+        _hasSelectedValue ? 'LV.$_selectedValue /10' : '未選択',
+        key: key,
+        style: style,
+      );
+    }
+    return Text.rich(
+      key: key,
+      TextSpan(
+        text: 'LV.$_selectedValue',
+        children: const [
+          TextSpan(text: ' /10', style: TextStyle(fontSize: 12)),
+        ],
+      ),
+      style: style.copyWith(
+        fontSize: 36,
+        height: 1,
+        fontWeight: FontWeight.bold,
       ),
     );
   }
@@ -321,10 +347,12 @@ class _FootPainScale extends StatelessWidget {
     super.key,
     required this.value,
     required this.onChanged,
+    required this.segmented,
   });
 
   final int? value;
   final ValueChanged<int> onChanged;
+  final bool segmented;
 
   int _valueFor(Offset position, double width) {
     const inset = 18.0;
@@ -367,6 +395,7 @@ class _FootPainScale extends StatelessWidget {
               painter: _FootPainScalePainter(
                 value: value,
                 colors: Theme.of(context).colorScheme,
+                segmented: segmented,
               ),
             ),
           ),
@@ -377,13 +406,22 @@ class _FootPainScale extends StatelessWidget {
 }
 
 class _FootPainScalePainter extends CustomPainter {
-  const _FootPainScalePainter({required this.value, required this.colors});
+  const _FootPainScalePainter({
+    required this.value,
+    required this.colors,
+    required this.segmented,
+  });
 
   final int? value;
   final ColorScheme colors;
+  final bool segmented;
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (segmented) {
+      _paintSegments(canvas, size);
+      return;
+    }
     const inset = 18.0;
     final y = 22.0;
     final start = Offset(inset, y);
@@ -430,7 +468,45 @@ class _FootPainScalePainter extends CustomPainter {
     }
   }
 
+  void _paintSegments(Canvas canvas, Size size) {
+    const inset = 18.0;
+    final step = (size.width - 2 * inset) / 9;
+    final height = (size.width * 30 / 320).clamp(0.0, 30.0);
+    final paint = Paint();
+    for (var index = 0; index < 10; index++) {
+      final x = inset + index * step;
+      final active = index < (value ?? 0);
+      paint.color = active ? const Color(0xff91bcdf) : const Color(0xff29323c);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(
+            center: Offset(x, 8 + height / 2),
+            width: step * .74,
+            height: height,
+          ),
+          const Radius.circular(1),
+        ),
+        paint,
+      );
+      final label = TextPainter(
+        text: TextSpan(
+          text: '${index + 1}',
+          style: const TextStyle(
+            color: Color(0xffa4c9e6),
+            fontSize: 11,
+            fontFamily: 'ShareTechMono',
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      label.paint(canvas, Offset(x - label.width / 2, 40));
+      label.dispose();
+    }
+  }
+
   @override
   bool shouldRepaint(covariant _FootPainScalePainter oldDelegate) =>
-      oldDelegate.value != value || oldDelegate.colors != colors;
+      oldDelegate.value != value ||
+      oldDelegate.colors != colors ||
+      oldDelegate.segmented != segmented;
 }
