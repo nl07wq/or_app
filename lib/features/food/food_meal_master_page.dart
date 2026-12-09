@@ -548,7 +548,9 @@ class _FoodMealMasterEditorPageState extends State<FoodMealMasterEditorPage> {
       subtitle: Text(
         baseCamp
             ? quantity
-            : '${component.componentType.name.toUpperCase()} / $quantity',
+            : '${component.componentType.name.toUpperCase()} / '
+                  '${FoodNutritionFormatter.amount(component.quantity.value)} '
+                  '${FoodNutritionFormatter.quantityUnit(component.quantity.unit)}',
       ),
       onTap: locked ? null : () => _editQuantity(index),
       trailing: baseCamp ? Wrap(children: controls) : null,
