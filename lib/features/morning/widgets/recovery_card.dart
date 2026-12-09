@@ -414,28 +414,63 @@ class _SleepScoreGaugeState extends State<_SleepScoreGauge> {
         final theme = Theme.of(context);
         final colors = theme.colorScheme;
         final baseCamp = isBaseCampStatus(context);
+        final numericStyle = baseCamp
+            ? baseCampStatusReadoutStyle(context, theme.textTheme.headlineLarge)
+            : (theme.textTheme.headlineLarge ?? const TextStyle()).copyWith(
+                fontFamily: 'ShareTechMono',
+              );
+        final numericReadout = Text.rich(
+          key: const ValueKey('status-sleep-score-lcd-readout'),
+          TextSpan(
+            text: '$score',
+            children: const [
+              TextSpan(text: '/100', style: TextStyle(fontSize: 12)),
+            ],
+          ),
+          style: numericStyle.copyWith(
+            fontSize: 36,
+            height: 1,
+            fontWeight: FontWeight.bold,
+            textBaseline: TextBaseline.alphabetic,
+          ),
+          maxLines: 1,
+          softWrap: false,
+        );
         final readout = baseCamp
             ? BaseCampStatusLcdWindow(
                 key: const ValueKey('status-sleep-score-lcd-window'),
                 height: 48,
-                child: BaseCampStatusFittedReadout(
-                  key: const ValueKey('status-sleep-score-lcd-readout'),
-                  text: '$score /100',
-                  style: baseCampStatusReadoutStyle(
-                    context,
-                    theme.textTheme.headlineLarge,
-                    fontSize: 24,
-                  ),
+                padding: const EdgeInsets.symmetric(horizontal: 5),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final measure = TextPainter(
+                      text: TextSpan(
+                        style: numericReadout.style,
+                        children: [numericReadout.textSpan!],
+                      ),
+                      textDirection: Directionality.of(context),
+                      textScaler: MediaQuery.textScalerOf(context),
+                      maxLines: 1,
+                    )..layout();
+                    final scaleX = (constraints.maxWidth / measure.width).clamp(
+                      0.0,
+                      1.0,
+                    );
+                    measure.dispose();
+                    return OverflowBox(
+                      alignment: Alignment.centerLeft,
+                      minWidth: 0,
+                      maxWidth: double.infinity,
+                      child: Transform.scale(
+                        scaleX: scaleX,
+                        alignment: Alignment.centerLeft,
+                        child: numericReadout,
+                      ),
+                    );
+                  },
                 ),
               )
-            : Text(
-                '$score /100',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.headlineLarge?.copyWith(
-                  fontFamily: 'ShareTechMono',
-                  fontWeight: FontWeight.w800,
-                ),
-              );
+            : numericReadout;
         void complete() => setState(() => _editing = false);
         final controls = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -480,21 +515,21 @@ class _SleepScoreGaugeState extends State<_SleepScoreGauge> {
             const SizedBox(height: 8),
             Row(
               children: [
+                Expanded(child: readout),
+                const SizedBox(width: 8),
                 _stepButton(
                   context,
                   'minus',
                   'Decrease sleep score',
-                  '−',
+                  Icons.remove,
                   score > 0 ? () => _set(score - 1.0) : null,
                 ),
-                const SizedBox(width: 8),
-                Expanded(child: readout),
                 const SizedBox(width: 8),
                 _stepButton(
                   context,
                   'plus',
                   'Increase sleep score',
-                  '+',
+                  Icons.add,
                   score < 100 ? () => _set(score + 1.0) : null,
                 ),
               ],
@@ -566,7 +601,7 @@ class _SleepScoreGaugeState extends State<_SleepScoreGauge> {
     BuildContext context,
     String key,
     String tooltip,
-    String symbol,
+    IconData icon,
     VoidCallback? onPressed,
   ) {
     final buttonKey = ValueKey('status-sleep-score-$key');
@@ -579,17 +614,40 @@ class _SleepScoreGaugeState extends State<_SleepScoreGauge> {
           height: 44,
           onPressed: onPressed,
           padding: EdgeInsets.zero,
-          child: Icon(key == 'minus' ? Icons.remove : Icons.add),
+          child: Icon(icon),
         ),
       );
     }
-    return IconButton(
+    final colors = Theme.of(context).colorScheme;
+    final enabled = onPressed != null;
+    final radius = BorderRadius.circular(10);
+    return Tooltip(
       key: buttonKey,
-      tooltip: tooltip,
-      constraints: const BoxConstraints.tightFor(width: 44, height: 44),
-      onPressed: onPressed,
-      icon: Text(symbol, style: const TextStyle(fontSize: 22)),
-    ).actionableFeedback(role: ActionableFeedbackRole.cursor);
+      message: tooltip,
+      child: SizedBox.square(
+        dimension: 44,
+        child: Material(
+          color: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: radius,
+            side: BorderSide(
+              color: colors.primary.withValues(alpha: enabled ? .52 : .16),
+            ),
+          ),
+          child: InkWell(
+            onTap: onPressed,
+            borderRadius: radius,
+            child: Icon(
+              icon,
+              size: 19,
+              color: enabled
+                  ? colors.primary
+                  : colors.onSurface.withValues(alpha: .30),
+            ),
+          ),
+        ),
+      ),
+    ).actionableFeedback(enabled: enabled, role: ActionableFeedbackRole.cursor);
   }
 }
 

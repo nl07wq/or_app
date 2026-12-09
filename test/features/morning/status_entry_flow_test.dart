@@ -228,7 +228,7 @@ void main() {
       await tester.ensureVisible(plus);
       await tester.tap(plus);
       await tester.pump();
-      expect(find.text('59 /100'), findsOneWidget);
+      expect(find.text('59/100'), findsOneWidget);
       final done = find.byKey(const ValueKey('status-sleep-score-done'));
       await tester.ensureVisible(done);
       await tester.tap(done);

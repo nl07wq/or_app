@@ -68,16 +68,53 @@ void main() {
 
     expect(tester.getSize(minus).shortestSide, greaterThanOrEqualTo(44));
     expect(tester.getSize(plus).shortestSide, greaterThanOrEqualTo(44));
+    final readout = find.byKey(
+      const ValueKey('status-sleep-score-lcd-readout'),
+    );
+    final text = tester.widget<Text>(readout);
+    final span = text.textSpan! as TextSpan;
+    expect(text.style?.fontSize, 36);
+    expect(text.style?.fontWeight, FontWeight.bold);
+    expect(text.style?.fontFamily, 'ShareTechMono');
+    expect((span.children!.single as TextSpan).style?.fontSize, 12);
+    expect(tester.getRect(minus).right + 8, tester.getRect(plus).left);
+    expect(tester.getRect(readout).right, lessThan(tester.getRect(minus).left));
+    final outline = tester.widget<Material>(
+      find.descendant(of: plus, matching: find.byType(Material)),
+    );
+    final shape = outline.shape! as RoundedRectangleBorder;
+    expect(shape.borderRadius, BorderRadius.circular(10));
+    expect(shape.side.width, 1);
+    expect(outline.color, Colors.transparent);
+    final plusIcon = tester.widget<Icon>(
+      find.descendant(of: plus, matching: find.byType(Icon)),
+    );
+    expect(plusIcon.size, 19);
+    expect(plusIcon.icon, Icons.add);
     tester.widget<Slider>(slider).onChanged!(0);
     await tester.pump();
-    expect(tester.widget<IconButton>(minus).onPressed, isNull);
+    expect(
+      tester
+          .widget<InkWell>(
+            find.descendant(of: minus, matching: find.byType(InkWell)),
+          )
+          .onTap,
+      isNull,
+    );
     await tester.tap(plus);
     await tester.pump();
     expect(score.text, '1');
     expect(tester.widget<Slider>(slider).value, 1);
     tester.widget<Slider>(slider).onChanged!(100);
     await tester.pump();
-    expect(tester.widget<IconButton>(plus).onPressed, isNull);
+    expect(
+      tester
+          .widget<InkWell>(
+            find.descendant(of: plus, matching: find.byType(InkWell)),
+          )
+          .onTap,
+      isNull,
+    );
     await tester.tap(minus);
     await tester.pump();
     expect(tester.widget<Slider>(slider).value, 99);
@@ -85,7 +122,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('status-sleep-score-gauge-e')));
     await tester.pump();
     expect(score.text, '99');
-    expect(find.text('99 /100'), findsOneWidget);
+    expect(find.text('99/100'), findsOneWidget);
   });
 
   testWidgets('reference-scale painter raster matches all score checkpoints', (

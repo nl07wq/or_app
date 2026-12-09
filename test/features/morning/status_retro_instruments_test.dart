@@ -237,7 +237,7 @@ void main() {
     for (final value in <int>[1, 57, 99, 100]) {
       score.text = '$value';
       await tester.pump();
-      expect(find.text('$value /100'), findsOneWidget);
+      expect(find.text('$value/100'), findsOneWidget);
       final current = markerLeft();
       expect(current, greaterThanOrEqualTo(previous));
       previous = current;
