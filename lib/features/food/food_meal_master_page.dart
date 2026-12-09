@@ -2,11 +2,15 @@ import 'package:flutter/material.dart';
 
 import 'package:or_app/core/widgets/global_touch_ripple.dart';
 
+import '../../core/models/food_item.dart';
+import '../../core/models/meal_data.dart';
 import '../../core/state/app_initialization_state.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/widgets/operation_button.dart';
 import '../../core/widgets/operation_card.dart';
 import '../../core/widgets/operation_text_field.dart';
+import '../themes/base_camp/base_camp_presentation.dart';
+import '../themes/base_camp/widgets/base_camp_operation_panel.dart';
 import 'food_catalog_page.dart';
 import 'food_nutrition_formatter.dart';
 import 'models/food_catalog_models.dart';
@@ -17,6 +21,7 @@ import 'repository/food_catalog_repository.dart';
 import 'repository/food_meal_id_generator.dart';
 import 'repository/food_meal_master_repository.dart';
 import 'repository/food_recipe_repository.dart';
+import 'services/food_meal_master_expander.dart';
 import 'widgets/food_feature_chrome.dart';
 
 class FoodMealMasterEditorPage extends StatefulWidget {
@@ -49,6 +54,8 @@ class _FoodMealMasterEditorPageState extends State<FoodMealMasterEditorPage> {
   Map<String, FoodCatalogEntry> _foods = const {};
   Map<String, FoodRecipeDefinition> _recipes = const {};
   bool _saving = false;
+  bool _loadingSources = true;
+  bool _sourcesFailed = false;
   String? _error;
 
   DateTime get _now => (widget.now ?? DateTime.now)().toUtc();
@@ -61,7 +68,10 @@ class _FoodMealMasterEditorPageState extends State<FoodMealMasterEditorPage> {
     if (meal != null) {
       _name.text = meal.name;
       _memo.text = meal.memo ?? '';
-      _components.addAll(meal.components);
+      _components.addAll(
+        meal.components.toList()
+          ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder)),
+      );
     }
     _loadSources();
   }
@@ -76,15 +86,23 @@ class _FoodMealMasterEditorPageState extends State<FoodMealMasterEditorPage> {
       setState(() {
         _foods = {
           for (final value in values[0] as List<FoodCatalogEntry>)
-            value.foodId: value,
+            if (!value.isArchived) value.foodId: value,
         };
         _recipes = {
           for (final value in values[1] as List<FoodRecipeDefinition>)
             if (!value.isArchived) value.recipeId: value,
         };
+        _loadingSources = false;
       });
     } catch (_) {
-      if (mounted) setState(() => _error = 'MEAL SOURCES LOAD FAILED');
+      if (mounted) {
+        setState(() {
+          _loadingSources = false;
+          _sourcesFailed = true;
+          _foods = {};
+          _recipes = {};
+        });
+      }
     }
   }
 
@@ -138,6 +156,8 @@ class _FoodMealMasterEditorPageState extends State<FoodMealMasterEditorPage> {
     final quantity = await _chooseQuantity(name, initial);
     if (quantity == null || !mounted) return;
     setState(() {
+      if (source is FoodCatalogEntry) _foods[source.foodId] = source;
+      if (source is FoodRecipeDefinition) _recipes[source.recipeId] = source;
       _components.add(
         FoodMealMasterComponent(
           componentId: _id(),
@@ -155,12 +175,14 @@ class _FoodMealMasterEditorPageState extends State<FoodMealMasterEditorPage> {
   Future<FoodQuantityDefinition?> _chooseQuantity(
     String name,
     FoodQuantityDefinition initial,
-  ) {
+  ) async {
     final controller = TextEditingController(
       text: FoodNutritionFormatter.amount(initial.value),
     );
-    return showDialog<FoodQuantityDefinition>(
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final route = DialogRoute<FoodQuantityDefinition>(
       context: context,
+      themes: InheritedTheme.capture(from: context, to: navigator.context),
       builder: (context) => AlertDialog(
         title: Text(name),
         content: OperationTextField(
@@ -181,7 +203,12 @@ class _FoodMealMasterEditorPageState extends State<FoodMealMasterEditorPage> {
               if (value != null && value.isFinite && value > 0) {
                 Navigator.pop(
                   context,
-                  FoodQuantityDefinition(value: value, unit: initial.unit),
+                  FoodQuantityDefinition(
+                    value: value,
+                    unit: initial.unit,
+                    basisValue: initial.basisValue,
+                    basisUnit: initial.basisUnit,
+                  ),
                 );
               }
             },
@@ -189,7 +216,11 @@ class _FoodMealMasterEditorPageState extends State<FoodMealMasterEditorPage> {
           ).actionableFeedback(),
         ],
       ),
-    ).whenComplete(controller.dispose);
+    );
+    final result = await navigator.push(route);
+    await route.completed;
+    controller.dispose();
+    return result;
   }
 
   Future<void> _editQuantity(int index) async {
@@ -217,7 +248,7 @@ class _FoodMealMasterEditorPageState extends State<FoodMealMasterEditorPage> {
   }
 
   Future<void> _save() async {
-    if (_saving) return;
+    if (_saving || appInitializationController.value.isReadOnly) return;
     final name = _name.text.trim();
     if (name.isEmpty || _components.isEmpty) {
       ActionableFeedbackRegion.resolveDeferred(
@@ -248,6 +279,20 @@ class _FoodMealMasterEditorPageState extends State<FoodMealMasterEditorPage> {
       _error = null;
     });
     try {
+      for (final (index, component) in meal.components.indexed) {
+        final foodId = component.foodReferenceId;
+        final recipeId = component.recipeReferenceId;
+        FoodMealMasterExpander.validateComponent(
+          component,
+          food: foodId == null
+              ? null
+              : await widget.catalogRepository.readById(foodId),
+          recipe: recipeId == null
+              ? null
+              : await widget.recipeRepository.readById(recipeId),
+          index: index,
+        );
+      }
       if (initial == null) {
         await widget.repository.create(meal);
       } else {
@@ -259,12 +304,16 @@ class _FoodMealMasterEditorPageState extends State<FoodMealMasterEditorPage> {
         );
         Navigator.pop(context, true);
       }
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
         ActionableFeedbackRegion.resolveDeferred(
           ActionableFeedbackResult.unavailable,
         );
-        setState(() => _error = 'MEAL SAVE FAILED');
+        setState(
+          () => _error = error is FoodMealMasterExpansionException
+              ? error.toString()
+              : 'MEAL SAVE FAILED',
+        );
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -273,9 +322,36 @@ class _FoodMealMasterEditorPageState extends State<FoodMealMasterEditorPage> {
 
   Future<void> _archive() async {
     final meal = widget.initialMeal;
-    if (meal == null) return;
-    await widget.repository.archive(meal.mealMasterId);
-    if (mounted) Navigator.pop(context, true);
+    if (meal == null ||
+        _saving ||
+        appInitializationController.value.isReadOnly) {
+      return;
+    }
+    final confirmed = await showBaseCampOperationConfirmation(
+      context,
+      title: 'DELETE MEAL',
+      message:
+          'This removes the saved meal set. Past food records and source foods and recipes are kept.',
+      confirmLabel: 'DELETE',
+    );
+    if (!mounted ||
+        !confirmed ||
+        _saving ||
+        appInitializationController.value.isReadOnly) {
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.repository.archive(meal.mealMasterId);
+      if (mounted) Navigator.pop(context, true);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'MEAL DELETE FAILED');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   String _componentName(FoodMealMasterComponent component) =>
@@ -289,6 +365,20 @@ class _FoodMealMasterEditorPageState extends State<FoodMealMasterEditorPage> {
   @override
   Widget build(BuildContext context) {
     final readOnly = appInitializationController.value.isReadOnly;
+    final baseCamp = BaseCampPresentation.isActive(context);
+    final previews = [
+      for (final (index, component) in _components.indexed)
+        baseCamp || _loadingSources ? null : _preview(index, component),
+    ];
+    final total = previews.isEmpty || previews.any((item) => item == null)
+        ? null
+        : MealData(
+            id: '',
+            date: '',
+            mealType: '',
+            items: previews.cast<FoodItem>(),
+            memo: '',
+          );
     return FoodFeatureScaffold(
       appBar: foodFeatureAppBar(
         leading: const ActionableBackButton(),
@@ -310,53 +400,19 @@ class _FoodMealMasterEditorPageState extends State<FoodMealMasterEditorPage> {
             maxLines: 3,
           ),
           AppSpacing.gapLG,
-          Text('ITEMS', style: Theme.of(context).textTheme.titleSmall),
+          Text(
+            baseCamp ? 'ITEMS' : 'MEAL ITEMS (${_components.length})',
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
           AppSpacing.gapSM,
-          for (var index = 0; index < _components.length; index++) ...[
-            OperationCard(
-              child: ListTile(
-                key: ValueKey('meal-master-component-$index'),
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(
-                  _components[index].componentType ==
-                          FoodMealMasterComponentType.food
-                      ? Icons.restaurant_outlined
-                      : Icons.menu_book_outlined,
-                ),
-                title: Text(_componentName(_components[index])),
-                subtitle: Text(
-                  FoodNutritionFormatter.compactQuantity(
-                    _components[index].quantity,
-                  ),
-                ),
-                onTap: readOnly ? null : () => _editQuantity(index),
-                trailing: Wrap(
-                  spacing: 0,
-                  children: [
-                    IconButton(
-                      tooltip: 'MOVE UP',
-                      onPressed: readOnly || index == 0
-                          ? null
-                          : () => _move(index, -1),
-                      icon: const Icon(Icons.arrow_upward),
-                    ).actionableFeedback(),
-                    IconButton(
-                      tooltip: 'MOVE DOWN',
-                      onPressed: readOnly || index == _components.length - 1
-                          ? null
-                          : () => _move(index, 1),
-                      icon: const Icon(Icons.arrow_downward),
-                    ).actionableFeedback(),
-                    IconButton(
-                      tooltip: 'REMOVE',
-                      onPressed: readOnly
-                          ? null
-                          : () => setState(() => _components.removeAt(index)),
-                      icon: const Icon(Icons.remove_circle_outline),
-                    ).actionableFeedback(),
-                  ],
-                ),
-              ).actionableFeedback(enabled: !readOnly),
+          if (_sourcesFailed) const Text('MEAL SOURCES LOAD FAILED'),
+          for (final (index, component) in _components.indexed) ...[
+            _componentCard(
+              index,
+              component,
+              previews[index],
+              baseCamp,
+              readOnly || _saving,
             ),
             AppSpacing.gapSM,
           ],
@@ -364,8 +420,37 @@ class _FoodMealMasterEditorPageState extends State<FoodMealMasterEditorPage> {
             key: const ValueKey('meal-master-add-component'),
             icon: Icons.add,
             text: 'ADD FOOD / RECIPE',
-            onPressed: readOnly || _saving ? null : _addComponent,
+            onPressed: readOnly || _saving || _loadingSources
+                ? null
+                : _addComponent,
           ),
+          if (!baseCamp) ...[
+            AppSpacing.gapLG,
+            OperationCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'MEAL TOTAL',
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  AppSpacing.gapSM,
+                  Text(
+                    _loadingSources
+                        ? 'LOADING MEAL TOTAL'
+                        : total == null
+                        ? 'MEAL TOTAL UNAVAILABLE'
+                        : _nutrition(
+                            total.calories,
+                            total.protein,
+                            total.fat,
+                            total.carbohydrate,
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           if (_error != null) ...[
             AppSpacing.gapSM,
             Text(
@@ -387,13 +472,119 @@ class _FoodMealMasterEditorPageState extends State<FoodMealMasterEditorPage> {
             OperationButton(
               key: const ValueKey('meal-master-archive'),
               icon: Icons.archive_outlined,
-              text: 'ARCHIVE MEAL',
+              text: baseCamp ? 'ARCHIVE MEAL' : 'DELETE MEAL',
               role: OperationActionRole.danger,
               onPressed: readOnly || _saving ? null : _archive,
             ),
           ],
         ],
       ),
+    );
+  }
+
+  FoodItem? _preview(int index, FoodMealMasterComponent component) {
+    try {
+      return FoodMealMasterExpander.expandComponent(
+        component,
+        food: _foods[component.foodReferenceId],
+        recipe: _recipes[component.recipeReferenceId],
+        index: index,
+      );
+    } on FoodMealMasterExpansionException {
+      return null;
+    }
+  }
+
+  String _nutrition(
+    double calories,
+    double protein,
+    double fat,
+    double carbs,
+  ) => [calories, protein, fat, carbs].every((value) => value.isFinite)
+      ? '${FoodNutritionFormatter.calories(calories)} kcal'
+            '  P ${FoodNutritionFormatter.macro(protein)} g'
+            '  F ${FoodNutritionFormatter.macro(fat)} g'
+            '  C ${FoodNutritionFormatter.macro(carbs)} g'
+      : 'NUTRITION UNAVAILABLE';
+
+  Widget _componentCard(
+    int index,
+    FoodMealMasterComponent component,
+    FoodItem? preview,
+    bool baseCamp,
+    bool locked,
+  ) {
+    final quantity = FoodNutritionFormatter.compactQuantity(component.quantity);
+    final controls = [
+      IconButton(
+        tooltip: 'MOVE UP',
+        onPressed: locked || index == 0 ? null : () => _move(index, -1),
+        icon: const Icon(Icons.arrow_upward),
+      ).actionableFeedback(),
+      IconButton(
+        tooltip: 'MOVE DOWN',
+        onPressed: locked || index == _components.length - 1
+            ? null
+            : () => _move(index, 1),
+        icon: const Icon(Icons.arrow_downward),
+      ).actionableFeedback(),
+      IconButton(
+        tooltip: 'REMOVE',
+        onPressed: locked
+            ? null
+            : () => setState(() => _components.removeAt(index)),
+        icon: const Icon(Icons.remove_circle_outline),
+      ).actionableFeedback(),
+    ];
+    final tile = ListTile(
+      key: ValueKey('meal-master-component-$index'),
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(
+        component.componentType == FoodMealMasterComponentType.food
+            ? Icons.restaurant_outlined
+            : Icons.menu_book_outlined,
+      ),
+      title: Text(_componentName(component)),
+      subtitle: Text(
+        baseCamp
+            ? quantity
+            : '${component.componentType.name.toUpperCase()} / $quantity',
+      ),
+      onTap: locked ? null : () => _editQuantity(index),
+      trailing: baseCamp ? Wrap(children: controls) : null,
+    ).actionableFeedback(enabled: !locked);
+    return OperationCard(
+      key: ValueKey(component.componentId),
+      child: baseCamp
+          ? tile
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                tile,
+                Text(
+                  _loadingSources
+                      ? 'LOADING NUTRITION'
+                      : preview == null
+                      ? 'NUTRITION UNAVAILABLE'
+                      : _nutrition(
+                          preview.totalCalories,
+                          preview.totalProtein,
+                          preview.totalFat,
+                          preview.totalCarbohydrate,
+                        ),
+                ),
+                Wrap(
+                  children: [
+                    IconButton(
+                      tooltip: 'EDIT QUANTITY',
+                      onPressed: locked ? null : () => _editQuantity(index),
+                      icon: const Icon(Icons.edit_outlined),
+                    ).actionableFeedback(),
+                    ...controls,
+                  ],
+                ),
+              ],
+            ),
     );
   }
 

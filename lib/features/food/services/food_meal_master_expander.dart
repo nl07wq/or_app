@@ -45,35 +45,18 @@ class FoodMealMasterExpander {
     final units = <FoodQuantityUnit>[];
     for (var index = 0; index < components.length; index++) {
       final component = components[index];
-      switch (component.componentType) {
-        case FoodMealMasterComponentType.food:
-          final food = await foods.readById(component.foodReferenceId!);
-          if (food == null || food.isArchived) {
-            throw FoodMealMasterExpansionException(
-              '${index + 1} FOOD ${component.foodReferenceId}',
-            );
-          }
-          if (food.baseQuantity.unit != component.quantity.unit) {
-            throw FoodMealMasterExpansionException(
-              '${index + 1} ${food.name} UNIT MISMATCH',
-            );
-          }
-          items.add(_foodItem(food, component.quantity));
-          foodSources.add(food);
-          recipeSources.add(null);
-          units.add(component.quantity.unit);
-        case FoodMealMasterComponentType.recipe:
-          final recipe = await recipes.readById(component.recipeReferenceId!);
-          if (recipe == null || recipe.isArchived) {
-            throw FoodMealMasterExpansionException(
-              '${index + 1} RECIPE ${component.recipeReferenceId}',
-            );
-          }
-          items.add(_recipeItem(recipe, component.quantity));
-          foodSources.add(null);
-          recipeSources.add(recipe);
-          units.add(component.quantity.unit);
-      }
+      final food = component.foodReferenceId == null
+          ? null
+          : await foods.readById(component.foodReferenceId!);
+      final recipe = component.recipeReferenceId == null
+          ? null
+          : await recipes.readById(component.recipeReferenceId!);
+      items.add(
+        expandComponent(component, food: food, recipe: recipe, index: index),
+      );
+      foodSources.add(food);
+      recipeSources.add(recipe);
+      units.add(component.quantity.unit);
     }
     return FoodMealMasterExpansion(
       items: List.unmodifiable(items),
@@ -81,6 +64,65 @@ class FoodMealMasterExpander {
       recipeSources: List.unmodifiable(recipeSources),
       quantityUnits: List.unmodifiable(units),
     );
+  }
+
+  static void validateComponent(
+    FoodMealMasterComponent component, {
+    required FoodCatalogEntry? food,
+    required FoodRecipeDefinition? recipe,
+    required int index,
+  }) {
+    final unit = component.quantity.unit;
+    switch (component.componentType) {
+      case FoodMealMasterComponentType.food:
+        if (food == null || food.isArchived) {
+          throw FoodMealMasterExpansionException(
+            '${index + 1} FOOD ${component.foodReferenceId}',
+          );
+        }
+        if (food.baseQuantity.unit != unit) {
+          throw FoodMealMasterExpansionException(
+            '${index + 1} ${food.name} UNIT MISMATCH',
+          );
+        }
+      case FoodMealMasterComponentType.recipe:
+        if (recipe == null || recipe.isArchived) {
+          throw FoodMealMasterExpansionException(
+            '${index + 1} RECIPE ${component.recipeReferenceId}',
+          );
+        }
+        if (unit != FoodQuantityUnit.serving &&
+            unit != recipe.yieldQuantity.unit) {
+          throw FoodMealMasterExpansionException(
+            '${index + 1} ${recipe.name} UNIT MISMATCH',
+          );
+        }
+    }
+  }
+
+  static FoodItem expandComponent(
+    FoodMealMasterComponent component, {
+    required FoodCatalogEntry? food,
+    required FoodRecipeDefinition? recipe,
+    required int index,
+  }) {
+    validateComponent(component, food: food, recipe: recipe, index: index);
+    final item = switch (component.componentType) {
+      FoodMealMasterComponentType.food => _foodItem(food!, component.quantity),
+      FoodMealMasterComponentType.recipe => _recipeItem(
+        recipe!,
+        component.quantity,
+      ),
+    };
+    if (![
+      item.totalCalories,
+      item.totalProtein,
+      item.totalFat,
+      item.totalCarbohydrate,
+    ].every((value) => value.isFinite)) {
+      throw FoodMealMasterExpansionException('${item.name} NUTRITION');
+    }
+    return item;
   }
 
   static FoodItem _foodItem(
@@ -145,9 +187,6 @@ class FoodMealMasterExpander {
     FoodQuantityDefinition quantity,
   ) {
     if (quantity.unit == FoodQuantityUnit.serving) return quantity.value;
-    if (quantity.unit != recipe.yieldQuantity.unit) {
-      throw FoodMealMasterExpansionException('${recipe.name} UNIT MISMATCH');
-    }
     final perServing = recipe.yieldQuantity.value / (recipe.servingCount ?? 1);
     return quantity.value / perServing;
   }

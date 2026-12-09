@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:or_app/core/models/meal_data.dart';
+import 'package:or_app/core/widgets/presentation_capabilities.dart';
 import 'package:or_app/data/indexed_db/indexed_db_store_names.dart';
 import 'package:or_app/features/food/models/food_catalog_models.dart';
 import 'package:or_app/features/food/models/food_meal_master_models.dart';
@@ -175,9 +176,7 @@ void main() {
         ),
       ),
     );
-    await tester.tap(
-      find.byKey(const ValueKey('food-entry-tab-databaseMeal')),
-    );
+    await tester.tap(find.byKey(const ValueKey('food-entry-tab-databaseMeal')));
     await tester.pumpAndSettle();
     await tester.tap(
       find.byKey(const ValueKey('food-entry-inline-meal-$_mealId')),
@@ -192,7 +191,104 @@ void main() {
     expect(find.text('朝食レシピ'), findsOneWidget);
   });
 
-  for (final width in [320.0, 390.0, 900.0, 1280.0]) {
+  testWidgets('manage a meal through the database and preserve its identity', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 1350);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final database = FakeIndexedDbDatabase();
+    final foods = IndexedDbFoodCatalogRepository(database);
+    final recipes = IndexedDbFoodRecipeRepository(database);
+    final meals = IndexedDbFoodMealMasterRepository(database);
+    await foods.create(_food(timestamp));
+    await recipes.create(_recipe(timestamp));
+
+    Future<void> tap(Finder target) async {
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    Finder key(String value) => find.byKey(ValueKey(value));
+    Future<void> quantity(String value) async {
+      await tester.enterText(key('meal-master-component-quantity'), value);
+      await tap(find.text('APPLY'));
+      expect(tester.takeException(), isNull);
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FoodCatalogPage(
+          repository: foods,
+          recipeRepository: recipes,
+          mealRepository: meals,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tap(find.text('MEAL'));
+    await tap(key('food-catalog-add'));
+    await tester.enterText(key('meal-master-name'), 'Fixture Meal');
+
+    await tap(key('meal-master-add-component'));
+    expect(find.text('MEAL'), findsNothing);
+    await tap(find.text(_food(timestamp).name));
+    await quantity('2.5');
+
+    await tap(key('meal-master-add-component'));
+    await tap(find.text('RECIPE'));
+    await tap(find.text(_recipe(timestamp).name));
+    await quantity('0.5');
+
+    expect(find.text('MEAL ITEMS (2)'), findsOneWidget);
+    expect(find.text('240 kcal  P 22.8 g  F 18.6 g  C 0.6 g'), findsOneWidget);
+    await tap(key('meal-master-save'));
+    final initial = (await meals.list()).single;
+    expect(initial.components.map((item) => item.quantity.value), [2.5, 0.5]);
+
+    await tap(key('food-meal-master-${initial.mealMasterId}'));
+    await tester.enterText(key('meal-master-name'), 'Updated Fixture Meal');
+    await tap(key('meal-master-component-0'));
+    await quantity('3.25');
+    await tap(
+      find.descendant(
+        of: find.byKey(ValueKey(initial.components.first.componentId)),
+        matching: find.byTooltip('MOVE DOWN'),
+      ),
+    );
+    await tap(key('meal-master-save'));
+
+    final updated = (await meals.list()).single;
+    expect(updated.mealMasterId, initial.mealMasterId);
+    expect(updated.createdAt, initial.createdAt);
+    expect(updated.name, 'Updated Fixture Meal');
+    expect(
+      updated.components.map((item) => item.componentId),
+      initial.components.reversed.map((item) => item.componentId),
+    );
+    expect(updated.components.map((item) => item.quantity.value), [0.5, 3.25]);
+
+    await tap(key('food-meal-master-${initial.mealMasterId}'));
+    await tap(key('meal-master-archive'));
+    await tap(find.text('CANCEL'));
+    expect((await meals.readById(initial.mealMasterId))!.isArchived, isFalse);
+    await tap(key('meal-master-archive'));
+    await tap(find.text('DELETE'));
+    expect((await meals.readById(initial.mealMasterId))!.isArchived, isTrue);
+    expect(find.text('MEAL NOT FOUND'), findsOneWidget);
+    expect(
+      (await foods.readById(_foodId))!.toJson(),
+      _food(timestamp).toJson(),
+    );
+    expect(
+      (await recipes.readById(_recipeId))!.toJson(),
+      _recipe(timestamp).toJson(),
+    );
+  });
+
+  for (final width in [320.0, 375.0, 390.0, 430.0, 900.0, 1280.0]) {
     testWidgets('MEAL list and editor have no overflow at ${width.toInt()}px', (
       tester,
     ) async {
@@ -254,6 +350,11 @@ void main() {
       if (width <= 390) {
         await tester.pumpWidget(
           MaterialApp(
+            builder: (_, child) => PresentationCapabilities(
+              decorativeEffects: false,
+              staticAppBar: true,
+              child: child!,
+            ),
             home: FoodCatalogPage(
               repository: foods,
               recipeRepository: recipes,

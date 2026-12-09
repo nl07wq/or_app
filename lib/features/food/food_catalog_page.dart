@@ -313,7 +313,10 @@ class _FoodCatalogPageState extends State<FoodCatalogPage> {
             : 'FOOD DATABASE',
       ),
       floatingActionButton:
-          widget.selectionMode || appInitializationController.value.isReadOnly
+          widget.selectionMode ||
+              appInitializationController.value.isReadOnly ||
+              (_view == _FoodDatabaseView.meal &&
+                  !BaseCampPresentation.isActive(context))
           ? null
           : FloatingActionButton.extended(
               key: const ValueKey('food-catalog-add'),
@@ -380,6 +383,21 @@ class _FoodCatalogPageState extends State<FoodCatalogPage> {
                 onChanged: (_) => setState(() {}),
               ),
               AppSpacing.gapMD,
+              if (_view == _FoodDatabaseView.meal &&
+                  !widget.selectionMode &&
+                  !appInitializationController.value.isReadOnly &&
+                  !BaseCampPresentation.isActive(context)) ...[
+                SizedBox(
+                  width: double.infinity,
+                  child: OperationButton(
+                    key: const ValueKey('food-catalog-add'),
+                    icon: Icons.add,
+                    text: 'CREATE MEAL',
+                    onPressed: _openMealEditor,
+                  ),
+                ),
+                AppSpacing.gapMD,
+              ],
               Expanded(child: _body()),
             ],
           ],

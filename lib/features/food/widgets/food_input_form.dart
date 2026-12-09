@@ -1479,10 +1479,22 @@ class _FoodInputFormState extends State<FoodInputForm> {
     if (_addingDatabaseItem) return;
     setState(() => _addingDatabaseItem = true);
     try {
+      final repositories = AppRepositoryRegistry.container;
+      final current = await repositories.foodMealMasters.readById(
+        meal.mealMasterId,
+      );
+      if (!mounted) return;
+      if (current == null || current.isArchived) {
+        setState(() {
+          _mealDiscoveryFuture = null;
+          inputError = 'MEAL NOT AVAILABLE';
+        });
+        return;
+      }
       final expansion = await FoodMealMasterExpander(
-        foods: AppRepositoryRegistry.container.foodCatalog,
-        recipes: AppRepositoryRegistry.container.foodRecipes,
-      ).expand(meal);
+        foods: repositories.foodCatalog,
+        recipes: repositories.foodRecipes,
+      ).expand(current);
       if (!mounted) return;
       setState(() {
         _appendItems(
@@ -1496,6 +1508,8 @@ class _FoodInputFormState extends State<FoodInputForm> {
       });
     } on FoodMealMasterExpansionException catch (error) {
       if (mounted) setState(() => inputError = error.toString());
+    } catch (_) {
+      if (mounted) setState(() => inputError = 'MEAL LOAD FAILED');
     } finally {
       if (mounted) setState(() => _addingDatabaseItem = false);
     }
@@ -1905,6 +1919,7 @@ class _FoodInputFormState extends State<FoodInputForm> {
     GlobalTouchRipple.previewFeedback(TouchFeedbackSound.cursor);
     setState(() {
       _inputMode = mode;
+      if (mode == _FoodEntryInputMode.databaseMeal) _mealDiscoveryFuture = null;
       inputError = null;
     });
   }
