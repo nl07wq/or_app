@@ -208,7 +208,7 @@ void main() {
     },
   );
 
-  testWidgets('BASE CAMP sleep score uses fixed 0-100 LCD ruler', (
+  testWidgets('BASE CAMP sleep score uses a fine 0-100 LCD ruler', (
     tester,
   ) async {
     final sleep = TextEditingController(text: '7:00');
@@ -250,7 +250,9 @@ void main() {
     expect(score.text, '100');
     final gauge = find.byKey(const ValueKey('status-sleep-score-ruler'));
     final rect = tester.getRect(gauge);
-    await tester.tapAt(Offset(rect.left + rect.width * .57, rect.center.dy));
+    await tester.tapAt(
+      Offset(rect.left + 7 + (rect.width - 14) * .57, rect.center.dy),
+    );
     await tester.pump();
     expect(score.text, '57');
     expect(tester.takeException(), isNull);
@@ -624,11 +626,6 @@ void main() {
             'status-body-fat-plus',
             'status-body-fat-done',
           ),
-          (
-            'status-sleep-score-minus',
-            'status-sleep-score-plus',
-            'status-sleep-score-done',
-          ),
           ('foot-pain-minus', 'foot-pain-plus', 'foot-pain-done'),
         ]) {
           final minus = tester.getRect(find.byKey(ValueKey(keys.$1)));
@@ -641,6 +638,19 @@ void main() {
           expect(done.left - plus.right, 8);
           expect(done.right - minus.left, 212);
         }
+        for (final step in ['minus', 'plus']) {
+          expect(
+            tester.getSize(find.byKey(ValueKey('status-sleep-score-$step'))),
+            const Size(44, 44),
+          );
+        }
+        final ruler = tester.getRect(
+          find.byKey(const ValueKey('status-sleep-score-ruler')),
+        );
+        final done = tester.getRect(
+          find.byKey(const ValueKey('status-sleep-score-done')),
+        );
+        expect(done.top, greaterThanOrEqualTo(ruler.bottom));
         expect(find.byIcon(Icons.lock_outline), findsNWidgets(4));
         expect(tester.takeException(), isNull);
       });

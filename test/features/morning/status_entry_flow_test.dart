@@ -209,9 +209,30 @@ void main() {
   );
 
   testWidgets(
-    'first STATUS save offers DAILY BRIEF and NO follows normal flow',
+    'first STATUS save persists edited sleep score and offers DAILY BRIEF',
     (tester) async {
       await _pumpEntry(tester);
+      final collapsed = find.byKey(
+        const ValueKey('status-sleep-score-collapsed'),
+      );
+      if (collapsed.evaluate().isNotEmpty) {
+        await tester.ensureVisible(collapsed);
+        await tester.tap(collapsed);
+        await tester.pump();
+      }
+      final slider = find.byKey(const ValueKey('status-sleep-score-ruler'));
+      await tester.ensureVisible(slider);
+      tester.widget<Slider>(slider).onChanged!(58);
+      await tester.pump();
+      final plus = find.byKey(const ValueKey('status-sleep-score-plus'));
+      await tester.ensureVisible(plus);
+      await tester.tap(plus);
+      await tester.pump();
+      expect(find.text('59 /100'), findsOneWidget);
+      final done = find.byKey(const ValueKey('status-sleep-score-done'));
+      await tester.ensureVisible(done);
+      await tester.tap(done);
+      await tester.pump();
       await tester.ensureVisible(find.text('SAVE STATUS'));
       await tester.tap(find.text('SAVE STATUS'));
       await tester.pump();
@@ -230,6 +251,9 @@ void main() {
         isNotNull,
       );
 
+      final saved = await AppRepositoryRegistry.container.status
+          .findByLocalDate('2026-08-15');
+      expect(saved?.sleepScore, 59);
       await tester.tap(find.text('NO'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
