@@ -160,6 +160,10 @@ export class NotificationProfile extends DurableObject<Env> {
       if (!projectionColumns.some((column) => column.name === 'end_date')) {
         sql.exec('ALTER TABLE projections ADD COLUMN end_date TEXT');
       }
+      sql.exec(`CREATE TABLE IF NOT EXISTS native_reminder_handoff (
+        installation_id TEXT NOT NULL, projection_id TEXT NOT NULL,
+        trigger_at INTEGER NOT NULL,
+        PRIMARY KEY(installation_id, projection_id))`);
       sql.exec(`CREATE TABLE IF NOT EXISTS notification_diagnostics (
         id TEXT PRIMARY KEY, installation_id TEXT NOT NULL, variant TEXT NOT NULL,
         created_at INTEGER NOT NULL, trigger_at INTEGER NOT NULL,
@@ -228,6 +232,8 @@ export class NotificationProfile extends DurableObject<Env> {
       }
       const subscription = url.pathname.match(/^\/installations\/([^/]+)\/subscription$/);
       if (subscription) return this.subscription(request, decodeURIComponent(subscription[1]));
+      const native = url.pathname.match(/^\/installations\/([^/]+)\/native-reminder$/);
+      if (native && request.method === 'PUT') return this.nativeReminder(request, native[1]);
       const diagnostics = url.pathname.match(/^\/installations\/([^/]+)\/diagnostics$/);
       if (diagnostics) return this.diagnostics(request, diagnostics[1]);
       if (url.pathname === '/projections/reconcile' && request.method === 'PUT') return this.reconcile(request);
@@ -271,6 +277,7 @@ export class NotificationProfile extends DurableObject<Env> {
     if (request.method === 'DELETE') {
       this.ctx.storage.sql.exec('DELETE FROM subscriptions WHERE installation_id = ?', installationId);
       this.ctx.storage.sql.exec('DELETE FROM installations WHERE id = ?', installationId);
+      this.ctx.storage.sql.exec('DELETE FROM native_reminder_handoff WHERE installation_id = ?', installationId);
       this.ctx.storage.sql.exec('DELETE FROM notification_diagnostics WHERE installation_id = ?', installationId);
       return new Response(null, { status: 204 });
     }
@@ -375,6 +382,42 @@ export class NotificationProfile extends DurableObject<Env> {
         alarm: alarmSchedule.mutation.action,
       },
     });
+  }
+
+  private async nativeReminder(request: Request, installationId: string): Promise<Response> {
+    if (!validProfileId(installationId)) return json({ error: 'invalid_installation' }, 400);
+    const body = await request.json<{ occurrenceId?: unknown; dueAt?: unknown; suppress?: unknown }>();
+    if (typeof body.occurrenceId !== 'string' || !/^(schedule|reminder):/.test(body.occurrenceId) ||
+        body.occurrenceId.length > 400 || typeof body.dueAt !== 'string' ||
+        typeof body.suppress !== 'boolean') {
+      return json({ error: 'invalid_native_handoff' }, 400);
+    }
+    const triggerAt = Date.parse(body.dueAt);
+    if (!Number.isFinite(triggerAt)) return json({ error: 'invalid_native_handoff' }, 400);
+    const sql = this.ctx.storage.sql;
+    if (!body.suppress) {
+      sql.exec('DELETE FROM native_reminder_handoff WHERE installation_id=? AND projection_id=?',
+        installationId, body.occurrenceId);
+      return json({ suppressed: false });
+    }
+    if (triggerAt <= Date.now()) return json({ error: 'native_handoff_too_late' }, 409);
+    if (![...sql.exec('SELECT 1 FROM installations WHERE id=?', installationId)].length) {
+      // No active Web Push subscription exists for this installation.
+      return json({ error: 'native_handoff_unknown_installation' }, 409);
+    }
+    const projection = [...sql.exec(
+      'SELECT trigger_at, last_attempt_at FROM projections WHERE id=?', body.occurrenceId,
+    )][0];
+    if (!projection || projection.trigger_at !== triggerAt || projection.last_attempt_at !== null) {
+      return json({ error: 'native_handoff_projection_changed_or_dispatched' }, 409);
+    }
+    sql.exec(
+      `INSERT INTO native_reminder_handoff(installation_id, projection_id, trigger_at)
+       VALUES(?, ?, ?) ON CONFLICT(installation_id, projection_id) DO UPDATE SET
+       trigger_at=excluded.trigger_at WHERE trigger_at IS NOT excluded.trigger_at`,
+      installationId, body.occurrenceId, triggerAt,
+    );
+    return json({ suppressed: true });
   }
 
   private async diagnostics(request: Request, installationId: string): Promise<Response> {
@@ -516,6 +559,9 @@ export class NotificationProfile extends DurableObject<Env> {
 
   async alarm(): Promise<void> {
     const now = Date.now();
+    this.ctx.storage.sql.exec(
+      'DELETE FROM native_reminder_handoff WHERE trigger_at < ?', now - 86_400_000,
+    );
     const expiration = this.expireStaleProjections(now);
     const due = [...this.ctx.storage.sql.exec(
       `SELECT * FROM projections WHERE delivered_at IS NULL AND expired_at IS NULL AND failed_at IS NULL AND cancelled_at IS NULL
@@ -539,8 +585,20 @@ export class NotificationProfile extends DurableObject<Env> {
     const triggerAt = Number(row.trigger_at);
     const startedAt = Date.now();
     if (this.expireProjectionIfStale(row, startedAt)) return;
-    const subscriptions = [...this.ctx.storage.sql.exec('SELECT * FROM subscriptions')] as unknown as Array<Record<string, string | number>>;
+    const sql = this.ctx.storage.sql;
+    const subscriptions = [...sql.exec(`
+      SELECT subscriptions.* FROM subscriptions
+      WHERE NOT EXISTS (
+        SELECT 1 FROM native_reminder_handoff AS native
+        WHERE native.installation_id=subscriptions.installation_id
+          AND native.projection_id=? AND native.trigger_at=?
+      )`, row.id, triggerAt)] as unknown as Array<Record<string, string | number>>;
     if (subscriptions.length === 0) {
+      if ([...sql.exec('SELECT 1 FROM subscriptions LIMIT 1')].length) {
+        sql.exec('UPDATE projections SET expired_at=?, retry_at=NULL, last_result=? WHERE id=?',
+          startedAt, 'native_reminder_handoff', row.id);
+        return;
+      }
       const retryAt = boundedPushRetryAt(triggerAt, startedAt, startedAt + 3_600_000);
       if (retryAt === null) {
         this.expireProjectionIfStale(row, Date.now());
@@ -582,7 +640,8 @@ export class NotificationProfile extends DurableObject<Env> {
         }
         return;
       }
-      this.ctx.storage.sql.exec('UPDATE projections SET last_attempt_at=? WHERE id=?', attemptAt, row.id);
+
+      sql.exec('UPDATE projections SET last_attempt_at=? WHERE id=?', attemptAt, row.id);
       try {
         const init = await this.buildPush(notificationPayload(projection), value);
         const sendAt = Date.now();
@@ -597,6 +656,10 @@ export class NotificationProfile extends DurableObject<Env> {
           }
           return;
         }
+        if ([...sql.exec(
+          'SELECT 1 FROM native_reminder_handoff WHERE installation_id=? AND projection_id=? AND trigger_at=?',
+          value.installation_id, row.id, triggerAt,
+        )].length) continue;
         const response = await fetch(String(value.endpoint), init);
         this.logDeliveryDiagnostic('push_result', {
           projection: projectionCorrelationId(String(row.id)),

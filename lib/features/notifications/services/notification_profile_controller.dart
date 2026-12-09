@@ -13,6 +13,7 @@ import '../../repositories/app_repository_container.dart';
 import '../../schedule/services/schedule_recurrence_service.dart';
 import '../models/notification_time_zone.dart';
 import 'notification_projection.dart';
+import 'ios_reminder_link.dart';
 import 'push_bridge.dart';
 
 enum NotificationReconciliationState {
@@ -97,6 +98,32 @@ class NotificationProfileController
   static const _installationIdKey = 'or_app_notification_installation_id_v1';
   static const _outboxKey = 'or_app_notification_outbox_v1';
   static final instance = NotificationProfileController();
+
+  late final IosReminderLink reminderLink = IosReminderLink(
+    _preferencesLoader,
+    _bridge.randomToken,
+  );
+
+  Future<void> handoffNativeReminder(
+    String occurrenceId,
+    String dueAt,
+    bool suppress,
+  ) async {
+    await initialize();
+    if (!configured || _apiBase.isEmpty || _installationId == null) {
+      throw StateError('Web Push handoff unavailable.');
+    }
+    await _bridge.request(
+      '$_apiBase/v1/profiles/$_profileId/installations/$_installationId/native-reminder',
+      'PUT',
+      token: _profileSecret,
+      body: jsonEncode({
+        'occurrenceId': occurrenceId,
+        'dueAt': dueAt,
+        'suppress': suppress,
+      }),
+    );
+  }
 
   final PushBridge _bridge;
   final Future<SharedPreferences> Function() _preferencesLoader;
@@ -420,6 +447,8 @@ class NotificationProfileController
               DeviceSettingsController.instance.value.notificationPrivacyMode,
           now: now,
         );
+    await reminderLink.initialize();
+    await reminderLink.project(projections);
     final body = jsonEncode({
       'generation': '${now.microsecondsSinceEpoch}',
       'projections': projections.map((value) => value.toJson()).toList(),
@@ -587,6 +616,7 @@ class NotificationProfileController
   @override
   void dispose() {
     _disposed = true;
+    reminderLink.dispose();
     _onlineSubscription?.cancel();
     final controller = _repositoryInitializationController;
     final listener = _repositoryReadyListener;

@@ -8,6 +8,7 @@ import '../../../core/widgets/operation_card.dart';
 import '../models/notification_configuration.dart';
 import '../services/notification_profile_controller.dart';
 import 'notification_compatibility_tests.dart';
+import 'ios_reminder_link_settings.dart';
 import '../../themes/base_camp/base_camp_presentation.dart';
 import '../../themes/base_camp/widgets/base_camp_operation_panel.dart';
 import '../../themes/base_camp/widgets/base_camp_terminal_popup.dart';
@@ -99,6 +100,8 @@ class NotificationSettingsCard extends StatelessWidget {
                 icon: const Icon(Icons.key_outlined),
                 label: const Text('Recovery Secretで復旧'),
               ).actionableFeedback(),
+              const Divider(),
+              IosReminderLinkSettings(profile: profile),
               const Divider(),
               NotificationCompatibilityTests(profile: profile),
             ],
