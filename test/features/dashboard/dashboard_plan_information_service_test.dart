@@ -543,5 +543,18 @@ class _FakeScheduleRepository implements ScheduleRepository {
   }
 
   @override
+  Future<void> saveChanges(
+    List<ScheduleRecord> records,
+    List<String> removedIds,
+  ) async {
+    for (final id in removedIds) {
+      await delete(id);
+    }
+    for (final record in records) {
+      await save(record);
+    }
+  }
+
+  @override
   Future<void> save(ScheduleRecord record) async {}
 }

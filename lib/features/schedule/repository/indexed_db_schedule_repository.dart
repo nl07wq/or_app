@@ -2,11 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../../../data/indexed_db/indexed_db_database_contract.dart';
 import '../../../data/indexed_db/indexed_db_store_names.dart';
-import '../../reminders/models/reminder_definition.dart';
 import '../../notifications/models/notification_time_zone.dart';
-import '../../reminders/services/reminder_recurrence_engine.dart';
 import '../../repositories/repository_exception.dart';
 import '../models/schedule_record.dart';
+import '../services/schedule_recurrence_service.dart';
 import 'schedule_repository.dart';
 
 class IndexedDbScheduleRepository implements ScheduleRepository {
@@ -14,7 +13,6 @@ class IndexedDbScheduleRepository implements ScheduleRepository {
     : _now = now ?? DateTime.now;
   final IndexedDbDatabase _database;
   final DateTime Function() _now;
-  static const _recurrenceEngine = ReminderRecurrenceEngine();
 
   @override
   Future<List<ScheduleRecord>> findAll() => _all();
@@ -48,66 +46,57 @@ class IndexedDbScheduleRepository implements ScheduleRepository {
   }
 
   @override
-  Future<void> save(ScheduleRecord record) async {
-    if (record.title.trim().isEmpty) {
-      throw ArgumentError.value(record.title, 'title');
+  Future<void> save(ScheduleRecord record) => saveChanges([record], const []);
+
+  @override
+  Future<void> saveChanges(
+    List<ScheduleRecord> records,
+    List<String> removedIds,
+  ) async {
+    for (final record in records) {
+      if (record.title.trim().isEmpty) {
+        throw ArgumentError.value(record.title, 'title');
+      }
     }
     try {
       await _database.runTransaction<void>(
         storeNames: const [IndexedDbStoreNames.scheduleRecords],
         mode: IndexedDbTransactionMode.readWrite,
         action: (transaction) async {
-          if (record.kind == ScheduleEntryKind.schedule &&
-              record.type == ScheduleType.work) {
-            final existingWork =
-                (await transaction.findAll(IndexedDbStoreNames.scheduleRecords))
-                    .map(ScheduleRecord.fromRecord)
-                    .where(_isWorkSchedule)
-                    .any((value) => _conflictsWithWork(value, record));
-            if (existingWork) {
-              throw StateError('A WORK schedule already exists for this date.');
-            }
+          final existing = {
+            for (final raw in await transaction.findAll(
+              IndexedDbStoreNames.scheduleRecords,
+            ))
+              raw['id'] as String: ScheduleRecord.fromRecord(raw),
+          };
+          final next = {...existing};
+          for (final id in removedIds) {
+            next.remove(id);
           }
-          final existing = await transaction.findById(
-            IndexedDbStoreNames.scheduleRecords,
-            record.id,
-          );
-          final timestamp = _now().toUtc();
-          await transaction.put(
-            IndexedDbStoreNames.scheduleRecords,
-            ScheduleRecord(
-              id: record.id,
-              localDate: record.localDate,
-              type: record.type,
-              title: record.title.trim(),
-              kind: record.kind,
-              allDay: record.allDay,
-              startTime: record.startTime,
-              endTime: record.endTime,
-              endDate: record.endDate,
-              breakDuration: record.breakDuration,
-              memo: record.memo,
-              completed: record.completed,
-              recurrence: record.recurrence,
-              recurrenceEnd: record.recurrenceEnd,
-              recurrenceWeekdays: record.recurrenceWeekdays,
-              recurrenceMonthDays: record.recurrenceMonthDays,
-              recurrenceMonthEnd: record.recurrenceMonthEnd,
-              recurrenceMonthWeek: record.recurrenceMonthWeek,
-              recurrenceMonthWeeks: record.recurrenceMonthWeeks,
-              notificationOffsetsMinutes: record.notificationOffsetsMinutes,
-              notificationTimeZone: normalizeNotificationTimeZone(
+          for (final record in records) {
+            next[record.id] = record;
+          }
+          _validateWork(next.values.toList(), records);
+          final timestamp = _now().toUtc().toIso8601String();
+          for (final id in removedIds) {
+            await transaction.deleteById(
+              IndexedDbStoreNames.scheduleRecords,
+              id,
+            );
+          }
+          for (final record in records) {
+            await transaction.put(IndexedDbStoreNames.scheduleRecords, {
+              ...record.toRecord(),
+              'title': record.title.trim(),
+              'notificationTimeZone': normalizeNotificationTimeZone(
                 record.notificationTimeZone,
               ),
-              seriesId: record.seriesId,
-              occurrenceDate: record.occurrenceDate,
-              occurrenceExcluded: record.occurrenceExcluded,
-              createdAt: existing == null
-                  ? timestamp
-                  : ScheduleRecord.fromRecord(existing).createdAt,
-              updatedAt: timestamp,
-            ).toRecord(),
-          );
+              'createdAt':
+                  existing[record.id]?.createdAt.toUtc().toIso8601String() ??
+                  timestamp,
+              'updatedAt': timestamp,
+            });
+          }
         },
       );
     } catch (error) {
@@ -119,70 +108,101 @@ class IndexedDbScheduleRepository implements ScheduleRepository {
       value.kind == ScheduleEntryKind.schedule &&
       value.type == ScheduleType.work;
 
-  /// A persisted recurrence series and one of its overrides describe the same
-  /// logical WORK.  They are intentionally allowed to share an operation
-  /// date; unrelated WORK entries are not.
-  bool _conflictsWithWork(ScheduleRecord existing, ScheduleRecord candidate) {
-    if (existing.id == candidate.id ||
-        existing.effectiveSeriesId == candidate.effectiveSeriesId) {
-      return false;
+  void _validateWork(
+    List<ScheduleRecord> records,
+    List<ScheduleRecord> changed,
+  ) {
+    final overrideParents = records
+        .where(
+          (record) =>
+              record.isOccurrenceOverride &&
+              _isWorkSchedule(record) &&
+              !record.occurrenceExcluded,
+        )
+        .map((record) => record.effectiveSeriesId)
+        .toSet();
+    final work = changed.where(
+      (record) =>
+          !record.occurrenceExcluded &&
+          (_isWorkSchedule(record) ||
+              (record.isRecurringSeries &&
+                  overrideParents.contains(record.effectiveSeriesId))),
+    );
+    if (work.isEmpty) return;
+
+    final relevant = records
+        .where(
+          (record) =>
+              _isWorkSchedule(record) ||
+              record.isOccurrenceOverride ||
+              (record.isRecurringSeries &&
+                  overrideParents.contains(record.effectiveSeriesId)),
+        )
+        .toList();
+    final changedIds = work.map((record) => record.id).toSet();
+    final seriesIds = work
+        .where((record) => record.isRecurringSeries)
+        .map((record) => record.effectiveSeriesId)
+        .toSet();
+
+    void validateRange(DateTimeRange range) {
+      final byDate = <String, List<ScheduleRecord>>{};
+      for (final record in ScheduleRecurrenceService.project(relevant, range)) {
+        if (_isWorkSchedule(record)) {
+          (byDate[record.localDate] ??= []).add(record);
+        }
+      }
+      for (final group in byDate.values) {
+        if (group.length > 1 &&
+            group.any(
+              (record) =>
+                  changedIds.contains(record.id) ||
+                  seriesIds.contains(record.effectiveSeriesId),
+            )) {
+          throw StateError('A WORK schedule already exists for this date.');
+        }
+      }
     }
-    if (existing.localDate == candidate.localDate) return true;
-    if (_occursOn(existing, candidate.localDate) ||
-        _occursOn(candidate, existing.localDate)) {
-      return true;
+
+    // Explicit dates remain checked even beyond the series overlap horizon.
+    final explicitDates = {
+      for (final record in work)
+        if (!record.isRecurringSeries) record.localDate,
+      if (seriesIds.isNotEmpty)
+        for (final record in relevant)
+          if (!record.isRecurringSeries) record.localDate,
+    };
+    for (final key in explicitDates) {
+      final date = DateTime.parse(key);
+      validateRange(DateTimeRange(start: date, end: date));
     }
-    return _recurrencesOverlap(existing, candidate);
+    if (seriesIds.isEmpty) return;
+    final series = relevant
+        .where((record) => record.isRecurringSeries)
+        .toList();
+    // Retain the existing bounded comparison for open-ended recurrence rules.
+    for (final candidate in work.where((record) => record.isRecurringSeries)) {
+      for (final other in series) {
+        if (candidate.id == other.id) continue;
+        final start = DateTime.parse(
+          candidate.localDate.compareTo(other.localDate) >= 0
+              ? candidate.localDate
+              : other.localDate,
+        );
+        final horizon = start.add(const Duration(days: 366 * 8));
+        final candidateEnd = candidate.recurrenceEnd == null
+            ? horizon
+            : DateTime.parse(candidate.recurrenceEnd!);
+        final otherEnd = other.recurrenceEnd == null
+            ? horizon
+            : DateTime.parse(other.recurrenceEnd!);
+        final end = candidateEnd.isBefore(otherEnd) ? candidateEnd : otherEnd;
+        if (!end.isBefore(start)) {
+          validateRange(DateTimeRange(start: start, end: end));
+        }
+      }
+    }
   }
-
-  bool _occursOn(ScheduleRecord value, String date) {
-    if (!value.isRecurringSeries) return false;
-    final day = DateTime.parse(date);
-    final definition = _definition(value);
-    return _recurrenceEngine
-        .datesFor(definition, DateTimeRange(start: day, end: day))
-        .contains(date);
-  }
-
-  /// A bounded horizon covers the supported daily, weekly, monthly and yearly
-  /// rules while keeping duplicate checks inexpensive during a save.
-  bool _recurrencesOverlap(ScheduleRecord first, ScheduleRecord second) {
-    if (!first.isRecurringSeries || !second.isRecurringSeries) return false;
-    final firstStart = DateTime.parse(first.localDate);
-    final secondStart = DateTime.parse(second.localDate);
-    final start = firstStart.isAfter(secondStart) ? firstStart : secondStart;
-    final firstEnd = first.recurrenceEnd == null
-        ? start.add(const Duration(days: 366 * 8))
-        : DateTime.parse(first.recurrenceEnd!);
-    final secondEnd = second.recurrenceEnd == null
-        ? start.add(const Duration(days: 366 * 8))
-        : DateTime.parse(second.recurrenceEnd!);
-    final end = firstEnd.isBefore(secondEnd) ? firstEnd : secondEnd;
-    if (end.isBefore(start)) return false;
-    final range = DateTimeRange(start: start, end: end);
-    final dates = _recurrenceEngine.datesFor(_definition(first), range).toSet();
-    return _recurrenceEngine
-        .datesFor(_definition(second), range)
-        .any(dates.contains);
-  }
-
-  ReminderDefinition _definition(ScheduleRecord value) => ReminderDefinition(
-    id: value.effectiveSeriesId,
-    title: value.title,
-    startDate: value.localDate,
-    allDay: value.allDay,
-    recurrence: value.recurrence,
-    active: true,
-    createdAt: value.createdAt,
-    updatedAt: value.updatedAt,
-    time: value.startTime,
-    recurrenceEnd: value.recurrenceEnd,
-    weekdays: value.recurrenceWeekdays,
-    monthDays: value.recurrenceMonthDays,
-    monthEnd: value.recurrenceMonthEnd,
-    monthWeek: value.recurrenceMonthWeek,
-    monthWeeks: value.recurrenceMonthWeeks,
-  );
 
   @override
   Future<void> delete(String id) =>

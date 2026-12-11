@@ -20,6 +20,91 @@ void main() {
 
   tearDown(AppRepositoryRegistry.resetForTesting);
 
+  for (final hasExcludedSeries in [false, true]) {
+    testWidgets(
+      'WORK reminder edit on 2026-12-15 with excluded series: $hasExcludedSeries',
+      (tester) async {
+        const date = '2026-12-15';
+        final stamp = DateTime.utc(2026, 11, 1);
+        await container.schedules.save(
+          ScheduleRecord(
+            id: 'middle-shift',
+            localDate: date,
+            type: ScheduleType.work,
+            title: '中番勤務',
+            startTime: '12:00',
+            endTime: '18:00',
+            breakDuration: '00:30',
+            createdAt: stamp,
+            updatedAt: stamp,
+          ),
+        );
+        final before = (await container.schedules.findAll()).single;
+        if (hasExcludedSeries) {
+          // Model the existing records as restored by backup without a repository save.
+          final database = FakeIndexedDbDatabase();
+          database.seed('schedule_records', before.id, before.toRecord());
+          for (final value in [
+            ScheduleRecord(
+              id: 'weekly',
+              localDate: '2026-12-08',
+              type: ScheduleType.work,
+              title: 'Weekly shift',
+              startTime: '08:00',
+              recurrence: ReminderRecurrence.weekly,
+              createdAt: stamp,
+              updatedAt: stamp,
+            ),
+            ScheduleRecord(
+              id: 'weekly@$date',
+              localDate: date,
+              type: ScheduleType.work,
+              title: 'Weekly shift',
+              seriesId: 'weekly',
+              occurrenceDate: date,
+              occurrenceExcluded: true,
+              createdAt: stamp,
+              updatedAt: stamp,
+            ),
+          ]) {
+            database.seed('schedule_records', value.id, value.toRecord());
+          }
+          container = AppRepositoryContainer.indexedDb(database);
+          AppRepositoryRegistry.resetForTesting();
+          AppRepositoryRegistry.install(container);
+        }
+        final day = DateTime(2026, 12, 15);
+        await _pumpCalendar(tester, day);
+        Future<void> tap(Finder finder) async {
+          await tester.ensureVisible(finder);
+          await tester.tap(finder);
+          await tester.pumpAndSettle();
+        }
+
+        await tap(find.text('中番勤務'));
+        await tap(find.byKey(const ValueKey('calendar-notification-field')));
+        await tap(
+          find.byKey(const ValueKey('calendar-notification-preset-10')),
+        );
+        tester.state<NavigatorState>(find.byType(Navigator)).pop();
+        await tester.pumpAndSettle();
+        await tap(find.text('保存'));
+        expect(
+          find.textContaining('A WORK schedule already exists'),
+          findsNothing,
+        );
+        final updated = (await container.schedules.findAll()).singleWhere(
+          (r) => r.id == before.id,
+        );
+        expect(updated.notificationOffsetsMinutes, [10]);
+        expect(updated.createdAt, before.createdAt);
+        expect(updated.startTime, '12:00');
+        expect(updated.endTime, '18:00');
+        expect(updated.breakDuration, '00:30');
+      },
+    );
+  }
+
   testWidgets(
     'mounted Calendar reacts immediately to create edit date and delete',
     (tester) async {

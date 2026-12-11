@@ -308,13 +308,15 @@ void main() {
     await repositories.schedules.save(
       _shift('series', '2026-08-01', weekly: true),
     );
-    await repositories.schedules.save(
+    // Bypass normal save validation to simulate a malformed imported override.
+    await database.put(
+      IndexedDbStoreNames.scheduleRecords,
       _shift(
         'bad-override',
         '2026-08-15',
         seriesId: 'series',
         occurrenceDate: 'invalid',
-      ),
+      ).toRecord(),
     );
     await _open(tester);
     _expectWork(tester, WorkType.work, '', '', '');

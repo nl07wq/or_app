@@ -714,11 +714,40 @@ class _CalendarPageState extends State<CalendarPage> {
         : null;
     if (!mounted) return;
     if (recurringOccurrence && scope == null) return;
+    ScheduleRecord? recurrenceSource;
+    if (recurringOccurrence && scope != ScheduleRecurrenceScope.occurrence) {
+      try {
+        final records = await AppRepositoryRegistry.container.schedules
+            .findAll();
+        if (!mounted) return;
+        for (final candidate in records) {
+          if (candidate.isRecurringSeries &&
+              candidate.effectiveSeriesId == record!.effectiveSeriesId) {
+            recurrenceSource = candidate;
+            break;
+          }
+        }
+        if (recurrenceSource == null) {
+          throw StateError('The original Schedule series is unavailable.');
+        }
+      } catch (error) {
+        if (mounted) {
+          showBaseCampOperationNotice(
+            context,
+            title: 'SCHEDULE',
+            message: error.toString(),
+            result: BaseCampOperationNoticeResult.failure,
+          );
+        }
+        return;
+      }
+    }
     final result = await Navigator.of(context).push<ScheduleRecord>(
       MaterialPageRoute(
         fullscreenDialog: true,
         builder: (_) => _ScheduleEditor(
           record: record,
+          recurrenceSource: recurrenceSource,
           initialDate: _selected,
           ambientContext: widget.ambientContext,
           onDelete: record == null ? null : _deleteRecord,
@@ -6174,11 +6203,13 @@ String _monthName(int month) => const [
 class _ScheduleEditor extends StatefulWidget {
   const _ScheduleEditor({
     this.record,
+    this.recurrenceSource,
     required this.initialDate,
     this.ambientContext,
     this.onDelete,
   });
   final ScheduleRecord? record;
+  final ScheduleRecord? recurrenceSource;
   final DateTime initialDate;
   final CalendarAmbientContext? ambientContext;
   final Future<bool> Function(ScheduleRecord record)? onDelete;
@@ -6190,22 +6221,26 @@ class _ScheduleEditorState extends State<_ScheduleEditor> {
   final ScheduleEntryKind _kind = ScheduleEntryKind.schedule;
   late ScheduleType _type = widget.record?.type ?? ScheduleType.personal;
   late bool _allDay = widget.record?.allDay ?? false;
+  ScheduleRecord? get _recurrenceSource =>
+      widget.recurrenceSource ?? widget.record;
+
   late ReminderRecurrence _recurrence =
-      widget.record?.recurrence ?? ReminderRecurrence.none;
+      _recurrenceSource?.recurrence ?? ReminderRecurrence.none;
   DateTime? _recurrenceEnd;
   late final Set<int> _recurrenceWeekdays = {
-    ...?widget.record?.recurrenceWeekdays,
+    ...?_recurrenceSource?.recurrenceWeekdays,
   };
   late final Set<int> _recurrenceMonthDays = {
-    ...?widget.record?.recurrenceMonthDays,
+    ...?_recurrenceSource?.recurrenceMonthDays,
   };
-  late bool _recurrenceMonthEnd = widget.record?.recurrenceMonthEnd ?? false;
-  late int? _recurrenceMonthWeek = widget.record?.recurrenceMonthWeek;
+  late bool _recurrenceMonthEnd =
+      _recurrenceSource?.recurrenceMonthEnd ?? false;
+  late int? _recurrenceMonthWeek = _recurrenceSource?.recurrenceMonthWeek;
   late final Set<int> _recurrenceMonthWeeks = {
-    ...?widget.record?.recurrenceMonthWeeks,
-    if ((widget.record?.recurrenceMonthWeeks.isEmpty ?? true) &&
-        widget.record?.recurrenceMonthWeek != null)
-      widget.record!.recurrenceMonthWeek!,
+    ...?_recurrenceSource?.recurrenceMonthWeeks,
+    if ((_recurrenceSource?.recurrenceMonthWeeks.isEmpty ?? true) &&
+        _recurrenceSource?.recurrenceMonthWeek != null)
+      _recurrenceSource!.recurrenceMonthWeek!,
   };
   late NotificationConfiguration _notification = NotificationConfiguration(
     offsetsMinutes: widget.record?.notificationOffsetsMinutes ?? const [],
@@ -6224,7 +6259,9 @@ class _ScheduleEditorState extends State<_ScheduleEditor> {
   late final _break = TextEditingController(
     text:
         widget.record?.breakDuration ??
-        (_kind == ScheduleEntryKind.schedule && _type == ScheduleType.work
+        (widget.record == null &&
+                _kind == ScheduleEntryKind.schedule &&
+                _type == ScheduleType.work
             ? '01:00'
             : ''),
   );
@@ -6233,7 +6270,7 @@ class _ScheduleEditorState extends State<_ScheduleEditor> {
   @override
   void initState() {
     super.initState();
-    _recurrenceEnd = DateTime.tryParse(widget.record?.recurrenceEnd ?? '');
+    _recurrenceEnd = DateTime.tryParse(_recurrenceSource?.recurrenceEnd ?? '');
     if (widget.record == null) {
       final now = DateTime.now();
       final nextHour = DateTime(now.year, now.month, now.day, now.hour + 1);
@@ -6667,7 +6704,7 @@ class _ScheduleEditorState extends State<_ScheduleEditor> {
             ? _break.text.trim()
             : null,
         memo: _memo.text.trim().isEmpty ? null : _memo.text.trim(),
-        completed: false,
+        completed: widget.record?.completed ?? false,
         recurrence: _recurrence,
         recurrenceEnd: _recurrenceEnd == null ? null : _key(_recurrenceEnd!),
         recurrenceWeekdays: _recurrence == ReminderRecurrence.customWeekdays
@@ -6694,6 +6731,8 @@ class _ScheduleEditorState extends State<_ScheduleEditor> {
             : const [],
         notificationOffsetsMinutes: _notification.offsetsMinutes,
         notificationTimeZone: _notification.timeZone,
+        seriesId: widget.record?.seriesId,
+        occurrenceDate: widget.record?.occurrenceDate,
         createdAt: widget.record?.createdAt ?? DateTime.now().toUtc(),
         updatedAt: DateTime.now().toUtc(),
       ),

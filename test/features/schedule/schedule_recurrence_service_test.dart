@@ -376,6 +376,19 @@ class _MemoryScheduleRepository implements ScheduleRepository {
   @override
   Future<ScheduleRecord?> findWorkForDate(String localDate) async => null;
   @override
+  Future<void> saveChanges(
+    List<ScheduleRecord> records,
+    List<String> removedIds,
+  ) async {
+    for (final id in removedIds) {
+      await delete(id);
+    }
+    for (final record in records) {
+      await save(record);
+    }
+  }
+
+  @override
   Future<void> save(ScheduleRecord record) async {
     records.removeWhere((value) => value.id == record.id);
     records.add(record);

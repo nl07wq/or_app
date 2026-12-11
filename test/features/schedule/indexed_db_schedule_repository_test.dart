@@ -1,3 +1,5 @@
+import 'package:flutter/material.dart';
+import 'package:or_app/features/schedule/services/schedule_recurrence_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:or_app/features/reminders/models/reminder_definition.dart';
 import 'package:or_app/features/schedule/models/schedule_record.dart';
@@ -132,6 +134,126 @@ void main() {
         ),
         throwsA(isA<Object>()),
       );
+    },
+  );
+
+  test(
+    'moved WORK overrides vacate their source and cannot double-book their series',
+    () async {
+      final repository = IndexedDbScheduleRepository(FakeIndexedDbDatabase());
+      final service = ScheduleRecurrenceService(repository);
+      final origin = record(
+        id: 'weekly',
+        date: '2026-12-08',
+        type: ScheduleType.work,
+      );
+      await repository.save(
+        ScheduleRecord.fromRecord({
+          ...origin.toRecord(),
+          'recurrence': 'weekly',
+        }),
+      );
+      Future<List<ScheduleRecord>> on(int day) {
+        final date = DateTime(2026, 12, day);
+        return service.inRange(DateTimeRange(start: date, end: date));
+      }
+
+      final original = (await on(15)).single;
+      await expectLater(
+        service.editOccurrence(
+          occurrence: original,
+          draft: record(
+            id: original.id,
+            date: '2026-12-22',
+            type: ScheduleType.work,
+          ),
+          scope: ScheduleRecurrenceScope.occurrence,
+        ),
+        throwsA(isA<Object>()),
+      );
+      await service.editOccurrence(
+        occurrence: original,
+        draft: ScheduleRecord.fromRecord({
+          ...original.toRecord(),
+          'localDate': '2026-12-16',
+          'notificationOffsetsMinutes': [10],
+        }),
+        scope: ScheduleRecurrenceScope.occurrence,
+      );
+      expect(await on(15), isEmpty);
+      expect((await on(16)).single.id, original.id);
+      expect((await on(22)).single.id, 'weekly@2026-12-22');
+
+      final other = record(
+        id: 'other',
+        date: '2026-12-15',
+        type: ScheduleType.work,
+      );
+      await repository.save(other);
+      await expectLater(
+        repository.save(
+          ScheduleRecord.fromRecord({
+            ...other.toRecord(),
+            'localDate': '2026-12-16',
+          }),
+        ),
+        throwsA(isA<Object>()),
+      );
+      expect((await on(15)).single.id, 'other');
+    },
+  );
+
+  test(
+    'a blocked future split leaves the source and overrides unchanged',
+    () async {
+      final repository = IndexedDbScheduleRepository(FakeIndexedDbDatabase());
+      final service = ScheduleRecurrenceService(repository);
+      final original = record(
+        id: 'weekly',
+        date: '2026-12-08',
+        type: ScheduleType.work,
+      );
+      await repository.save(
+        ScheduleRecord.fromRecord({
+          ...original.toRecord(),
+          'recurrence': 'weekly',
+        }),
+      );
+      await repository.save(
+        record(id: 'independent', date: '2026-12-16', type: ScheduleType.work),
+      );
+      final day = DateTime(2026, 12, 15);
+      final occurrence = (await service.inRange(
+        DateTimeRange(start: day, end: day),
+      )).single;
+      final previous = (await repository.findAll())
+          .map((r) => r.toRecord())
+          .toList();
+      await expectLater(
+        service.editOccurrence(
+          occurrence: occurrence,
+          draft: ScheduleRecord.fromRecord({
+            ...occurrence.toRecord(),
+            'localDate': '2026-12-16',
+          }),
+          scope: ScheduleRecurrenceScope.future,
+        ),
+        throwsA(isA<Object>()),
+      );
+      expect((await repository.findAll()).map((r) => r.toRecord()), previous);
+
+      await service.editOccurrence(
+        occurrence: occurrence,
+        draft: ScheduleRecord.fromRecord({
+          ...occurrence.toRecord(),
+          'notificationOffsetsMinutes': [60],
+        }),
+        scope: ScheduleRecurrenceScope.all,
+      );
+      final series = (await repository.findAll()).first;
+      expect(series.id, original.id);
+      expect(series.localDate, original.localDate);
+      expect(series.notificationOffsetsMinutes, [60]);
     },
   );
 

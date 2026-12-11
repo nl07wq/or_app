@@ -43,37 +43,39 @@ class ScheduleRecurrenceService {
         final replacement = _seriesReplacement(
           series,
           draft,
+          originalOccurrence: occurrence,
           id: series.id,
           seriesId: series.effectiveSeriesId,
           now: now,
         );
-        await _repository.save(replacement);
-        // An override is retained only while its original occurrence remains
-        // part of the edited series. This gives a changed recurrence rule a
-        // deterministic result instead of leaving orphaned moved records.
-        for (final value in records.where(
-          (value) =>
-              value.isOccurrenceOverride &&
-              value.effectiveSeriesId == series.effectiveSeriesId &&
-              !_isScheduled(replacement, value.occurrenceDate!),
-        )) {
-          await _repository.delete(value.id);
-        }
+        await _repository.saveChanges(
+          [replacement],
+          [
+            for (final value in records)
+              if (value.isOccurrenceOverride &&
+                  value.effectiveSeriesId == series.effectiveSeriesId &&
+                  !_isScheduled(
+                    replacement,
+                    value.occurrenceDate!,
+                    engine: _engine,
+                  ))
+                value.id,
+          ],
+        );
       case ScheduleRecurrenceScope.future:
-        await _repository.save(_endingAt(series, _dayBefore(boundary), now));
-        // Overrides after the split belonged to the old series definition.
-        // They cannot leak into the new series or reappear after a restart.
-        for (final value in records.where(
-          (value) =>
-              value.isOccurrenceOverride &&
-              value.effectiveSeriesId == series.effectiveSeriesId &&
-              value.occurrenceDate!.compareTo(boundary) >= 0,
-        )) {
-          await _repository.delete(value.id);
-        }
         final id = 'schedule_${now.microsecondsSinceEpoch}';
-        await _repository.save(
-          _seriesReplacement(series, draft, id: id, seriesId: id, now: now),
+        await _repository.saveChanges(
+          [
+            _endingAt(series, _dayBefore(boundary), now),
+            _seriesReplacement(series, draft, id: id, seriesId: id, now: now),
+          ],
+          [
+            for (final value in records)
+              if (value.isOccurrenceOverride &&
+                  value.effectiveSeriesId == series.effectiveSeriesId &&
+                  value.occurrenceDate!.compareTo(boundary) >= 0)
+                value.id,
+          ],
         );
     }
   }
@@ -133,8 +135,16 @@ class ScheduleRecurrenceService {
     }
   }
 
-  Future<List<ScheduleRecord>> inRange(DateTimeRange range) async {
-    final records = await _repository.findAll();
+  Future<List<ScheduleRecord>> inRange(DateTimeRange range) async =>
+      project(await _repository.findAll(), range, engine: _engine);
+
+  /// Resolves the effective Calendar entries for a persisted or proposed set
+  /// of Schedule records.
+  static List<ScheduleRecord> project(
+    List<ScheduleRecord> records,
+    DateTimeRange range, {
+    ReminderRecurrenceEngine engine = const ReminderRecurrenceEngine(),
+  }) {
     final overrides = <String, ScheduleRecord>{
       for (final record in records)
         if (record.isOccurrenceOverride)
@@ -153,27 +163,13 @@ class ScheduleRecurrenceService {
         record.effectiveSeriesId: record,
     };
     for (final series in seriesById.values) {
-      final definition = ReminderDefinition(
-        id: series.effectiveSeriesId,
-        title: series.title,
-        startDate: series.localDate,
-        allDay: series.allDay,
-        recurrence: series.recurrence,
-        active: true,
-        createdAt: series.createdAt,
-        updatedAt: series.updatedAt,
-        note: series.memo,
-        time: series.startTime,
-        recurrenceEnd: series.recurrenceEnd,
-        weekdays: series.recurrenceWeekdays,
-        monthDays: series.recurrenceMonthDays,
-        monthEnd: series.recurrenceMonthEnd,
-        monthWeek: series.recurrenceMonthWeek,
-        monthWeeks: series.recurrenceMonthWeeks,
-      );
-      for (final date in _engine.datesFor(definition, range)) {
+      for (final date in engine.datesFor(_definition(series), range)) {
         final override = overrides['${series.effectiveSeriesId}@$date'];
-        if (override?.occurrenceExcluded == true) continue;
+        if (override != null &&
+            (override.occurrenceExcluded ||
+                !_inRange(override.localDate, range))) {
+          continue;
+        }
         result.add(
           override ??
               ScheduleRecord(
@@ -214,7 +210,7 @@ class ScheduleRecurrenceService {
       if (!override.occurrenceExcluded &&
           _inRange(override.localDate, range) &&
           series != null &&
-          _isScheduled(series, override.occurrenceDate!) &&
+          _isScheduled(series, override.occurrenceDate!, engine: engine) &&
           !result.any((value) => value.id == override.id)) {
         result.add(override);
       }
@@ -227,11 +223,11 @@ class ScheduleRecurrenceService {
     return result;
   }
 
-  bool _inRange(String localDate, DateTimeRange range) =>
+  static bool _inRange(String localDate, DateTimeRange range) =>
       localDate.compareTo(_key(range.start)) >= 0 &&
       localDate.compareTo(_key(range.end)) <= 0;
 
-  String _key(DateTime value) =>
+  static String _key(DateTime value) =>
       '${value.year.toString().padLeft(4, '0')}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
 
   ScheduleRecord _seriesFor(
@@ -239,34 +235,41 @@ class ScheduleRecurrenceService {
     ScheduleRecord occurrence,
   ) => records.firstWhere(
     (value) =>
-        value.id == occurrence.effectiveSeriesId && value.isRecurringSeries,
+        value.effectiveSeriesId == occurrence.effectiveSeriesId &&
+        value.isRecurringSeries,
   );
 
-  bool _isScheduled(ScheduleRecord series, String occurrenceDate) {
+  static bool _isScheduled(
+    ScheduleRecord series,
+    String occurrenceDate, {
+    required ReminderRecurrenceEngine engine,
+  }) {
+    if (!series.isRecurringSeries) return false;
     final date = DateTime.parse(occurrenceDate);
-    return _engine
+    return engine
         .datesFor(_definition(series), DateTimeRange(start: date, end: date))
         .contains(occurrenceDate);
   }
 
-  ReminderDefinition _definition(ScheduleRecord series) => ReminderDefinition(
-    id: series.effectiveSeriesId,
-    title: series.title,
-    startDate: series.localDate,
-    allDay: series.allDay,
-    recurrence: series.recurrence,
-    active: true,
-    createdAt: series.createdAt,
-    updatedAt: series.updatedAt,
-    note: series.memo,
-    time: series.startTime,
-    recurrenceEnd: series.recurrenceEnd,
-    weekdays: series.recurrenceWeekdays,
-    monthDays: series.recurrenceMonthDays,
-    monthEnd: series.recurrenceMonthEnd,
-    monthWeek: series.recurrenceMonthWeek,
-    monthWeeks: series.recurrenceMonthWeeks,
-  );
+  static ReminderDefinition _definition(ScheduleRecord series) =>
+      ReminderDefinition(
+        id: series.effectiveSeriesId,
+        title: series.title,
+        startDate: series.localDate,
+        allDay: series.allDay,
+        recurrence: series.recurrence,
+        active: true,
+        createdAt: series.createdAt,
+        updatedAt: series.updatedAt,
+        note: series.memo,
+        time: series.startTime,
+        recurrenceEnd: series.recurrenceEnd,
+        weekdays: series.recurrenceWeekdays,
+        monthDays: series.recurrenceMonthDays,
+        monthEnd: series.recurrenceMonthEnd,
+        monthWeek: series.recurrenceMonthWeek,
+        monthWeeks: series.recurrenceMonthWeeks,
+      );
 
   ScheduleRecord _occurrenceOverride(
     ScheduleRecord series,
@@ -300,32 +303,53 @@ class ScheduleRecurrenceService {
     required String id,
     required String seriesId,
     required DateTime now,
-  }) => ScheduleRecord(
-    id: id,
-    seriesId: seriesId,
-    localDate: draft.localDate,
-    type: draft.type,
-    title: draft.title,
-    kind: draft.kind,
-    allDay: draft.allDay,
-    startTime: draft.startTime,
-    endTime: draft.endTime,
-    endDate: draft.endDate,
-    breakDuration: draft.breakDuration,
-    memo: draft.memo,
-    completed: draft.completed,
-    recurrence: draft.recurrence,
-    recurrenceEnd: draft.recurrenceEnd,
-    recurrenceWeekdays: draft.recurrenceWeekdays,
-    recurrenceMonthDays: draft.recurrenceMonthDays,
-    recurrenceMonthEnd: draft.recurrenceMonthEnd,
-    recurrenceMonthWeek: draft.recurrenceMonthWeek,
-    recurrenceMonthWeeks: draft.recurrenceMonthWeeks,
-    notificationOffsetsMinutes: draft.notificationOffsetsMinutes,
-    notificationTimeZone: draft.notificationTimeZone,
-    createdAt: previous.createdAt,
-    updatedAt: now,
-  );
+    ScheduleRecord? originalOccurrence,
+  }) {
+    // Editing reminders from a later occurrence must preserve the series
+    // anchor (including the phase of weekly and monthly rules).
+    final keepAnchor =
+        originalOccurrence != null &&
+        originalOccurrence.localDate == draft.localDate &&
+        draft.recurrence == previous.recurrence;
+    final endDate = draft.endDate;
+    final anchoredEnd = keepAnchor && endDate != null
+        ? _key(
+            DateTime.parse(previous.localDate).add(
+              Duration(
+                days: DateTime.parse(
+                  endDate,
+                ).difference(DateTime.parse(draft.localDate)).inDays,
+              ),
+            ),
+          )
+        : endDate;
+    return ScheduleRecord(
+      id: id,
+      seriesId: seriesId,
+      localDate: keepAnchor ? previous.localDate : draft.localDate,
+      type: draft.type,
+      title: draft.title,
+      kind: draft.kind,
+      allDay: draft.allDay,
+      startTime: draft.startTime,
+      endTime: draft.endTime,
+      endDate: anchoredEnd,
+      breakDuration: draft.breakDuration,
+      memo: draft.memo,
+      completed: keepAnchor ? previous.completed : draft.completed,
+      recurrence: draft.recurrence,
+      recurrenceEnd: draft.recurrenceEnd,
+      recurrenceWeekdays: draft.recurrenceWeekdays,
+      recurrenceMonthDays: draft.recurrenceMonthDays,
+      recurrenceMonthEnd: draft.recurrenceMonthEnd,
+      recurrenceMonthWeek: draft.recurrenceMonthWeek,
+      recurrenceMonthWeeks: draft.recurrenceMonthWeeks,
+      notificationOffsetsMinutes: draft.notificationOffsetsMinutes,
+      notificationTimeZone: draft.notificationTimeZone,
+      createdAt: previous.createdAt,
+      updatedAt: now,
+    );
+  }
 
   ScheduleRecord _endingAt(
     ScheduleRecord series,
@@ -368,7 +392,10 @@ class ScheduleRecurrenceService {
   String _dayBefore(String value) =>
       _key(DateTime.parse(value).subtract(const Duration(days: 1)));
 
-  String? _endDateForOccurrence(ScheduleRecord series, String occurrenceDate) {
+  static String? _endDateForOccurrence(
+    ScheduleRecord series,
+    String occurrenceDate,
+  ) {
     final endDate = series.endDate;
     if (endDate == null) return null;
     final days = DateTime.parse(
