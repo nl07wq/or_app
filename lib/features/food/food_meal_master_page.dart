@@ -16,12 +16,14 @@ import 'food_nutrition_formatter.dart';
 import 'models/food_catalog_models.dart';
 import 'models/food_meal_master_models.dart';
 import 'models/food_quantity_models.dart';
+import 'models/nutrition_models.dart';
 import 'models/recipe_models_v2.dart';
 import 'repository/food_catalog_repository.dart';
 import 'repository/food_meal_id_generator.dart';
 import 'repository/food_meal_master_repository.dart';
 import 'repository/food_recipe_repository.dart';
 import 'services/food_meal_master_expander.dart';
+import 'services/food_recipe_nutrition.dart';
 import 'widgets/food_feature_chrome.dart';
 
 class FoodMealMasterEditorPage extends StatefulWidget {
@@ -153,7 +155,7 @@ class _FoodMealMasterEditorPageState extends State<FoodMealMasterEditorPage> {
     } else {
       return;
     }
-    final quantity = await _chooseQuantity(name, initial);
+    final quantity = await _chooseQuantity(context, name, initial);
     if (quantity == null || !mounted) return;
     setState(() {
       if (source is FoodCatalogEntry) _foods[source.foodId] = source;
@@ -172,64 +174,76 @@ class _FoodMealMasterEditorPageState extends State<FoodMealMasterEditorPage> {
     });
   }
 
-  Future<FoodQuantityDefinition?> _chooseQuantity(
-    String name,
-    FoodQuantityDefinition initial,
-  ) async {
-    final controller = TextEditingController(
-      text: FoodNutritionFormatter.amount(initial.value),
-    );
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final route = DialogRoute<FoodQuantityDefinition>(
-      context: context,
-      themes: InheritedTheme.capture(from: context, to: navigator.context),
-      builder: (context) => AlertDialog(
-        title: Text(name),
-        content: OperationTextField(
-          key: const ValueKey('meal-master-component-quantity'),
-          controller: controller,
-          label:
-              'AMOUNT (${FoodNutritionFormatter.quantityUnit(initial.unit)})',
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('CANCEL'),
-          ).actionableFeedback(role: ActionableFeedbackRole.exit),
-          FilledButton(
-            onPressed: () {
-              final value = double.tryParse(controller.text.trim());
-              if (value != null && value.isFinite && value > 0) {
-                Navigator.pop(
-                  context,
-                  FoodQuantityDefinition(
-                    value: value,
-                    unit: initial.unit,
-                    basisValue: initial.basisValue,
-                    basisUnit: initial.basisUnit,
-                  ),
-                );
-              }
-            },
-            child: const Text('APPLY'),
-          ).actionableFeedback(),
-        ],
-      ),
-    );
-    final result = await navigator.push(route);
-    await route.completed;
-    controller.dispose();
-    return result;
-  }
-
   Future<void> _editQuantity(int index) async {
     final component = _components[index];
+    final recipe =
+        component.recipeContents ?? _recipes[component.recipeReferenceId];
+    if (component.componentType == FoodMealMasterComponentType.recipe &&
+        !BaseCampPresentation.isActive(context)) {
+      if (recipe == null) {
+        setState(() => _error = 'RECIPE SOURCE UNAVAILABLE');
+        return;
+      }
+      if (component.quantity.unit != FoodQuantityUnit.serving &&
+          component.quantity.unit != recipe.yieldQuantity.unit) {
+        setState(() => _error = 'RECIPE QUANTITY UNIT MISMATCH');
+        return;
+      }
+      final List<RecipeIngredientV2> ingredients;
+      try {
+        ingredients = FoodMealMasterExpander.effectiveIngredients(
+          recipe,
+          component.quantity,
+        );
+      } on ArgumentError {
+        setState(() => _error = 'RECIPE QUANTITY OUT OF RANGE');
+        return;
+      }
+      final edited = await Navigator.push<FoodMealMasterComponent>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => _MealRecipeContentsEditor(
+            component: component,
+            recipe: recipe,
+            ingredients: ingredients,
+            catalogRepository: widget.catalogRepository,
+            newIngredientId: _id,
+          ),
+        ),
+      );
+      if (edited != null && mounted) {
+        setState(() {
+          _components[index] = edited;
+          _error = null;
+        });
+      }
+      return;
+    }
     final quantity = await _chooseQuantity(
+      context,
       _componentName(component),
       component.quantity,
     );
     if (quantity == null || !mounted) return;
+    if (component.recipeContents case final contents?) {
+      try {
+        final updated = FoodMealMasterExpander.recipeContents(
+          contents,
+          quantity,
+          FoodMealMasterExpander.effectiveIngredients(contents, quantity),
+        );
+        setState(
+          () => _components[index] = _withRecipeContents(
+            component,
+            quantity,
+            updated,
+          ),
+        );
+      } on ArgumentError {
+        setState(() => _error = 'RECIPE QUANTITY OUT OF RANGE');
+      }
+      return;
+    }
     setState(() {
       _components[index] = FoodMealMasterComponent.fromJson({
         ...component.toJson(),
@@ -287,11 +301,19 @@ class _FoodMealMasterEditorPageState extends State<FoodMealMasterEditorPage> {
           food: foodId == null
               ? null
               : await widget.catalogRepository.readById(foodId),
-          recipe: recipeId == null
+          recipe: recipeId == null || component.recipeContents != null
               ? null
               : await widget.recipeRepository.readById(recipeId),
           index: index,
         );
+        if (component.recipeContents != null) {
+          FoodMealMasterExpander.expandComponent(
+            component,
+            food: null,
+            recipe: null,
+            index: index,
+          );
+        }
       }
       if (initial == null) {
         await widget.repository.create(meal);
@@ -359,7 +381,9 @@ class _FoodMealMasterEditorPageState extends State<FoodMealMasterEditorPage> {
         FoodMealMasterComponentType.food =>
           _foods[component.foodReferenceId]?.name ?? 'UNAVAILABLE FOOD',
         FoodMealMasterComponentType.recipe =>
-          _recipes[component.recipeReferenceId]?.name ?? 'UNAVAILABLE RECIPE',
+          component.recipeContents?.name ??
+              _recipes[component.recipeReferenceId]?.name ??
+              'UNAVAILABLE RECIPE',
       };
 
   @override
@@ -495,18 +519,6 @@ class _FoodMealMasterEditorPageState extends State<FoodMealMasterEditorPage> {
     }
   }
 
-  String _nutrition(
-    double calories,
-    double protein,
-    double fat,
-    double carbs,
-  ) => [calories, protein, fat, carbs].every((value) => value.isFinite)
-      ? '${FoodNutritionFormatter.calories(calories)} kcal'
-            '  P ${FoodNutritionFormatter.macro(protein)} g'
-            '  F ${FoodNutritionFormatter.macro(fat)} g'
-            '  C ${FoodNutritionFormatter.macro(carbs)} g'
-      : 'NUTRITION UNAVAILABLE';
-
   Widget _componentCard(
     int index,
     FoodMealMasterComponent component,
@@ -550,7 +562,8 @@ class _FoodMealMasterEditorPageState extends State<FoodMealMasterEditorPage> {
             ? quantity
             : '${component.componentType.name.toUpperCase()} / '
                   '${FoodNutritionFormatter.amount(component.quantity.value)} '
-                  '${FoodNutritionFormatter.quantityUnit(component.quantity.unit)}',
+                  '${FoodNutritionFormatter.quantityUnit(component.quantity.unit)}'
+                  '${component.recipeContents == null ? '' : '\nCUSTOMIZED'}',
       ),
       onTap: locked ? null : () => _editQuantity(index),
       trailing: baseCamp ? Wrap(children: controls) : null,
@@ -600,3 +613,365 @@ String? _nullable(String source) {
   final value = source.trim();
   return value.isEmpty ? null : value;
 }
+
+Future<FoodQuantityDefinition?> _chooseQuantity(
+  BuildContext context,
+  String name,
+  FoodQuantityDefinition initial,
+) async {
+  final controller = TextEditingController(
+    text: FoodNutritionFormatter.amount(initial.value),
+  );
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final route = DialogRoute<FoodQuantityDefinition>(
+    context: context,
+    themes: InheritedTheme.capture(from: context, to: navigator.context),
+    builder: (context) => AlertDialog(
+      title: Text(name),
+      content: OperationTextField(
+        key: const ValueKey('meal-master-component-quantity'),
+        controller: controller,
+        label: 'AMOUNT (${FoodNutritionFormatter.quantityUnit(initial.unit)})',
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('CANCEL'),
+        ).actionableFeedback(role: ActionableFeedbackRole.exit),
+        FilledButton(
+          onPressed: () {
+            final value = double.tryParse(controller.text.trim());
+            if (value != null && value.isFinite && value > 0) {
+              Navigator.pop(
+                context,
+                FoodQuantityDefinition(
+                  value: value,
+                  unit: initial.unit,
+                  basisValue: initial.basisValue,
+                  basisUnit: initial.basisUnit,
+                ),
+              );
+            }
+          },
+          child: const Text('APPLY'),
+        ).actionableFeedback(),
+      ],
+    ),
+  );
+  final result = await navigator.push(route);
+  await route.completed;
+  controller.dispose();
+  return result;
+}
+
+String _nutrition(double calories, double protein, double fat, double carbs) =>
+    [calories, protein, fat, carbs].every((value) => value.isFinite)
+    ? '${FoodNutritionFormatter.calories(calories)} kcal'
+          '  P ${FoodNutritionFormatter.macro(protein)} g'
+          '  F ${FoodNutritionFormatter.macro(fat)} g'
+          '  C ${FoodNutritionFormatter.macro(carbs)} g'
+    : 'NUTRITION UNAVAILABLE';
+
+FoodMealMasterComponent _withRecipeContents(
+  FoodMealMasterComponent component,
+  FoodQuantityDefinition quantity,
+  FoodRecipeDefinition? contents,
+) => FoodMealMasterComponent(
+  componentId: component.componentId,
+  componentType: component.componentType,
+  recipeReferenceId: component.recipeReferenceId,
+  quantity: quantity,
+  sortOrder: component.sortOrder,
+  recipeContents: contents,
+);
+
+class _MealRecipeContentsEditor extends StatefulWidget {
+  const _MealRecipeContentsEditor({
+    required this.component,
+    required this.recipe,
+    required this.ingredients,
+    required this.catalogRepository,
+    required this.newIngredientId,
+  });
+
+  final FoodMealMasterComponent component;
+  final FoodRecipeDefinition recipe;
+  final List<RecipeIngredientV2> ingredients;
+  final FoodCatalogRepository catalogRepository;
+  final String Function() newIngredientId;
+
+  @override
+  State<_MealRecipeContentsEditor> createState() =>
+      _MealRecipeContentsEditorState();
+}
+
+class _MealRecipeContentsEditorState extends State<_MealRecipeContentsEditor> {
+  late FoodQuantityDefinition _quantity = widget.component.quantity;
+  late List<RecipeIngredientV2> _ingredients = widget.ingredients.toList();
+  late bool _customized = widget.component.recipeContents != null;
+  String? _error;
+
+  Future<void> _changeRecipeQuantity() async {
+    final quantity = await _chooseQuantity(
+      context,
+      'RECIPE QUANTITY',
+      _quantity,
+    );
+    if (!mounted || quantity == null || quantity.value == _quantity.value) {
+      return;
+    }
+    try {
+      final factor = quantity.value / _quantity.value;
+      final ingredients = [
+        for (final ingredient in _ingredients)
+          FoodRecipeNutrition.withIngredientQuantity(
+            ingredient,
+            ingredient.quantity.value * factor,
+          ),
+      ];
+      setState(() {
+        _ingredients = ingredients;
+        _quantity = quantity;
+        _error = null;
+      });
+    } on ArgumentError {
+      setState(() => _error = 'RECIPE QUANTITY OUT OF RANGE');
+    }
+  }
+
+  Future<void> _editIngredient(int index) async {
+    final ingredient = _ingredients[index];
+    final quantity = await _chooseQuantity(
+      context,
+      ingredient.nameSnapshot,
+      ingredient.quantity,
+    );
+    if (!mounted ||
+        quantity == null ||
+        quantity.value == ingredient.quantity.value) {
+      return;
+    }
+    try {
+      final updated = FoodRecipeNutrition.withIngredientQuantity(
+        ingredient,
+        quantity.value,
+      );
+      setState(() {
+        _ingredients[index] = updated;
+        _customized = true;
+        _error = null;
+      });
+    } on ArgumentError {
+      setState(() => _error = 'INGREDIENT QUANTITY OUT OF RANGE');
+    }
+  }
+
+  Future<void> _addIngredient() async {
+    final food = await Navigator.push<FoodCatalogEntry>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => FoodCatalogPage(
+          repository: widget.catalogRepository,
+          selectionMode: true,
+          recipesEnabled: false,
+        ),
+      ),
+    );
+    if (!mounted || food == null) return;
+    final quantity = await _chooseQuantity(
+      context,
+      food.name,
+      food.baseQuantity,
+    );
+    if (!mounted || quantity == null) return;
+    try {
+      final ingredient = FoodRecipeNutrition.withIngredientQuantity(
+        FoodRecipeNutrition.ingredientFromFood(
+          food,
+          ingredientId: widget.newIngredientId(),
+          sortOrder: _ingredients.isEmpty ? 0 : _ingredients.last.sortOrder + 1,
+        ),
+        quantity.value,
+      );
+      setState(() {
+        _ingredients.add(ingredient);
+        _customized = true;
+        _error = null;
+      });
+    } on ArgumentError {
+      setState(() => _error = 'INGREDIENT QUANTITY OUT OF RANGE');
+    }
+  }
+
+  void _apply() {
+    if (appInitializationController.value.isReadOnly) return;
+    if (_ingredients.isEmpty) {
+      setState(() => _error = 'ADD AT LEAST ONE INGREDIENT');
+      return;
+    }
+    try {
+      final contents = _customized
+          ? FoodMealMasterExpander.recipeContents(
+              widget.recipe,
+              _quantity,
+              _ingredients,
+            )
+          : null;
+      Navigator.pop(
+        context,
+        _withRecipeContents(widget.component, _quantity, contents),
+      );
+    } on ArgumentError {
+      setState(() => _error = 'RECIPE TOTAL OUT OF RANGE');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final complete =
+        _ingredients.isNotEmpty &&
+        _ingredients.every(
+          (ingredient) =>
+              FoodRecipeNutrition.isComplete(ingredient.nutritionSnapshot),
+        );
+    String nutrition(NutritionSnapshot value) =>
+        FoodRecipeNutrition.isComplete(value)
+        ? _nutrition(
+            value.calories!,
+            value.protein!,
+            value.fat!,
+            value.carbohydrate!,
+          )
+        : 'NUTRITION UNAVAILABLE';
+    String totalLabel() {
+      if (!complete) return 'RECIPE TOTAL UNAVAILABLE';
+      try {
+        return nutrition(FoodRecipeNutrition.total(_ingredients));
+      } on ArgumentError {
+        return 'RECIPE TOTAL UNAVAILABLE';
+      }
+    }
+
+    final readOnly = appInitializationController.value.isReadOnly;
+    return FoodFeatureScaffold(
+      appBar: foodFeatureAppBar(
+        leading: const ActionableBackButton(),
+        title: 'EDIT RECIPE CONTENTS',
+      ),
+      body: ListView(
+        padding: AppSpacing.cardPadding,
+        children: [
+          Text('RECIPE NAME', style: Theme.of(context).textTheme.titleSmall),
+          Text(widget.recipe.name),
+          AppSpacing.gapMD,
+          OperationButton(
+            icon: Icons.edit_outlined,
+            text: 'RECIPE QUANTITY / ${_exactQuantity(_quantity)}',
+            onPressed: readOnly ? null : _changeRecipeQuantity,
+          ),
+          AppSpacing.gapLG,
+          Text(
+            'INGREDIENTS (${_ingredients.length})',
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          AppSpacing.gapSM,
+          for (final (index, ingredient) in _ingredients.indexed) ...[
+            OperationCard(
+              key: ValueKey(ingredient.ingredientId),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Semantics(
+                    container: true,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          ingredient.nameSnapshot,
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                        Text(_exactQuantity(ingredient.quantity)),
+                        Text(nutrition(ingredient.nutritionSnapshot)),
+                      ],
+                    ),
+                  ),
+                  Wrap(
+                    children: [
+                      IconButton(
+                        tooltip: 'EDIT ${ingredient.nameSnapshot} QUANTITY',
+                        onPressed: readOnly
+                            ? null
+                            : () => _editIngredient(index),
+                        icon: const Icon(Icons.edit_outlined),
+                      ).actionableFeedback(),
+                      IconButton(
+                        tooltip: 'REMOVE ${ingredient.nameSnapshot}',
+                        onPressed: readOnly
+                            ? null
+                            : () => setState(() {
+                                _ingredients.removeAt(index);
+                                _customized = true;
+                                _error = null;
+                              }),
+                        icon: const Icon(Icons.remove_circle_outline),
+                      ).actionableFeedback(),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            AppSpacing.gapSM,
+          ],
+          OperationButton(
+            icon: Icons.add,
+            text: 'ADD INGREDIENT',
+            onPressed: readOnly ? null : _addIngredient,
+          ),
+          AppSpacing.gapMD,
+          OperationCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'RECIPE TOTAL',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                Text(totalLabel()),
+              ],
+            ),
+          ),
+          if (_error != null)
+            Text(
+              _error!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          AppSpacing.gapMD,
+          Row(
+            children: [
+              Expanded(
+                child: OperationButton(
+                  icon: Icons.close,
+                  text: 'CANCEL',
+                  onPressed: () => Navigator.pop(context),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OperationButton(
+                  icon: Icons.check,
+                  text: 'APPLY',
+                  onPressed: readOnly ? null : _apply,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+String _exactQuantity(FoodQuantityDefinition quantity) =>
+    '${FoodNutritionFormatter.amount(quantity.value)} '
+    '${FoodNutritionFormatter.quantityUnit(quantity.unit)}';

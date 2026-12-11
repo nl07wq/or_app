@@ -142,6 +142,75 @@ void main() {
     );
   });
 
+  test('legacy recipe yield and customized physical units scale once', () {
+    final source = FoodRecipeDefinition.fromJson({
+      ..._recipe(timestamp).toJson(),
+      'yieldQuantity': FoodQuantityDefinition(
+        value: 400,
+        unit: FoodQuantityUnit.gram,
+      ).toJson(),
+      'servingCount': 4,
+    });
+    final quantity = FoodQuantityDefinition(
+      value: 200,
+      unit: FoodQuantityUnit.gram,
+    );
+    final effective = FoodMealMasterExpander.effectiveIngredients(
+      source,
+      quantity,
+    );
+    expect(effective.single.quantity.value, 0.5);
+    final contents = FoodMealMasterExpander.recipeContents(
+      source,
+      quantity,
+      effective,
+    );
+    final component = FoodMealMasterComponent(
+      componentId: _component2Id,
+      componentType: FoodMealMasterComponentType.recipe,
+      recipeReferenceId: _recipeId,
+      quantity: quantity,
+      sortOrder: 0,
+      recipeContents: contents,
+    );
+    final item = FoodMealMasterExpander.expandComponent(
+      component,
+      food: null,
+      recipe: null,
+      index: 0,
+    );
+    expect(item.totalCalories, 40);
+    expect(
+      FoodMealMasterExpander.effectiveIngredients(contents, quantity).single,
+      same(effective.single),
+    );
+    expect(
+      FoodMealMasterComponent.fromJson(component.toJson()).toJson(),
+      component.toJson(),
+    );
+
+    final incomplete = RecipeIngredientV2.fromJson({
+      ...effective.single.toJson(),
+      'nutritionSnapshot': NutritionSnapshot(calories: 40).toJson(),
+    });
+    expect(
+      () => FoodMealMasterExpander.expandComponent(
+        FoodMealMasterComponent.fromJson({
+          ...component.toJson(),
+          'recipeContentsV1': FoodMealMasterExpander.recipeContents(
+            source,
+            quantity,
+            [incomplete],
+          ).toJson(),
+        }),
+        food: null,
+        recipe: null,
+        index: 0,
+      ),
+      throwsA(isA<FoodMealMasterExpansionException>()),
+    );
+  });
+
   testWidgets('Food Entry MEAL selection expands every component', (
     tester,
   ) async {
@@ -286,6 +355,136 @@ void main() {
       (await recipes.readById(_recipeId))!.toJson(),
       _recipe(timestamp).toJson(),
     );
+  });
+
+  testWidgets('customize a grouped recipe during create and reopen it', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 1050);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final database = FakeIndexedDbDatabase();
+    final foods = IndexedDbFoodCatalogRepository(database);
+    final recipes = IndexedDbFoodRecipeRepository(database);
+    final meals = IndexedDbFoodMealMasterRepository(database);
+    await foods.create(_food(timestamp));
+    await recipes.create(_recipe(timestamp));
+    final originalRecipe = (await recipes.readById(_recipeId))!.toJson();
+
+    Finder key(String value) => find.byKey(ValueKey(value));
+    Future<void> tap(Finder target) async {
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> amount(String value) async {
+      await tester.enterText(key('meal-master-component-quantity'), value);
+      await tap(find.text('APPLY').last);
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (_, child) => PresentationCapabilities(
+          decorativeEffects: false,
+          staticAppBar: true,
+          child: child!,
+        ),
+        home: FoodCatalogPage(
+          repository: foods,
+          recipeRepository: recipes,
+          mealRepository: meals,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tap(find.text('MEAL'));
+    await tap(key('food-catalog-add'));
+    await tester.enterText(key('meal-master-name'), 'Custom fixture');
+    await tap(key('meal-master-add-component'));
+    await tap(find.text('RECIPE'));
+    await tap(find.text(_recipe(timestamp).name));
+    await amount('2');
+    await tap(key('meal-master-component-0'));
+    expect(find.text('2 piece'), findsOneWidget);
+    await tap(find.text('RECIPE QUANTITY / 2 serving'));
+    await amount('0');
+    expect(key('meal-master-component-quantity'), findsOneWidget);
+    await tap(find.text('CANCEL').last);
+    await tap(find.byTooltip('REMOVE ゆで卵'));
+    await tap(find.text('APPLY'));
+    expect(find.text('ADD AT LEAST ONE INGREDIENT'), findsOneWidget);
+    await tap(find.text('CANCEL'));
+
+    await tap(key('meal-master-component-0'));
+    expect(find.text('2 piece'), findsOneWidget);
+    await tap(find.byTooltip('EDIT ゆで卵 QUANTITY'));
+    await amount('2.5');
+    await tap(find.text('ADD INGREDIENT'));
+    await tap(find.text(_food(timestamp).name).last);
+    await amount('0.5');
+    await tap(find.text('RECIPE QUANTITY / 2 serving'));
+    await amount('4');
+    expect(find.text('5 piece'), findsOneWidget);
+    expect(find.text('1 piece'), findsOneWidget);
+    await tap(find.text('APPLY'));
+    expect(await meals.list(), isEmpty);
+    database.failNextPutForStore = IndexedDbStoreNames.foodMealMasterRecords;
+    await tap(key('meal-master-save'));
+    expect(find.text('MEAL SAVE FAILED'), findsOneWidget);
+    expect(await meals.list(), isEmpty);
+    expect(find.textContaining('CUSTOMIZED'), findsOneWidget);
+    await tap(key('meal-master-save'));
+
+    final meal = (await meals.list()).single;
+    final component = meal.components.single;
+    final contents = component.recipeContents!;
+    expect(component.recipeReferenceId, _recipeId);
+    expect(contents.ingredients.first.ingredientId, _ingredientId);
+    expect(contents.ingredients.map((i) => i.quantity.value), [5, 1]);
+    expect(contents.nutrition.calories, 480);
+    expect(contents.nutrition.protein, closeTo(45.6, 1e-9));
+    expect((await recipes.readById(_recipeId))!.toJson(), originalRecipe);
+    expect(
+      (await foods.readById(_foodId))!.toJson(),
+      _food(timestamp).toJson(),
+    );
+
+    final roundTrip = FoodMealMaster.fromJson(meal.toJson());
+    expect(roundTrip.toJson(), meal.toJson());
+    final expanded = await FoodMealMasterExpander(
+      foods: foods,
+      recipes: recipes,
+    ).expand(roundTrip);
+    expect(expanded.items.single.totalCalories, 480);
+    final formal = FoodCatalogMealMapper.map(
+      meal: MealData(
+        id: 'draft',
+        date: '2026-09-01',
+        mealType: 'Breakfast',
+        items: expanded.items,
+        memo: '',
+      ),
+      catalogSources: expanded.foodSources,
+      recipeSources: expanded.recipeSources,
+      recipeInstanceSnapshots: expanded.recipeInstanceSnapshots,
+      quantityUnits: expanded.quantityUnits,
+      localDate: '2026-09-01',
+      timestamp: timestamp,
+      idGenerator: FoodMealIdGenerator(),
+    );
+    expect(
+      formal.items.single.recipeInstanceSnapshot!.toJson(),
+      contents.toJson(),
+    );
+    expect(formal.items.single.nutritionConsumed.calories, 480);
+    expect(formal.items.single.quantity.value, 4);
+    await tap(key('food-meal-master-${meal.mealMasterId}'));
+    await tap(key('meal-master-component-0'));
+    expect(find.text('5 piece'), findsOneWidget);
+    expect(find.text('1 piece'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   for (final width in [320.0, 375.0, 390.0, 430.0, 900.0, 1280.0]) {

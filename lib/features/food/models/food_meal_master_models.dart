@@ -1,3 +1,4 @@
+import 'recipe_models_v2.dart';
 import 'food_quantity_models.dart';
 import 'food_v2_json.dart';
 
@@ -24,6 +25,7 @@ class FoodMealMasterComponent {
     'recipeReferenceId',
     'quantity',
     'sortOrder',
+    'recipeContentsV1',
   };
 
   final String componentId;
@@ -33,6 +35,9 @@ class FoodMealMasterComponent {
   final FoodQuantityDefinition quantity;
   final int sortOrder;
 
+  /// Effective ingredients for the entire component quantity.
+  final FoodRecipeDefinition? recipeContents;
+
   FoodMealMasterComponent({
     required this.componentId,
     required this.componentType,
@@ -40,9 +45,20 @@ class FoodMealMasterComponent {
     this.recipeReferenceId,
     required this.quantity,
     required this.sortOrder,
+    this.recipeContents,
   }) {
     validateStableId(componentId, 'componentId');
     if (sortOrder < 0) throw ArgumentError.value(sortOrder, 'sortOrder');
+    final contents = recipeContents;
+    if (contents != null &&
+        (componentType != FoodMealMasterComponentType.recipe ||
+            contents.recipeId != recipeReferenceId ||
+            contents.isArchived ||
+            contents.yieldQuantity.unit != quantity.unit ||
+            contents.yieldQuantity.value != quantity.value ||
+            contents.servingCount != quantity.value)) {
+      throw ArgumentError('Invalid MEAL recipe contents or quantity.');
+    }
     switch (componentType) {
       case FoodMealMasterComponentType.food:
         if (foodReferenceId == null || recipeReferenceId != null) {
@@ -66,6 +82,7 @@ class FoodMealMasterComponent {
     'recipeReferenceId': recipeReferenceId,
     'quantity': quantity.toJson(),
     'sortOrder': sortOrder,
+    if (recipeContents != null) 'recipeContentsV1': recipeContents!.toJson(),
   };
 
   factory FoodMealMasterComponent.fromJson(Map<String, Object?> json) {
@@ -89,6 +106,11 @@ class FoodMealMasterComponent {
         requireMap(json, 'quantity', 'FOOD MEAL component'),
       ),
       sortOrder: requireInt(json, 'sortOrder', 'FOOD MEAL component'),
+      recipeContents: json.containsKey('recipeContentsV1')
+          ? FoodRecipeDefinition.fromJson(
+              requireMap(json, 'recipeContentsV1', 'FOOD MEAL component'),
+            )
+          : null,
     );
   }
 }

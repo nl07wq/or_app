@@ -1287,26 +1287,8 @@ class _FoodInputFormState extends State<FoodInputForm> {
     });
   }
 
-  RecipeIngredientV2 _recipeIngredientInstance(_RecipeIngredientDraft draft) {
-    final source = draft.source;
-    final ratio = draft.quantity / source.quantity.value;
-    return RecipeIngredientV2(
-      ingredientId: source.ingredientId,
-      foodReferenceId: source.foodReferenceId,
-      nameSnapshot: source.nameSnapshot,
-      quantity: FoodQuantityDefinition(
-        value: draft.quantity,
-        unit: source.quantity.unit,
-      ),
-      nutritionSnapshot: FoodRecipeNutrition.scale(
-        source.nutritionSnapshot,
-        ratio,
-      ),
-      nutritionStatus: source.nutritionStatus,
-      provenanceSnapshot: source.provenanceSnapshot,
-      sortOrder: source.sortOrder,
-    );
-  }
+  RecipeIngredientV2 _recipeIngredientInstance(_RecipeIngredientDraft draft) =>
+      FoodRecipeNutrition.withIngredientQuantity(draft.source, draft.quantity);
 
   double? get _pendingRecipeQuantity =>
       _FoodNumericTextValue.parse(_recipeQuantityController.text).value;
@@ -1501,6 +1483,7 @@ class _FoodInputFormState extends State<FoodInputForm> {
           newItems: expansion.items,
           foodSources: expansion.foodSources,
           recipeSources: expansion.recipeSources,
+          recipeInstanceSnapshots: expansion.recipeInstanceSnapshots,
           units: expansion.quantityUnits,
         );
         _resetDatabaseDiscovery(_FoodEntryInputMode.databaseMeal);

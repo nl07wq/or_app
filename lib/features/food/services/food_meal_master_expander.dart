@@ -2,6 +2,7 @@ import '../../../core/models/food_item.dart';
 import '../models/food_catalog_models.dart';
 import '../models/food_meal_master_models.dart';
 import '../models/food_quantity_models.dart';
+import '../models/nutrition_models.dart';
 import '../models/recipe_models_v2.dart';
 import '../repository/food_catalog_repository.dart';
 import '../repository/food_recipe_repository.dart';
@@ -12,12 +13,14 @@ class FoodMealMasterExpansion {
     required this.items,
     required this.foodSources,
     required this.recipeSources,
+    required this.recipeInstanceSnapshots,
     required this.quantityUnits,
   });
 
   final List<FoodItem> items;
   final List<FoodCatalogEntry?> foodSources;
   final List<FoodRecipeDefinition?> recipeSources;
+  final List<FoodRecipeDefinition?> recipeInstanceSnapshots;
   final List<FoodQuantityUnit> quantityUnits;
 }
 
@@ -42,26 +45,31 @@ class FoodMealMasterExpander {
     final items = <FoodItem>[];
     final foodSources = <FoodCatalogEntry?>[];
     final recipeSources = <FoodRecipeDefinition?>[];
+    final instances = <FoodRecipeDefinition?>[];
     final units = <FoodQuantityUnit>[];
     for (var index = 0; index < components.length; index++) {
       final component = components[index];
       final food = component.foodReferenceId == null
           ? null
           : await foods.readById(component.foodReferenceId!);
-      final recipe = component.recipeReferenceId == null
-          ? null
-          : await recipes.readById(component.recipeReferenceId!);
+      final recipe =
+          component.recipeContents ??
+          (component.recipeReferenceId == null
+              ? null
+              : await recipes.readById(component.recipeReferenceId!));
       items.add(
         expandComponent(component, food: food, recipe: recipe, index: index),
       );
       foodSources.add(food);
       recipeSources.add(recipe);
+      instances.add(component.recipeContents);
       units.add(component.quantity.unit);
     }
     return FoodMealMasterExpansion(
       items: List.unmodifiable(items),
       foodSources: List.unmodifiable(foodSources),
       recipeSources: List.unmodifiable(recipeSources),
+      recipeInstanceSnapshots: List.unmodifiable(instances),
       quantityUnits: List.unmodifiable(units),
     );
   }
@@ -73,6 +81,7 @@ class FoodMealMasterExpander {
     required int index,
   }) {
     final unit = component.quantity.unit;
+    recipe = component.recipeContents ?? recipe;
     switch (component.componentType) {
       case FoodMealMasterComponentType.food:
         if (food == null || food.isArchived) {
@@ -110,8 +119,9 @@ class FoodMealMasterExpander {
     final item = switch (component.componentType) {
       FoodMealMasterComponentType.food => _foodItem(food!, component.quantity),
       FoodMealMasterComponentType.recipe => _recipeItem(
-        recipe!,
+        (component.recipeContents ?? recipe)!,
         component.quantity,
+        customized: component.recipeContents != null,
       ),
     };
     if (![
@@ -156,8 +166,29 @@ class FoodMealMasterExpander {
 
   static FoodItem _recipeItem(
     FoodRecipeDefinition recipe,
-    FoodQuantityDefinition quantity,
-  ) {
+    FoodQuantityDefinition quantity, {
+    required bool customized,
+  }) {
+    if (customized &&
+        recipe.ingredients.any(
+          (ingredient) =>
+              !FoodRecipeNutrition.isComplete(ingredient.nutritionSnapshot),
+        )) {
+      throw FoodMealMasterExpansionException(
+        '${recipe.name} INGREDIENT NUTRITION',
+      );
+    }
+    if (customized) {
+      final total = FoodRecipeNutrition.total(recipe.ingredients);
+      if (total.calories != recipe.nutrition.calories ||
+          total.protein != recipe.nutrition.protein ||
+          total.fat != recipe.nutrition.fat ||
+          total.carbohydrate != recipe.nutrition.carbohydrate) {
+        throw FoodMealMasterExpansionException(
+          '${recipe.name} NUTRITION MISMATCH',
+        );
+      }
+    }
     final perServing = FoodRecipeNutrition.perServing(recipe);
     final values = [
       perServing.calories,
@@ -168,7 +199,7 @@ class FoodMealMasterExpander {
     if (values.any((value) => value == null)) {
       throw FoodMealMasterExpansionException('${recipe.name} NUTRITION');
     }
-    final multiplier = _recipeMultiplier(recipe, quantity);
+    final multiplier = recipeMultiplier(recipe, quantity);
     return FoodItem(
       name: recipe.name,
       calories: perServing.calories!,
@@ -182,7 +213,45 @@ class FoodMealMasterExpander {
     );
   }
 
-  static double _recipeMultiplier(
+  static List<RecipeIngredientV2> effectiveIngredients(
+    FoodRecipeDefinition recipe,
+    FoodQuantityDefinition quantity,
+  ) {
+    final factor =
+        recipeMultiplier(recipe, quantity) / (recipe.servingCount ?? 1);
+    final ordered = recipe.ingredients.toList()
+      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    return [
+      for (final ingredient in ordered)
+        FoodRecipeNutrition.withIngredientQuantity(
+          ingredient,
+          ingredient.quantity.value * factor,
+        ),
+    ];
+  }
+
+  static FoodRecipeDefinition recipeContents(
+    FoodRecipeDefinition source,
+    FoodQuantityDefinition quantity,
+    List<RecipeIngredientV2> ingredients,
+  ) => FoodRecipeDefinition(
+    recipeId: source.recipeId,
+    name: source.name,
+    ingredients: ingredients,
+    yieldQuantity: quantity,
+    // The existing formal snapshot mapper stores nutrition per recipe unit.
+    // Splitting by the component quantity lets it consume the full total once.
+    servingCount: quantity.value,
+    nutrition: FoodRecipeNutrition.total(ingredients),
+    nutritionStatus: NutritionStatus.calculated,
+    provenance: source.provenance,
+    memo: source.memo,
+    isArchived: false,
+    createdAt: source.createdAt,
+    updatedAt: source.updatedAt,
+  );
+
+  static double recipeMultiplier(
     FoodRecipeDefinition recipe,
     FoodQuantityDefinition quantity,
   ) {

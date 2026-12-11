@@ -1,3 +1,4 @@
+import '../models/food_catalog_models.dart';
 import '../models/nutrition_models.dart';
 import '../models/food_quantity_models.dart';
 import '../models/recipe_models_v2.dart';
@@ -27,6 +28,53 @@ abstract final class FoodRecipeNutrition {
       carbohydrate: scaled(source.carbohydrate),
     );
   }
+
+  static RecipeIngredientV2 withIngredientQuantity(
+    RecipeIngredientV2 ingredient,
+    double value,
+  ) {
+    final quantity = ingredient.quantity;
+    if (value == quantity.value) return ingredient;
+    return RecipeIngredientV2(
+      ingredientId: ingredient.ingredientId,
+      foodReferenceId: ingredient.foodReferenceId,
+      nameSnapshot: ingredient.nameSnapshot,
+      quantity: FoodQuantityDefinition(
+        value: value,
+        unit: quantity.unit,
+        basisValue: quantity.basisValue,
+        basisUnit: quantity.basisUnit,
+      ),
+      nutritionSnapshot: scale(
+        ingredient.nutritionSnapshot,
+        value / quantity.value,
+      ),
+      nutritionStatus: ingredient.nutritionStatus,
+      provenanceSnapshot: ingredient.provenanceSnapshot,
+      sortOrder: ingredient.sortOrder,
+    );
+  }
+
+  static RecipeIngredientV2 ingredientFromFood(
+    FoodCatalogEntry food, {
+    required String ingredientId,
+    required int sortOrder,
+  }) => RecipeIngredientV2(
+    ingredientId: ingredientId,
+    foodReferenceId: food.foodId,
+    nameSnapshot: food.name,
+    quantity: food.baseQuantity,
+    nutritionSnapshot: food.nutrition,
+    nutritionStatus: food.nutritionStatus,
+    provenanceSnapshot: food.provenance,
+    sortOrder: sortOrder,
+  );
+
+  static bool isComplete(NutritionSnapshot value) =>
+      value.calories != null &&
+      value.protein != null &&
+      value.fat != null &&
+      value.carbohydrate != null;
 
   /// New recipes store a complete composition as one selected recipe unit.
   /// Older records retain their historical serving split so reopening a formal

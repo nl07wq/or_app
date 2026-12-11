@@ -1,3 +1,6 @@
+import 'package:or_app/features/food/models/nutrition_models.dart';
+import 'package:or_app/features/food/models/food_provenance_models.dart';
+import 'package:or_app/features/food/models/recipe_models_v2.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:or_app/core/state/app_initialization_state.dart';
 import 'package:or_app/data/indexed_db/indexed_db_schema.dart';
@@ -256,6 +259,62 @@ FoodMealMaster _meal(DateTime timestamp) => FoodMealMaster(
       foodReferenceId: _foodId,
       quantity: FoodQuantityDefinition(value: 2, unit: FoodQuantityUnit.piece),
       sortOrder: 0,
+    ),
+    FoodMealMasterComponent(
+      componentId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      componentType: FoodMealMasterComponentType.recipe,
+      recipeReferenceId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+      quantity: FoodQuantityDefinition(
+        value: 2,
+        unit: FoodQuantityUnit.serving,
+      ),
+      sortOrder: 1,
+      recipeContents: FoodRecipeDefinition(
+        recipeId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+        name: 'Customized rice',
+        ingredients: [
+          RecipeIngredientV2(
+            ingredientId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+            foodReferenceId: _foodId,
+            nameSnapshot: 'Rice',
+            quantity: FoodQuantityDefinition(
+              value: 150.5,
+              unit: FoodQuantityUnit.gram,
+            ),
+            nutritionSnapshot: NutritionSnapshot(
+              calories: 240,
+              protein: 4,
+              fat: 1,
+              carbohydrate: 52,
+            ),
+            nutritionStatus: NutritionStatus.declared,
+            provenanceSnapshot: FoodDataProvenance(
+              sourceType: FoodProvenanceSourceType.userInput,
+              capturedAt: timestamp,
+            ),
+            sortOrder: 0,
+          ),
+        ],
+        yieldQuantity: FoodQuantityDefinition(
+          value: 2,
+          unit: FoodQuantityUnit.serving,
+        ),
+        servingCount: 2,
+        nutrition: NutritionSnapshot(
+          calories: 240,
+          protein: 4,
+          fat: 1,
+          carbohydrate: 52,
+        ),
+        nutritionStatus: NutritionStatus.calculated,
+        provenance: FoodDataProvenance(
+          sourceType: FoodProvenanceSourceType.recipeCalculation,
+          capturedAt: timestamp,
+        ),
+        isArchived: false,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      ),
     ),
   ],
   isArchived: false,
