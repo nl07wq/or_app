@@ -13,6 +13,7 @@ import '../../repositories/app_repository_container.dart';
 import '../../schedule/services/schedule_recurrence_service.dart';
 import '../models/notification_time_zone.dart';
 import 'notification_projection.dart';
+import 'google_calendar_rules.dart';
 import 'ios_reminder_link.dart';
 import 'push_bridge.dart';
 
@@ -123,6 +124,32 @@ class NotificationProfileController
         'suppress': suppress,
       }),
     );
+  }
+
+  final googleCalendar = ValueNotifier<Map<String, dynamic>>(const {});
+
+  Future<Map<String, dynamic>> googleRequest(
+    String action,
+    String method, {
+    Map<String, Object>? body,
+  }) async {
+    await initialize();
+    if (!configured || _apiBase.isEmpty) {
+      throw StateError('notification_profile_required');
+    }
+    final profile = _profileId;
+    final raw = await _bridge.request(
+      '$_apiBase/v1/profiles/$profile/google/$action',
+      method,
+      token: _profileSecret,
+      body: body == null ? null : jsonEncode(body),
+    );
+    if (profile != _profileId || _disposed) {
+      throw StateError('notification_profile_changed');
+    }
+    final result = jsonDecode(raw) as Map<String, dynamic>;
+    if (result.containsKey('mode')) googleCalendar.value = result;
+    return result;
   }
 
   final PushBridge _bridge;
@@ -398,6 +425,7 @@ class NotificationProfileController
   }
 
   Future<void> _reconcileFromRepositoriesOnce() async {
+    if (googleCalendar.value.isEmpty) await refreshStatus();
     final now = DateTime.now().toUtc();
     final start = DateTime.now();
     final end = start.add(const Duration(days: 120));
@@ -408,6 +436,18 @@ class NotificationProfileController
     final reminders = await ReminderOccurrenceService(
       container.reminders,
     ).inRange(DateTimeRange(start: start, end: end));
+    final privacy =
+        DeviceSettingsController.instance.value.notificationPrivacyMode;
+    final googleSelected = googleCalendar.value['mode'] == 'google';
+    final rules = googleSelected
+        ? googleCalendarRules(
+            schedules: await container.schedules.findAll(),
+            reminders: await container.reminders.findDefinitions(),
+            states: await container.reminders.findStates(),
+            through: end,
+            privacy: privacy,
+          )
+        : null;
     final occurrences = <NotificationSourceOccurrence>[
       for (final schedule in schedules)
         if (!schedule.occurrenceExcluded &&
@@ -440,17 +480,14 @@ class NotificationProfileController
             title: reminder.definition.title,
           ),
     ];
-    final projections = NotificationProjectionPlanner(_bridge.wallTimeToEpoch)
-        .project(
-          occurrences,
-          privacyMode:
-              DeviceSettingsController.instance.value.notificationPrivacyMode,
-          now: now,
-        );
+    final projections = NotificationProjectionPlanner(
+      _bridge.wallTimeToEpoch,
+    ).project(occurrences, privacyMode: privacy, now: now);
     await reminderLink.initialize();
     await reminderLink.project(projections);
     final body = jsonEncode({
       'generation': '${now.microsecondsSinceEpoch}',
+      'googleRules': ?rules,
       'projections': projections.map((value) => value.toJson()).toList(),
     });
     final preferences = await _preferencesLoader();
@@ -523,6 +560,10 @@ class NotificationProfileController
         );
         await refreshStatus();
       } catch (error) {
+        if (error.toString().contains('google_rules_required') &&
+            googleCalendar.value['mode'] != 'google') {
+          await refreshStatus();
+        }
         // The persisted body remains untouched. A future foreground/online
         // recovery, or a caller writing a newer generation, resumes it.
         value = value.copyWith(
@@ -544,13 +585,23 @@ class NotificationProfileController
       profile: configured ? 'configured' : 'missing',
     );
     if (!configured || _apiBase.isEmpty) return;
+    final profile = _profileId;
     try {
       final raw = await _bridge.request(
-        '$_apiBase/v1/profiles/$_profileId/status',
+        '$_apiBase/v1/profiles/$profile/status',
         'GET',
         token: _profileSecret,
       );
+      if (_disposed || _profileId != profile) return;
       final status = jsonDecode(raw) as Map<String, dynamic>;
+      final google = status['google'];
+      if (google is Map<String, dynamic> && !_disposed) {
+        final needsRules =
+            googleCalendar.value['mode'] != 'google' &&
+            google['mode'] == 'google';
+        googleCalendar.value = google;
+        if (needsRules) unawaited(reconcileFromRepositories());
+      }
       value = value.copyWith(
         pendingProjections: status['pendingProjections'] as int? ?? 0,
         nextTrigger: DateTime.tryParse(
@@ -563,7 +614,9 @@ class NotificationProfileController
         clearError: true,
       );
     } catch (error) {
-      value = value.copyWith(error: error.toString());
+      if (!_disposed && _profileId == profile) {
+        value = value.copyWith(error: error.toString());
+      }
     }
   }
 
@@ -571,6 +624,7 @@ class NotificationProfileController
     final preferences = await _preferencesLoader();
     await preferences.setString(_profileIdKey, profileId);
     await preferences.setString(_profileSecretKey, profileSecret);
+    if (_profileId != profileId) googleCalendar.value = const {};
     _profileId = profileId;
     _profileSecret = profileSecret;
     value = value.copyWith(profile: 'configured', clearError: true);
@@ -617,6 +671,7 @@ class NotificationProfileController
   void dispose() {
     _disposed = true;
     reminderLink.dispose();
+    googleCalendar.dispose();
     _onlineSubscription?.cancel();
     final controller = _repositoryInitializationController;
     final listener = _repositoryReadyListener;

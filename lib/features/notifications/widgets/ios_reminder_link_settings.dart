@@ -84,9 +84,11 @@ class _IosReminderLinkSettingsState extends State<IosReminderLinkSettings> {
   Widget build(BuildContext context) {
     final link = widget.profile.reminderLink;
     return ListenableBuilder(
-      listenable: link,
+      listenable: Listenable.merge([link, widget.profile.googleCalendar]),
       builder: (context, _) {
         final flight = link.flight;
+        final googleMode = widget.profile.googleCalendar.value['mode'];
+        final googleActive = googleMode == 'google' || googleMode == 'draining';
         final profileChanged =
             link.enabled && !link.belongsTo(widget.profile.profileId);
         final enabled =
@@ -95,28 +97,42 @@ class _IosReminderLinkSettingsState extends State<IosReminderLinkSettings> {
           title: const Text('NOTIFICATION DELIVERY'),
           children: [
             RadioGroup<bool>(
-              groupValue: link.enabled,
+              groupValue: googleActive ? null : link.enabled,
               onChanged: (value) {
-                if (value == true) {
+                if (value == true && !googleActive) {
                   _run(() async {
                     await link.enable(widget.profile.profileId!);
                     await widget.profile.reconcileFromRepositories();
                   });
                 } else if (value == false) {
-                  _run(link.returnToPush);
+                  _run(() async {
+                    if (googleActive) {
+                      await widget.profile.googleRequest(
+                        'mode',
+                        'PUT',
+                        body: {'mode': 'push'},
+                      );
+                    } else {
+                      await link.returnToPush();
+                    }
+                  });
                 }
               },
               child: Column(
                 children: [
                   RadioListTile(
                     value: false,
-                    enabled: enabled && flight == null,
+                    enabled:
+                        (enabled || googleMode == 'google' && !_busy) &&
+                        flight == null &&
+                        googleMode != 'draining',
                     title: const Text('WEB PUSH'),
                   ),
                   RadioListTile(
                     value: true,
                     enabled:
                         enabled &&
+                        !googleActive &&
                         widget.profile.configured &&
                         link.setupVerified &&
                         flight == null &&
@@ -160,7 +176,8 @@ class _IosReminderLinkSettingsState extends State<IosReminderLinkSettings> {
             OperationButton(
               text: 'SYNC PENDING REMINDERS',
               icon: Icons.sync,
-              onPressed: enabled && flight == null && link.enabled
+              onPressed:
+                  enabled && !googleActive && flight == null && link.enabled
                   ? () => _run(() async {
                       await widget.profile.reconcileFromRepositories();
                       await link.prepare(_base);

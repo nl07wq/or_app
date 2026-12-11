@@ -1,0 +1,295 @@
+import { DatabaseSync } from 'node:sqlite';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GoogleCalendarLink } from '../src/google_calendar';
+import { eventBody, googleEventId, googleRedirect, googleScope, openCredentials, sealCredentials } from '../src/google_api';
+import { extendGoogleProjections, validateGoogleRules } from '../src/google_rules';
+
+const profile = 'authorized-profile-example';
+const env = { GOOGLE_CLIENT_ID: 'test-client', GOOGLE_CLIENT_SECRET: 'test-secret', GOOGLE_CREDENTIAL_KEY: 'a'.repeat(64) };
+const origin = new Date('2026-12-11T03:00:00Z').getTime();
+const schedule = vi.fn(async () => {});
+const callback = (url, cookie) => new Request(url, { headers: { cookie } });
+const request = (method, body) => new Request('https://profile.internal/', {
+  method, ...(body ? { body: JSON.stringify(body) } : {}),
+});
+const through = '2027-04-10';
+const rules = { v: 1, through, privacy: 'titleVisible', schedules: [], reminders: [], blocked: [] };
+const occurrence = {
+  id: 'schedule:work@2026-12-15:10', entityId: 'work', entityType: 'schedule',
+  occurrenceLocalDate: '2026-12-15', triggerAt: '2026-12-15T02:50:00.000Z',
+  timeZone: 'Asia/Tokyo', title: 'Shift', privacyMode: 'titleVisible', startTime: '12:00', endTime: '18:00',
+};
+
+function database() {
+  const db = new DatabaseSync(':memory:');
+  db.exec("CREATE TABLE profile(profile_id TEXT); INSERT INTO profile VALUES ('" + profile + "')");
+  db.exec('CREATE TABLE native_reminder_handoff(trigger_at INTEGER)');
+  const storage = {
+    sql: { exec(q, ...args) {
+      const statement = db.prepare(q);
+      if (/^\s*(SELECT|PRAGMA)/i.test(q)) return statement.all(...args);
+      statement.run(...args);
+      return [];
+    } },
+    transactionSync(fn) {
+      db.exec('BEGIN');
+      try { const result = fn(); db.exec('COMMIT'); return result; }
+      catch (error) { db.exec('ROLLBACK'); throw error; }
+    },
+  };
+  const link = new GoogleCalendarLink(storage, env);
+  link.initialize();
+  return { db, storage, link };
+}
+
+function googleStub() {
+  const events = new Map(), calendar = new Map(), calls = [];
+  let fail = 0, refresh = 0, revoke = 0, inserts = 0, tombstones = new Set(), expired = false, revoked = false;
+  vi.stubGlobal('fetch', vi.fn(async (input, options) => {
+    const url = new URL(input), method = options.method, body = options.body;
+    calls.push([url.pathname, method]);
+    if (url.hostname === 'oauth2.googleapis.com') {
+      if (url.pathname === '/revoke') { revoke++; return new Response(null, { status: 200 }); }
+      if (body.get('grant_type') === 'refresh_token') {
+        refresh++;
+        if (revoked) return Response.json({ error: 'invalid_grant' }, { status: 400 });
+        expired = false;
+      } else {
+        expect(body.get('redirect_uri')).toBe(googleRedirect);
+        expect(body.get('code_verifier')).toMatch(/^[0-9a-f]{64}$/);
+      }
+      return Response.json({ access_token: 'test-access', refresh_token: 'test-refresh', expires_in: 3600, scope: googleScope });
+    }
+    if (expired) return Response.json({}, { status: 401 });
+    if (fail && url.pathname.includes('/events') && method !== 'GET') {
+      return Response.json({}, { status: fail, headers: { 'retry-after': '90' } });
+    }
+    const parts = url.pathname.split('/');
+    if (parts.length === 4) {
+      inserts++;
+      const data = { ...JSON.parse(body), id: 'protected-calendar' };
+      calendar.set(data.id, data);
+      return Response.json(data);
+    }
+    if (!calendar.has(parts[4])) return Response.json({}, { status: 404 });
+    if (parts.length === 5) return Response.json(calendar.get(parts[4]));
+    if (parts.length === 6 && method === 'POST') {
+      const data = JSON.parse(body);
+      if (events.has(data.id) || tombstones.has(data.id)) return Response.json({}, { status: 409 });
+      events.set(data.id, { ...data, etag: 'one', status: 'confirmed' });
+      return Response.json(events.get(data.id));
+    }
+    const id = parts[6];
+    if (!events.has(id)) return Response.json({}, { status: 404 });
+    if (method === 'DELETE') {
+      events.delete(id);
+      tombstones.add(id);
+      return new Response(null, { status: 204 });
+    }
+    if (method === 'PUT') {
+      expect(options.headers['if-match']).toBeTruthy();
+      events.set(id, { ...JSON.parse(body), etag: 'two', status: 'confirmed' });
+    }
+    return Response.json(events.get(id));
+  }));
+  return { events, calls, fail: status => fail = status, expire: () => expired = true,
+    revokeAccess: () => { expired = true; revoked = true; }, refresh: () => refresh,
+    inserts: () => inserts, revoked: () => revoke };
+}
+
+async function connect(link) {
+  const start = await link.authenticated(request('POST'), '/google/connect', schedule);
+  expect(start.status).toBe(200);
+  const ticket = new URL((await start.json()).url).pathname.split('/').pop();
+  const launched = await link.launch(ticket);
+  expect(launched.status).toBe(303);
+  expect((await link.launch(ticket)).status).toBe(400);
+  const auth = new URL(launched.headers.get('location'));
+  expect(auth.searchParams.get('scope')).toBe(googleScope);
+  expect(auth.searchParams.get('access_type')).toBe('offline');
+  expect(auth.searchParams.get('code_challenge_method')).toBe('S256');
+  expect(auth.searchParams.get('redirect_uri')).toBe(googleRedirect);
+  const state = auth.searchParams.get('state');
+  const url = googleRedirect + '?code=fixture-code&state=' + state;
+  const cookie = launched.headers.get('set-cookie').split(';')[0];
+  expect((await link.callback(callback(url, 'wrong'), schedule)).status).toBe(400);
+  expect((await link.callback(callback(url, cookie), schedule)).status).toBe(303);
+  expect((await link.callback(callback(url, cookie), schedule)).status).toBe(400);
+  await link.alarm(async () => {});
+  expect(link.status().calendarReady).toBe(true);
+}
+
+describe('Google Calendar SQLite outbox and OAuth', () => {
+  beforeEach(() => vi.spyOn(Date, 'now').mockReturnValue(origin));
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+  it('uses one-time expiring browser-bound state, encrypted refresh and one dedicated calendar', async () => {
+    const provider = googleStub();
+    const { link, db, storage } = database();
+    const preliminary = await link.authenticated(request('POST'), '/google/connect', schedule);
+    const ticket = new URL((await preliminary.json()).url).pathname.split('/').pop();
+    Date.now.mockReturnValue(origin + 601_000);
+    expect((await link.launch(ticket)).status).toBe(400);
+    Date.now.mockReturnValue(origin);
+    await connect(link);
+    const restarted = new GoogleCalendarLink(storage, env);
+    expect((await restarted.authenticated(request('POST'), '/google/connect', schedule)).status).toBe(409);
+    expect(provider.inserts()).toBe(1);
+    const { cipher } = db.prepare('SELECT cipher FROM google_link').get();
+    expect(cipher).not.toContain('test-refresh');
+    expect((await openCredentials(env, profile, cipher)).refresh).toBe('test-refresh');
+    await expect(openCredentials(env, profile + '-other', cipher)).rejects.toThrow();
+    const same = await sealCredentials(env, profile, { access: 'test-access', refresh: 'test-refresh', expires: 1 });
+    expect(same).not.toBe(cipher);
+  });
+
+  it('verifies before suppression, retries after restart, supersedes an old event and cleans up before revoking', async () => {
+    const provider = googleStub();
+    const { link, storage } = database();
+    await connect(link);
+    expect((await link.authenticated(request('PUT', { mode: 'google' }), '/google/mode', schedule)).status).toBe(200);
+    await link.reconcile([occurrence], rules, 1);
+    expect(link.suppresses(occurrence)).toBe(false);
+    provider.expire();
+    provider.fail(429);
+    await link.alarm(async () => {});
+    expect(provider.refresh()).toBe(1);
+    expect(link.status().state).toBe('PENDING');
+    expect(link.alarmDue()).toBe(origin + 90_000);
+    expect(link.suppresses(occurrence)).toBe(false);
+    const restarted = new GoogleCalendarLink(storage, env);
+    Date.now.mockReturnValue(origin + 91_000);
+    provider.fail(0);
+    await restarted.alarm(async () => {});
+    expect(provider.events.size).toBe(1);
+    expect(restarted.suppresses(occurrence)).toBe(true);
+    const moved = { ...occurrence, id: 'schedule:work@2026-12-15:60', triggerAt: '2026-12-15T02:00:00Z' };
+    await restarted.reconcile([moved], rules, 2);
+    expect(restarted.rejectsRevision(1)).toBe(true);
+    await restarted.alarm(async () => {});
+    await restarted.alarm(async () => {});
+    expect([...provider.events.keys()]).toEqual([await googleEventId(profile, moved.id)]);
+    const unrelated = { id: 'personal', etag: 'personal', summary: 'Personal' };
+    provider.events.set(unrelated.id, unrelated);
+    await restarted.authenticated(request('POST'), '/google/disconnect', schedule);
+    expect(provider.revoked()).toBe(0);
+    await restarted.alarm(async () => {});
+    expect(provider.revoked()).toBe(1);
+    expect([...provider.events.values()]).toEqual([unrelated]);
+    expect(restarted.status().mode).toBe('push');
+  });
+
+  it('stops auth failures, preserves fallback, and refuses to overwrite unrelated events', async () => {
+    const provider = googleStub();
+    const { link } = database();
+    await connect(link);
+    await link.authenticated(request('PUT', { mode: 'google' }), '/google/mode', schedule);
+    await link.reconcile([occurrence], rules, 1);
+    const eventId = await googleEventId(profile, occurrence.id);
+    provider.events.set(eventId, { id: eventId, summary: 'Unrelated' });
+    await link.alarm(async () => {});
+    expect(link.status().error).toBe('event_identity_conflict');
+    expect(provider.events.get(eventId).summary).toBe('Unrelated');
+    await link.authenticated(request('POST'), '/google/retry', schedule);
+    provider.revokeAccess();
+    await link.alarm(async () => {});
+    expect(link.status().state).toBe('AUTH_REQUIRED');
+    expect(link.alarmDue()).toBeNull();
+    expect(link.suppresses(occurrence)).toBe(false);
+  });
+
+  it('automatically extends the horizon after restart and keeps hidden notification content private', async () => {
+    const provider = googleStub();
+    const { link, storage } = database();
+    await connect(link);
+    await link.authenticated(request('PUT', { mode: 'google' }), '/google/mode', schedule);
+    await link.reconcile([], validateGoogleRules({ ...rules, privacy: 'contentHidden', schedules: [
+      { id: 'daily', date: '2027-04-10', recurrence: 'daily', time: '12:00', offsets: [20], title: 'Private' },
+    ] }), 1);
+    const restarted = new GoogleCalendarLink(storage, env);
+    Date.now.mockReturnValue(origin + 86_400_000);
+    const added = [];
+    await restarted.alarm(async items => added.push(...items));
+    expect(added).toHaveLength(1);
+    expect(added[0]).toMatchObject({ occurrenceLocalDate: '2027-04-11', triggerAt: '2027-04-11T02:40:00.000Z' });
+    expect(added[0].title).toBeNull();
+    expect(added[0].startTime).toBeFalsy();
+    expect(restarted.suppresses(added[0])).toBe(true);
+    expect([...provider.events.values()][0].summary).toBe('OR-APP');
+    expect(restarted.status().through).toBe('2027-04-11');
+  });
+
+  it('updates and removes the same mapped event, then recreates without reusing a deleted Google ID', async () => {
+    const provider = googleStub();
+    const { link } = database();
+    await connect(link);
+    await link.authenticated(request('PUT', { mode: 'google' }), '/google/mode', schedule);
+    await link.reconcile([occurrence], rules, 1);
+    await link.alarm(async () => {});
+    const original = [...provider.events.keys()][0];
+    const changed = { ...occurrence, title: 'Updated shift', triggerAt: '2026-12-15T04:00:00Z' };
+    await link.reconcile([changed], rules, 2);
+    expect(link.suppresses(changed)).toBe(false);
+    await link.alarm(async () => {});
+    expect([...provider.events.keys()]).toEqual([original]);
+    expect(provider.events.get(original).summary).toBe('Updated shift');
+    expect(link.suppresses(changed)).toBe(true);
+    await link.reconcile([], rules, 3);
+    await link.alarm(async () => {});
+    expect(provider.events.size).toBe(0);
+    await link.reconcile([occurrence], rules, 2);
+    await link.alarm(async () => {});
+    expect(provider.events.size).toBe(0);
+    await link.reconcile([occurrence], rules, 4);
+    await link.alarm(async () => {});
+    expect([...provider.events.keys()]).toEqual([await googleEventId(profile, occurrence.id, 1)]);
+  });
+
+  it('creates a read-back verified diagnostic and removes it by managed ID after its deadline', async () => {
+    const provider = googleStub();
+    const { link } = database();
+    await connect(link);
+    const result = await link.authenticated(request('POST'), '/google/test', schedule);
+    const test = await result.json();
+    expect(test.verified).toBe(true);
+    expect(test.calendarId).toBe('protected-calendar');
+    expect(Date.parse(test.dueAt) - origin).toBe(120_000);
+    expect(provider.events.get(test.id).summary).toBe('OR-APP GOOGLE CALENDAR LINK TEST');
+    expect(provider.events.get(test.id).reminders).toEqual({ useDefault: false, overrides: [{ method: 'popup', minutes: 0 }] });
+    Date.now.mockReturnValue(origin + 430_000);
+    await link.alarm(async () => {});
+    expect(provider.events.size).toBe(0);
+  });
+});
+
+describe('Google Calendar event representation and horizon rules', () => {
+  it('maps a due instant to a deterministic timed popup respecting privacy', async () => {
+    const id = await googleEventId(profile, occurrence.id);
+    expect(id).toMatch(/^[a-v0-9]{5,1024}$/);
+    expect(await googleEventId('other-profile', occurrence.id)).not.toBe(id);
+    const event = eventBody({ ...occurrence, privacyMode: 'contentHidden' }, id, 'marker', 'revision');
+    expect(event.summary).toBe('OR-APP');
+    expect(event.start.dateTime).toBe(occurrence.triggerAt);
+    expect(Date.parse(event.end.dateTime) - Date.parse(event.start.dateTime)).toBe(60_000);
+    expect(event.attendees).toBeUndefined();
+    expect(event.reminders).toEqual({ useDefault: false, overrides: [{ method: 'popup', minutes: 0 }] });
+  });
+
+  it('rolls forward Tokyo due times with moved, excluded and completed occurrences', () => {
+    const now = Date.parse('2026-12-11T03:00:00Z');
+    const snapshot = validateGoogleRules({ ...rules, through: '2027-04-06',
+      schedules: [
+        { id: 's', date: '2027-04-07', recurrence: 'daily', time: '12:00', offsets: [10], title: 'Base' },
+        { id: 's@2027-04-07', series: 's', original: '2027-04-07', date: '2027-04-07', recurrence: 'none', excluded: true, offsets: [] },
+        { id: 's@2027-04-08', series: 's', original: '2027-04-08', date: '2027-04-09', recurrence: 'none', time: '13:00', offsets: [60], title: 'Moved' },
+      ],
+      reminders: [{ id: 'r', date: '2027-04-07', recurrence: 'daily', time: '11:00', offsets: [30] }],
+      blocked: ['r@2027-04-09'],
+    });
+    const rows = extendGoogleProjections(snapshot, now).map(p => [p.entityId, p.occurrenceLocalDate, p.triggerAt]);
+    expect(rows).not.toContainEqual(expect.arrayContaining(['s@2027-04-07']));
+    expect(rows).not.toContainEqual(expect.arrayContaining(['r@2027-04-09']));
+    expect(rows).toContainEqual(['s@2027-04-08', '2027-04-09', '2027-04-09T03:00:00.000Z']);
+    expect(rows).toContainEqual(['r@2027-04-10', '2027-04-10', '2027-04-10T01:30:00.000Z']);
+  });
+});

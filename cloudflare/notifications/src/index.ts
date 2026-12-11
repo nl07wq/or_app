@@ -1,3 +1,6 @@
+import { GoogleCalendarLink } from './google_calendar';
+import { googleRedirect, type GoogleConfig } from './google_api';
+import { validateGoogleRules } from './google_rules';
 import { DurableObject } from 'cloudflare:workers';
 import { buildPushPayload, type PushSubscription, type VapidKeys } from '@block65/webcrypto-web-push';
 import {
@@ -51,7 +54,7 @@ interface DiagnosticDelivery {
   dispatched_at: number | null;
   result: string | null;
 }
-interface Env {
+interface Env extends GoogleConfig {
   PROFILES: DurableObjectNamespace<NotificationProfile>;
   ALLOWED_ORIGIN: string;
   PROFILE_PEPPER: string;
@@ -96,16 +99,34 @@ export default {
       },
     });
     if (url.pathname === '/health' && request.method === 'GET') {
-      return json({ status: 'ok', service: 'or-app-notifications', planContract: 'free' }, 200, headers);
+      return json({ status: 'ok', service: 'or-app-notifications', planContract: 'free', googleCalendarLink: 1 }, 200, headers);
     }
     if (url.pathname === '/v1/vapid-public-key' && request.method === 'GET') {
       return json({ publicKey: env.VAPID_PUBLIC_KEY }, 200, headers);
+    }
+    const callback = url.pathname === new URL(googleRedirect).pathname;
+    const launch = url.pathname.match(/^\/v1\/google\/authorize\/([^/]+)\/([0-9a-f]{64})$/);
+    if (callback || launch) {
+      if (request.method !== 'GET' || url.origin !== new URL(googleRedirect).origin) {
+        return json({ error: 'invalid_google_route' }, 400);
+      }
+      const state = url.searchParams.get('state') ?? '';
+      if (callback && !/^[A-Za-z0-9_-]{20,100}\.[0-9a-f]{64}$/.test(state)) {
+        return json({ error: 'invalid_google_state' }, 400, {'cache-control': 'no-store'});
+      }
+      const profileId = callback ? state.split('.')[0] : launch![1];
+      if (!validProfileId(profileId)) return json({ error: 'invalid_google_profile' }, 400);
+      const path = callback ? '/google/callback' : '/google/launch/' + launch![2];
+      const internal = new Request('https://profile.internal' + path + url.search, request);
+      internal.headers.set('x-or-google-oauth', '1');
+      return env.PROFILES.get(env.PROFILES.idFromName(profileId)).fetch(internal);
     }
     const match = url.pathname.match(/^\/v1\/profiles\/([^/]+)(\/.*)?$/);
     if (!match || !validProfileId(match[1])) return json({ error: 'not_found' }, 404, headers);
     const profileId = match[1];
     const stub = env.PROFILES.get(env.PROFILES.idFromName(profileId));
     const forwarded = new Request(`https://profile.internal${match[2] || ''}${url.search}`, request);
+    forwarded.headers.delete('x-or-google-oauth');
     forwarded.headers.set('x-or-profile-id', profileId);
     const response = await stub.fetch(forwarded);
     const resultHeaders = new Headers(response.headers);
@@ -115,10 +136,13 @@ export default {
 };
 
 export class NotificationProfile extends DurableObject<Env> {
+  private readonly google: GoogleCalendarLink;
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    this.google = new GoogleCalendarLink(ctx.storage, env);
     ctx.blockConcurrencyWhile(async () => {
       const sql = ctx.storage.sql;
+      this.google.initialize();
       sql.exec(`CREATE TABLE IF NOT EXISTS profile (
         singleton INTEGER PRIMARY KEY CHECK(singleton = 1), profile_id TEXT NOT NULL,
         secret_hash TEXT NOT NULL, secret_cipher TEXT NOT NULL,
@@ -183,6 +207,10 @@ export class NotificationProfile extends DurableObject<Env> {
     try {
       const url = new URL(request.url);
       const profileId = request.headers.get('x-or-profile-id') || '';
+      if (request.headers.get('x-or-google-oauth') === '1') {
+        if (url.pathname === '/google/callback') return this.google.callback(request, () => this.scheduleNextAlarm());
+        return this.google.launch(url.pathname.split('/').at(-1)!);
+      }
       if (url.pathname === '' || url.pathname === '/') {
         if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
         const body = await request.json<ProfileSecrets>();
@@ -233,10 +261,15 @@ export class NotificationProfile extends DurableObject<Env> {
       const subscription = url.pathname.match(/^\/installations\/([^/]+)\/subscription$/);
       if (subscription) return this.subscription(request, decodeURIComponent(subscription[1]));
       const native = url.pathname.match(/^\/installations\/([^/]+)\/native-reminder$/);
-      if (native && request.method === 'PUT') return this.nativeReminder(request, native[1]);
+      if (native && request.method === 'PUT') return this.google.serialize(() => this.nativeReminder(request, native[1]));
       const diagnostics = url.pathname.match(/^\/installations\/([^/]+)\/diagnostics$/);
       if (diagnostics) return this.diagnostics(request, diagnostics[1]);
-      if (url.pathname === '/projections/reconcile' && request.method === 'PUT') return this.reconcile(request);
+      if (url.pathname === '/projections/reconcile' && request.method === 'PUT') {
+        return this.google.serialize(() => this.reconcile(request));
+      }
+      if (url.pathname.startsWith('/google/')) {
+        return this.google.authenticated(request, url.pathname, () => this.scheduleNextAlarm());
+      }
       if (url.pathname === '/status' && request.method === 'GET') return this.status();
       return json({ error: 'not_found' }, 404);
     } catch (error) {
@@ -302,13 +335,34 @@ export class NotificationProfile extends DurableObject<Env> {
   }
 
   private async reconcile(request: Request): Promise<Response> {
-    const body = await request.json<{ generation?: string; projections?: unknown[] }>();
+    const body = await request.json<{ generation?: string; projections?: unknown[]; googleRules?: unknown }>();
     if (!body.generation || !Array.isArray(body.projections) || body.projections.length > 2000) {
       return json({ error: 'invalid_reconciliation' }, 400);
     }
     const projections = body.projections.map(validateProjection);
     const ids = new Set(projections.map((item) => item.id));
     if (ids.size !== projections.length) return json({ error: 'duplicate_projection' }, 400);
+    if (this.google.isSelected()) {
+      const revision = Number(body.generation);
+      if (!/^\d{13,16}$/.test(body.generation) || !Number.isSafeInteger(revision) ||
+          Math.floor(revision / 1000) > Date.now() + 300_000) {
+        return json({ error: 'invalid_projection_revision' }, 400);
+      }
+      if (this.google.rejectsRevision(revision)) {
+        return json({ generation: body.generation, accepted: 0, stale: true });
+      }
+      if (body.googleRules === undefined) {
+        return json({ error: 'google_rules_required' }, 409);
+      }
+      const rules = validateGoogleRules(body.googleRules);
+      const additional = await this.google.reconcile(projections, rules, revision);
+      for (const item of additional) {
+        if (!ids.has(item.id)) {
+          projections.push(item);
+          ids.add(item.id);
+        }
+      }
+    }
     const sql = this.ctx.storage.sql;
     const now = Date.now();
     const fingerprint = await projectionSetFingerprint(projections);
@@ -400,6 +454,7 @@ export class NotificationProfile extends DurableObject<Env> {
         installationId, body.occurrenceId);
       return json({ suppressed: false });
     }
+    if (this.google.blocksNative()) return json({ error: 'google_cleanup_required' }, 409);
     if (triggerAt <= Date.now()) return json({ error: 'native_handoff_too_late' }, 409);
     if (![...sql.exec('SELECT 1 FROM installations WHERE id=?', installationId)].length) {
       // No active Web Push subscription exists for this installation.
@@ -540,6 +595,7 @@ export class NotificationProfile extends DurableObject<Env> {
       'SELECT last_result FROM projections WHERE last_result IS NOT NULL ORDER BY COALESCE(delivered_at, expired_at, failed_at, cancelled_at, retry_at, trigger_at) DESC LIMIT 1',
     )][0] as { last_result: string } | undefined;
     return json({
+      google: this.google.status(),
       installations: installations.count,
       subscriptions: subscriptions.count,
       pendingProjections: pending.count,
@@ -558,6 +614,10 @@ export class NotificationProfile extends DurableObject<Env> {
   }
 
   async alarm(): Promise<void> {
+    await this.google.serialize(() => this.deliverDue());
+  }
+
+  private async deliverDue(): Promise<void> {
     const now = Date.now();
     this.ctx.storage.sql.exec(
       'DELETE FROM native_reminder_handoff WHERE trigger_at < ?', now - 86_400_000,
@@ -578,6 +638,12 @@ export class NotificationProfile extends DurableObject<Env> {
        ORDER BY trigger_at LIMIT 1`, now,
     )] as unknown as DiagnosticDelivery[];
     for (const test of tests) await this.deliverDiagnostic(test);
+    await this.google.alarm(async (items) => {
+      const generation = String(Date.now() * 1000);
+      for (const item of items) {
+        this.ctx.storage.sql.exec(projectionUpsertSql, ...projectionUpsertBindings(item, generation));
+      }
+    });
     await this.scheduleNextAlarm();
   }
 
@@ -586,6 +652,21 @@ export class NotificationProfile extends DurableObject<Env> {
     const startedAt = Date.now();
     if (this.expireProjectionIfStale(row, startedAt)) return;
     const sql = this.ctx.storage.sql;
+    const projection: ProjectionInput = {
+      id: String(row.id), entityType: row.entity_type as 'schedule' | 'reminder',
+      entityId: String(row.entity_id), occurrenceLocalDate: String(row.occurrence_local_date),
+      triggerAt: new Date(Number(row.trigger_at)).toISOString(), timeZone: String(row.time_zone),
+      privacyMode: row.privacy_mode as ProjectionInput['privacyMode'], title: row.title ? String(row.title) : null,
+      allDay: row.all_day === 1,
+      startTime: row.start_time ? String(row.start_time) : null,
+      endTime: row.end_time ? String(row.end_time) : null,
+      endDate: row.end_date ? String(row.end_date) : null,
+    };
+    if (this.google.suppresses(projection)) {
+      sql.exec('UPDATE projections SET delivered_at=?, retry_at=NULL, last_result=? WHERE id=?',
+        startedAt, 'google_calendar_handoff', row.id);
+      return;
+    }
     const subscriptions = [...sql.exec(`
       SELECT subscriptions.* FROM subscriptions
       WHERE NOT EXISTS (
@@ -615,16 +696,6 @@ export class NotificationProfile extends DurableObject<Env> {
       });
       return;
     }
-    const projection: ProjectionInput = {
-      id: String(row.id), entityType: row.entity_type as 'schedule' | 'reminder',
-      entityId: String(row.entity_id), occurrenceLocalDate: String(row.occurrence_local_date),
-      triggerAt: new Date(Number(row.trigger_at)).toISOString(), timeZone: String(row.time_zone),
-      privacyMode: row.privacy_mode as ProjectionInput['privacyMode'], title: row.title ? String(row.title) : null,
-      allDay: row.all_day === 1,
-      startTime: row.start_time ? String(row.start_time) : null,
-      endTime: row.end_time ? String(row.end_time) : null,
-      endDate: row.end_date ? String(row.end_date) : null,
-    };
     let retryable = false;
     let success = 0;
     for (const value of subscriptions) {
@@ -758,8 +829,12 @@ export class NotificationProfile extends DurableObject<Env> {
       UNION ALL
       SELECT id, trigger_at, trigger_at AS due_at FROM notification_diagnostics WHERE result IS NULL
       ORDER BY due_at LIMIT 1`);
-    const row = [...nextCursor][0] as
+    let row = [...nextCursor][0] as
       { id: string; trigger_at: number; due_at: number } | undefined;
+    const googleDue = this.google.alarmDue();
+    if (googleDue != null && (!row || googleDue < row.due_at)) {
+      row = { id: 'google-calendar', trigger_at: googleDue, due_at: googleDue };
+    }
     const currentAlarm = await this.ctx.storage.getAlarm();
     const mutation = requiredAlarmMutation(
       currentAlarm,
