@@ -8,10 +8,42 @@ export interface GoogleConfig {
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   GOOGLE_CREDENTIAL_KEY?: string;
+  WORKER_VERSION?: { id: string };
+}
+const bindingNames = ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_CREDENTIAL_KEY'] as const;
+function bindingIssues(name: typeof bindingNames[number], value: string | undefined) {
+  if (value === undefined) return ['missing'];
+  if (!value.trim()) return ['empty'];
+  const issues = [];
+  if (value !== value.trim()) issues.push('surrounding_whitespace');
+  if (/[\r\n]/.test(value)) issues.push('line_break');
+  const trimmed = value.trim();
+  if (/^["']|["']$/.test(trimmed)) issues.push('quotation');
+  if (/^[{\[]/.test(trimmed)) issues.push('json_wrapper');
+  if (/^(?:export\s+)?(?:GOOGLE_\w+|client_id|client_secret)\s*=/i.test(trimmed)) issues.push('assignment');
+  if (name === 'GOOGLE_CLIENT_ID' && !/^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(value)) {
+    issues.push('client_id_format');
+  }
+  if (name === 'GOOGLE_CREDENTIAL_KEY' && !/^[0-9a-f]{64}$/i.test(value)) issues.push('key_format');
+  return issues;
+}
+export function googleConfiguration(env: GoogleConfig) {
+  return Object.fromEntries(bindingNames.map(name => [name, bindingIssues(name, env[name])]));
 }
 export function googleConfigured(env: GoogleConfig): boolean {
-  return Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET &&
-    /^[0-9a-f]{64}$/i.test(env.GOOGLE_CREDENTIAL_KEY ?? ''));
+  return bindingNames.every(name => !bindingIssues(name, env[name]).length);
+}
+
+// Bind the one-time attempt to the exact OAuth configuration. The per-attempt
+// HMAC stays in Durable Object storage; no reusable secret fingerprint is exposed.
+export async function googleAttemptBinding(env: GoogleConfig, attemptId: string) {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', encoder.encode(env.GOOGLE_CREDENTIAL_KEY!),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const bound = JSON.stringify(['or-app-google-oauth-v13', attemptId, env.GOOGLE_CLIENT_ID,
+    env.GOOGLE_CLIENT_SECRET, googleRedirect, googleScope]);
+  const signed = await crypto.subtle.sign('HMAC', key, encoder.encode(bound));
+  return [...new Uint8Array(signed)].map(byte => byte.toString(16).padStart(2, '0')).join('');
 }
 export function nonce(): string {
   return [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -50,7 +82,7 @@ function retryAfterMs(value: string | null): number {
 // Provider codes can be displayed or logged only when explicitly recognized.
 const safeProviderCodes = new Set([
   'invalid_client', 'invalid_grant', 'invalid_request', 'invalid_scope', 'invalid_token',
-  'unauthorized_client', 'unsupported_grant_type', 'temporarily_unavailable', 'server_error',
+  'unauthorized_client', 'redirect_uri_mismatch', 'access_denied', 'client_user_mismatch', 'unsupported_grant_type', 'temporarily_unavailable', 'server_error',
   'authError', 'forbidden', 'notFound', 'rateLimitExceeded', 'userRateLimitExceeded',
   'quotaExceeded', 'dailyLimitExceeded', 'backendError', 'insufficientPermissions',
   'UNAUTHENTICATED', 'PERMISSION_DENIED', 'RESOURCE_EXHAUSTED', 'UNAVAILABLE',
@@ -98,7 +130,8 @@ async function transport(operation: string, url: string, init: RequestInit) {
 async function token(env: GoogleConfig, params: Record<string, string>, currentRefresh?: string): Promise<GoogleCredentials> {
   const operation = currentRefresh ? 'token_refresh' : 'token_exchange';
   const { result: response, json } = await transport(operation, 'https://oauth2.googleapis.com/token', {
-    method: 'POST', body: new URLSearchParams({
+    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
       client_id: env.GOOGLE_CLIENT_ID!, client_secret: env.GOOGLE_CLIENT_SECRET!, ...params,
     }),
   });
@@ -108,7 +141,9 @@ async function token(env: GoogleConfig, params: Record<string, string>, currentR
   if (!response.ok) {
     if (response.status === 429 || response.status >= 500) throw failure('token_temporarily_unavailable', true);
     throw failure(result.error === 'invalid_grant' ? (currentRefresh ? 'auth_required' : 'oauth_invalid_grant')
-      : result.error === 'invalid_client' ? 'oauth_invalid_client' : 'google_token_rejected');
+      : result.error === 'invalid_client' ? 'oauth_invalid_client'
+      : ['unauthorized_client','redirect_uri_mismatch','invalid_scope'].includes(String(result.error))
+        ? 'oauth_' + result.error : 'google_token_rejected');
   }
   const refresh = result.refresh_token ?? currentRefresh;
   if (typeof refresh !== 'string' || !refresh) throw failure('oauth_offline_access_missing');

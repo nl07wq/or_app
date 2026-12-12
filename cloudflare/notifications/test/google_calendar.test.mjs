@@ -5,7 +5,7 @@ import { eventBody, googleEventId, googleRedirect, googleScope, openCredentials,
 import { extendGoogleProjections, validateGoogleRules } from '../src/google_rules';
 
 const profile = 'authorized-profile-example';
-const env = { GOOGLE_CLIENT_ID: 'test-client', GOOGLE_CLIENT_SECRET: 'test-secret', GOOGLE_CREDENTIAL_KEY: 'a'.repeat(64) };
+const env = { GOOGLE_CLIENT_ID: 'test-client.apps.googleusercontent.com', GOOGLE_CLIENT_SECRET: 'test-secret', GOOGLE_CREDENTIAL_KEY: 'a'.repeat(64) };
 const origin = new Date('2026-12-11T03:00:00Z').getTime();
 const schedule = vi.fn(async () => {});
 const callback = (url, cookie) => new Request(url, { headers: { cookie } });
@@ -176,6 +176,39 @@ describe('Google Calendar SQLite outbox and OAuth', () => {
     const cancelled = await restarted.authenticated(request('POST', { attemptId: again.authorization.id }), '/google/cancel', schedule);
     expect((await cancelled.json()).authorization.phase).toBe('cancelled');
     expect((await restarted.launch(new URL(again.url).pathname.split('/').pop())).status).toBe(400);
+  });
+
+  it('rejects a callback after OAuth client rotation without sending a token request', async () => {
+    const { link, storage } = database();
+    const provider = vi.fn();
+    vi.stubGlobal('fetch', provider);
+    const started = await (await link.authenticated(request('POST'), '/google/connect', schedule)).json();
+    const launched = await link.launch(new URL(started.url).pathname.split('/').pop());
+    const state = new URL(launched.headers.get('location')).searchParams.get('state');
+    const cookie = launched.headers.get('set-cookie').split(';')[0];
+    const rotated = new GoogleCalendarLink(storage, { ...env, GOOGLE_CLIENT_SECRET: 'rotated' });
+    const req = () => callback(googleRedirect + '?code=fixture&state=' + state, cookie);
+    expect((await rotated.callback(req(), schedule)).headers.get('location')).toBe('/v1/google/complete/failed');
+    expect((await rotated.callback(req(), schedule)).status).toBe(400);
+    expect(provider).not.toHaveBeenCalled();
+    expect(rotated.status().failure.category).toBe('oauth_configuration_changed');
+    const fresh = await (await rotated.authenticated(request('POST'), '/google/connect', schedule)).json();
+    expect(fresh.authorization.id).not.toBe(started.authorization.id);
+  });
+
+  it('blocks malformed bindings and returns only safe issue codes', async () => {
+    const { storage } = database();
+    const malformed = new GoogleCalendarLink(storage, {
+      ...env, GOOGLE_CLIENT_ID: 'bad-id', GOOGLE_CLIENT_SECRET: ' example-private-value\n',
+      GOOGLE_CREDENTIAL_KEY: 'invalid-key',
+    });
+    expect(malformed.status().configuration).toEqual({
+      GOOGLE_CLIENT_ID: ['client_id_format'],
+      GOOGLE_CLIENT_SECRET: ['surrounding_whitespace', 'line_break'],
+      GOOGLE_CREDENTIAL_KEY: ['key_format'],
+    });
+    expect(JSON.stringify(malformed.status())).not.toMatch(/example-private-value|invalid-key|bad-id/);
+    expect((await malformed.authenticated(request('POST'), '/google/connect', schedule)).status).toBe(503);
   });
 
   it('persists a sanitized failed exchange and leaves the account disconnected', async () => {

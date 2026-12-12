@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { exchangeGoogleCode, GoogleApi, googleScope, renewGoogleToken, revokeGoogleToken } from '../src/google_api';
+import { exchangeGoogleCode, GoogleApi, googleRedirect, googleScope, renewGoogleToken, revokeGoogleToken } from '../src/google_api';
 
 const config = { GOOGLE_CLIENT_ID: 'fixture-client', GOOGLE_CLIENT_SECRET: 'fixture-secret' };
 const exchange = () => exchangeGoogleCode(config, 'fixture-code', 'fixture-verifier');
@@ -64,5 +64,18 @@ it('reports Calendar rejection with the specific operation and safe provider cod
   await expect(api.request('/calendars', 'POST', { summary: 'test' })).rejects.toMatchObject({
     reason: 'provider_retry', retry: true, operation: 'calendar_provisioning', httpStatus: 403,
     providerCode: 'rateLimitExceeded',
+  });
+});
+
+it('constructs the documented OAuth Web token request with form authentication and PKCE', async () => {
+  const fetch = stub(async () => Response.json({ access_token: 'access', refresh_token: 'refresh', expires_in: 3600, scope: googleScope }));
+  await exchange();
+  const [url, request] = fetch.mock.calls[0];
+  expect(url).toBe('https://oauth2.googleapis.com/token');
+  expect(request.method).toBe('POST');
+  expect(request.headers.get('content-type')).toBe('application/x-www-form-urlencoded');
+  expect(Object.fromEntries(new URLSearchParams(await request.text()))).toEqual({
+    client_id: config.GOOGLE_CLIENT_ID, client_secret: config.GOOGLE_CLIENT_SECRET,
+    code: 'fixture-code', code_verifier: 'fixture-verifier', grant_type: 'authorization_code', redirect_uri: googleRedirect,
   });
 });

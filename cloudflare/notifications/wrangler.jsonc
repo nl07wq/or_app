@@ -4,6 +4,7 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-09-23",
   "workers_dev": true,
+  "version_metadata": { "binding": "WORKER_VERSION" },
   "durable_objects": {
     "bindings": [
       { "name": "PROFILES", "class_name": "NotificationProfile" }

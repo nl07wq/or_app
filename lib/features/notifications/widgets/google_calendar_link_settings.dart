@@ -206,8 +206,15 @@ class _GoogleCalendarLinkSettingsState extends State<GoogleCalendarLinkSettings>
       'provider_rejected': 'Google Calendar API が要求を拒否しました。',
       'provider_retry': 'Google Calendar API の一時的なエラーです。',
       'google_token_response_invalid': 'Google のトークン応答を確認できません。',
+      'oauth_configuration_changed':
+          '認証中に Worker の OAuth 設定が変わりました。接続をやり直してください。',
+      'oauth_redirect_uri_mismatch': 'Google が登録済みのリダイレクト URI と一致しないと報告しました。',
+      'oauth_client_user_mismatch':
+          'Personal モードのアプリを作成した Google アカウントで認証してください。',
+      'oauth_unauthorized_client': 'Google がこの OAuth クライアントの認証フローを許可していません。',
+      'oauth_invalid_scope': 'Google が要求された権限を拒否しました。',
       'oauth_invalid_client':
-          'Google が OAuth クライアントを受け付けませんでした（invalid_client）。',
+          'Google がクライアント認証を拒否しました（invalid_client）。同じ Web クライアントの有効な ID と Secret を確認してください。',
       'google_authorization_in_progress': 'ブラウザで進行中の Google 認証を完了してください。',
       'auth_required': '同じ Google アカウントで再接続してください。',
       'calendar_creation_uncertain':
@@ -257,6 +264,13 @@ class _GoogleCalendarLinkSettingsState extends State<GoogleCalendarLinkSettings>
       final phase = authorization?['phase'] as String?;
       final inProgress = phase == 'authorizing' || phase == 'exchanging';
       final prepared = phase == 'prepared' && _authorizationUrl != null;
+      final configuration = status['configuration'] as Map<String, dynamic>?;
+      final configProblems = [
+        for (final entry
+            in configuration?.entries ?? const <MapEntry<String, dynamic>>[])
+          if (entry.value is List && (entry.value as List).isNotEmpty)
+            '${entry.key}  ${(entry.value as List).join(', ')}',
+      ];
       final failure = status['failure'] as Map<String, dynamic>?;
       final test = status['test'];
       final confirmedTest = test is Map && test['verified'] == true
@@ -288,8 +302,14 @@ class _GoogleCalendarLinkSettingsState extends State<GoogleCalendarLinkSettings>
               [
                 if (!profile.configured)
                   '通知プロファイルを作成してください。'
-                else if (!configured)
+                else if (configProblems.isNotEmpty) ...[
+                  'CONFIGURATION INVALID',
+                  ...configProblems,
+                ] else if (!configured)
                   'Google OAuth の初期設定待ち',
+                if (status['workerVersion'] != null &&
+                    (!configured || failure != null))
+                  'Worker ${status['workerVersion']}',
                 'GOOGLE ACCOUNT  ${connected ? 'CONNECTED' : 'DISCONNECTED'}',
                 'O.R.L.O.  ${calendarReady ? 'READY' : 'PENDING'}',
                 'SYNC  $state · ${status['pending'] ?? 0} PENDING · ${status['failed'] ?? 0} FAILED',

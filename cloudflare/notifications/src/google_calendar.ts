@@ -1,7 +1,7 @@
 import { secretDigest, type ProjectionInput } from './core';
 import { projectionSetFingerprint } from './reconciliation';
 import {
-  eventBody, exchangeGoogleCode, GoogleApi, GoogleFailure, googleAuthorization, googleConfigured,
+  eventBody, exchangeGoogleCode, GoogleApi, GoogleFailure, googleAuthorization, googleConfigured, googleConfiguration, googleAttemptBinding,
   googleEventId, googleRedirect, googleTimeZone, nextGoogleRetry, nonce, openCredentials,
   renewGoogleToken, revokeGoogleToken, sealCredentials, type GoogleConfig,
 } from './google_api';
@@ -23,7 +23,7 @@ type Job = {
   due_at: number; previous_due: number | null; payload: string; deleted: number; diagnostic: number; state: State;
   attempts: number; next_at: number | null; incarnation: number;
 };
-type OAuth = { stage: string; hash: string; verifier: string; browser: string; expires: number };
+type OAuth = { stage: string; hash: string; verifier: string; browser: string; expires: number; config_binding: string | null };
 
 const response = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 const first = <T>(cursor: Iterable<unknown>): T | undefined => [...cursor][0] as T | undefined;
@@ -57,6 +57,9 @@ export class GoogleCalendarLink {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS google_oauth (
       singleton INTEGER PRIMARY KEY CHECK(singleton=1), stage TEXT NOT NULL, hash TEXT NOT NULL,
       verifier TEXT NOT NULL, browser TEXT NOT NULL, expires INTEGER NOT NULL)`);
+    if (![...this.sql.exec('PRAGMA table_info(google_oauth)')].some(column => column.name === 'config_binding')) {
+      this.sql.exec('ALTER TABLE google_oauth ADD COLUMN config_binding TEXT');
+    }
     this.sql.exec(`CREATE TABLE IF NOT EXISTS google_oauth_progress (
       singleton INTEGER PRIMARY KEY CHECK(singleton=1), id TEXT NOT NULL, phase TEXT NOT NULL,
       expires INTEGER NOT NULL, reason TEXT)`);
@@ -119,8 +122,10 @@ export class GoogleCalendarLink {
   }
 
   status() {
+    const configuration = googleConfiguration(this.env);
+    const workerVersion = this.env.WORKER_VERSION?.id ?? null;
     if (!googleConfigured(this.env)) return {
-      configured: false, connected: false, calendarReady: false, mode: 'push',
+      configuration, workerVersion, configured: false, connected: false, calendarReady: false, mode: 'push',
       pending: 0, failed: 0, lastSuccess: null, state: 'PENDING', error: null,
       conflictRisk: false, test: null, through: null, authorization: null, failure: null,
     };
@@ -133,7 +138,7 @@ export class GoogleCalendarLink {
     const diagnostic = error ? first<{data: string}>(this.sql.exec('SELECT data FROM google_failure_diagnostic')) : undefined;
     const test = first<Job>(this.sql.exec('SELECT * FROM google_jobs WHERE diagnostic=1 ORDER BY due_at DESC LIMIT 1'));
     return {
-      configured: true, connected: Boolean(link?.cipher), calendarReady: Boolean(link?.calendar && link.cipher && link.provisioning === 0),
+      configuration, workerVersion, configured: true, connected: Boolean(link?.cipher), calendarReady: Boolean(link?.calendar && link.cipher && link.provisioning === 0),
       mode: link?.mode ?? 'push', pending: jobs.pending, failed: jobs.failures, lastSuccess: link?.mode === 'google' ? link.last_success : null,
       state: error === 'auth_required' || jobs.auth ? 'AUTH_REQUIRED'
         : jobs.failures ? 'FAILED' : jobs.pending || link?.retry_at != null ? 'PENDING' : error ? 'FAILED' : link?.mode === 'draining' ? 'PENDING'
@@ -161,17 +166,22 @@ export class GoogleCalendarLink {
         if (path === '/google/connect' && request.method === 'POST') {
           if (link.cipher && link.error !== 'auth_required') return response({ error: 'google_already_connected' }, 409);
           const active = this.oauthProgress();
-          if (active && ['authorizing', 'exchanging'].includes(active.phase)) {
+          const binding = active ? await googleAttemptBinding(this.env, active.id) : null;
+          const stored = first<OAuth>(this.sql.exec('SELECT * FROM google_oauth'));
+          const same = stored?.config_binding === binding;
+          if (same && active && ['authorizing', 'exchanging'].includes(active.phase)) {
             return response({ error: 'google_authorization_in_progress' }, 409);
           }
-          const attempt = active?.phase === 'prepared'
+          const reusable = same && active?.phase === 'prepared';
+          const attempt = reusable && active
             ? active
             : { id: crypto.randomUUID(), phase: 'prepared', expires: Date.now() + oauthTtl, reason: null };
           const ticket = await this.oauthHash('launch-v11:' + this.profile + ':' + attempt.id);
-          if (active?.phase !== 'prepared') {
+          if (!reusable) {
+            const configBinding = await googleAttemptBinding(this.env, attempt.id);
             const hash = await this.oauthHash(ticket);
             this.storage.transactionSync(() => {
-              this.sql.exec(`INSERT OR REPLACE INTO google_oauth VALUES(1, 'launch', ?, '', '', ?)`, hash, attempt.expires);
+              this.sql.exec(`INSERT OR REPLACE INTO google_oauth VALUES(1, 'launch', ?, '', '', ?, ?)`, hash, attempt.expires, configBinding);
               this.sql.exec(`INSERT OR REPLACE INTO google_oauth_progress VALUES(1, ?, 'prepared', ?, NULL)`,
                 attempt.id, attempt.expires);
             });
@@ -241,6 +251,15 @@ export class GoogleCalendarLink {
     });
   }
 
+  private invalidateStaleAttempt() {
+    this.storage.transactionSync(() => {
+      this.sql.exec('DELETE FROM google_oauth');
+      this.sql.exec("UPDATE google_oauth_progress SET phase='failed', reason='oauth_configuration_changed'");
+      this.sql.exec("UPDATE google_link SET error='oauth_configuration_changed' WHERE error IS NOT 'auth_required'");
+    });
+    this.recordFailure(new GoogleFailure('oauth_configuration_changed'), 'authorization_launch');
+  }
+
   private oauthHash(value: string) { return secretDigest(value, this.env.GOOGLE_CREDENTIAL_KEY!); }
 
   async launch(ticket: string): Promise<Response> {
@@ -249,6 +268,11 @@ export class GoogleCalendarLink {
       const claim = first<OAuth>(this.sql.exec('SELECT * FROM google_oauth WHERE singleton=1'));
       if (claim?.stage !== 'launch' || claim.expires <= Date.now() || claim.hash !== await this.oauthHash(ticket)) {
         return response({ error: 'invalid_google_launch' }, 400);
+      }
+      const progress = this.oauthProgress();
+      if (!progress || claim.config_binding !== await googleAttemptBinding(this.env, progress.id)) {
+        this.invalidateStaleAttempt();
+        return googleCompletion(false);
       }
       const state = this.profile + '.' + nonce(), browser = nonce(), verifier = nonce();
       const expires = Date.now() + oauthTtl;
@@ -278,6 +302,8 @@ export class GoogleCalendarLink {
           claim.hash !== await this.oauthHash(state) || claim.browser !== await this.oauthHash(browser)) {
         return response({ error: 'invalid_google_state' }, 400);
       }
+      const progress = this.oauthProgress();
+      const isCurrent = progress && claim.config_binding === await googleAttemptBinding(this.env, progress.id);
       this.storage.transactionSync(() => {
         this.sql.exec('DELETE FROM google_oauth');
         this.sql.exec("UPDATE google_oauth_progress SET phase='exchanging'");
@@ -285,8 +311,16 @@ export class GoogleCalendarLink {
       this.oauthDiagnostic('callback_received');
       let ok = false;
       try {
+        if (!isCurrent) throw new GoogleFailure('oauth_configuration_changed', false, 0, 'callback_validation');
         const code = url.searchParams.get('code');
-        if (!code || code.length > 4096 || url.searchParams.has('error')) throw new GoogleFailure('authorization_cancelled');
+        const providerError = url.searchParams.get('error');
+        if (providerError === 'access_denied') {
+          throw new GoogleFailure('authorization_cancelled', false, 0, 'authorization', undefined, 'access_denied');
+        }
+        if (providerError && ['redirect_uri_mismatch','unauthorized_client','invalid_scope','client_user_mismatch'].includes(providerError)) {
+          throw new GoogleFailure('oauth_' + providerError, false, 0, 'authorization', undefined, providerError);
+        }
+        if (providerError || !code || code.length > 4096) throw new GoogleFailure('google_authorization_invalid', false, 0, 'authorization');
         const creds = await exchangeGoogleCode(this.env, code, claim.verifier);
         const link = this.link!;
         if (link.calendar) await this.verifyCalendar(new GoogleApi(async () => creds.access, async () => creds.access), link.calendar);
