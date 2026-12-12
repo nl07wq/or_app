@@ -2,7 +2,7 @@ import { secretDigest, type ProjectionInput } from './core';
 import { projectionSetFingerprint } from './reconciliation';
 import {
   eventBody, exchangeGoogleCode, GoogleApi, GoogleFailure, googleAuthorization, googleConfigured,
-  googleEventId, googleTimeZone, nextGoogleRetry, nonce, openCredentials,
+  googleEventId, googleRedirect, googleTimeZone, nextGoogleRetry, nonce, openCredentials,
   renewGoogleToken, revokeGoogleToken, sealCredentials, type GoogleConfig,
 } from './google_api';
 import { extendGoogleProjections, googleHorizon, type GoogleRules } from './google_rules';
@@ -28,6 +28,18 @@ type OAuth = { stage: string; hash: string; verifier: string; browser: string; e
 const response = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 const first = <T>(cursor: Iterable<unknown>): T | undefined => [...cursor][0] as T | undefined;
 const cookieName = '__Host-or-app-google-oauth';
+type OAuthProgress = { id: string; phase: string; expires: number; reason: string | null };
+
+export function googleCompletion(ok: boolean) {
+  const message = ok
+    ? 'Google アカウントの認証が完了しました。専用カレンダーの状態は OR-APP で確認できます。'
+    : 'Google アカウントを接続できませんでした。OR-APP で接続状況を確認してください。';
+  return new Response(`<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>OR-APP Google Calendar Link</title><main><h1>Google Calendar Link</h1><p>${message}</p><p>このブラウザ画面を閉じるか、App スイッチャーから元の OR-APP に戻ってください。</p></main></html>`, {
+    headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
+      'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+      'x-content-type-options': 'nosniff' },
+  });
+}
 
 export class GoogleCalendarLink {
   private jobs = Promise.resolve();
@@ -45,6 +57,9 @@ export class GoogleCalendarLink {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS google_oauth (
       singleton INTEGER PRIMARY KEY CHECK(singleton=1), stage TEXT NOT NULL, hash TEXT NOT NULL,
       verifier TEXT NOT NULL, browser TEXT NOT NULL, expires INTEGER NOT NULL)`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS google_oauth_progress (
+      singleton INTEGER PRIMARY KEY CHECK(singleton=1), id TEXT NOT NULL, phase TEXT NOT NULL,
+      expires INTEGER NOT NULL, reason TEXT)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS google_jobs (
       id TEXT PRIMARY KEY, event_id TEXT NOT NULL, revision TEXT NOT NULL, confirmed TEXT,
       attempted INTEGER NOT NULL DEFAULT 0, due_at INTEGER NOT NULL, payload TEXT NOT NULL,
@@ -67,11 +82,24 @@ export class GoogleCalendarLink {
     return this.isSelected() && revision < this.link!.revision;
   }
 
+  private oauthProgress() {
+    const row = first<OAuthProgress>(this.sql.exec('SELECT id,phase,expires,reason FROM google_oauth_progress'));
+    if (row && ['prepared', 'authorizing', 'exchanging'].includes(row.phase) && row.expires <= Date.now()) {
+      return { ...row, phase: 'expired', reason: null };
+    }
+    return row ?? null;
+  }
+
+  private oauthDiagnostic(phase: string, reason?: string) {
+    const attempt = this.oauthProgress();
+    if (attempt) console.info('google_oauth', { attempt: attempt.id, phase, ...(reason ? { reason } : {}) });
+  }
+
   status() {
     if (!googleConfigured(this.env)) return {
       configured: false, connected: false, calendarReady: false, mode: 'push',
       pending: 0, failed: 0, lastSuccess: null, state: 'PENDING', error: null,
-      conflictRisk: false, test: null, through: null,
+      conflictRisk: false, test: null, through: null, authorization: null,
     };
     const link = this.link;
     const jobs = first<{ pending: number; failures: number; auth: number }>(this.sql.exec(`
@@ -89,7 +117,7 @@ export class GoogleCalendarLink {
       error, conflictRisk: this.conflictRisk(),
       test: test ? { dueAt: new Date(test.due_at).toISOString(), state: test.state,
         verified: test.state === 'SYNCED' && test.confirmed === test.revision } : null,
-      through: link?.rolled_through ?? null,
+      through: link?.rolled_through ?? null, authorization: this.oauthProgress(),
     };
   }
   private conflictRisk() {
@@ -108,11 +136,38 @@ export class GoogleCalendarLink {
         const link = this.link!;
         if (path === '/google/connect' && request.method === 'POST') {
           if (link.cipher && link.error !== 'auth_required') return response({ error: 'google_already_connected' }, 409);
-          const ticket = nonce();
-          this.sql.exec(`INSERT OR REPLACE INTO google_oauth VALUES(1, 'launch', ?, '', '', ?)`,
-            await this.oauthHash(ticket), Date.now() + oauthTtl);
-          return response({ url: new URL('/v1/google/authorize/' + this.profile + '/' + ticket,
-            'https://or-app-notifications.or-app-notifications.workers.dev').href });
+          const active = this.oauthProgress();
+          if (active && ['authorizing', 'exchanging'].includes(active.phase)) {
+            return response({ error: 'google_authorization_in_progress' }, 409);
+          }
+          const attempt = active?.phase === 'prepared'
+            ? active
+            : { id: crypto.randomUUID(), phase: 'prepared', expires: Date.now() + oauthTtl, reason: null };
+          const ticket = await this.oauthHash('launch-v11:' + this.profile + ':' + attempt.id);
+          if (active?.phase !== 'prepared') {
+            const hash = await this.oauthHash(ticket);
+            this.storage.transactionSync(() => {
+              this.sql.exec(`INSERT OR REPLACE INTO google_oauth VALUES(1, 'launch', ?, '', '', ?)`, hash, attempt.expires);
+              this.sql.exec(`INSERT OR REPLACE INTO google_oauth_progress VALUES(1, ?, 'prepared', ?, NULL)`,
+                attempt.id, attempt.expires);
+            });
+            this.oauthDiagnostic('prepared');
+          }
+          return response({ authorization: attempt, url: new URL('/v1/google/authorize/' + this.profile + '/' + ticket,
+            new URL(googleRedirect).origin).href });
+        }
+        if (path === '/google/cancel' && request.method === 'POST') {
+          const { attemptId } = await request.json<{attemptId?: string}>();
+          const attempt = this.oauthProgress();
+          if (!attempt || attempt.id !== attemptId || !['prepared','authorizing'].includes(attempt.phase)) {
+            return response({ error: 'google_authorization_changed' }, 409);
+          }
+          this.storage.transactionSync(() => {
+            this.sql.exec('DELETE FROM google_oauth');
+            this.sql.exec("UPDATE google_oauth_progress SET phase='cancelled'");
+          });
+          this.oauthDiagnostic('cancelled');
+          return response(this.status());
         }
         if (path === '/google/mode' && request.method === 'PUT') {
           const { mode } = await request.json<{ mode?: string }>();
@@ -128,6 +183,7 @@ export class GoogleCalendarLink {
           } else return response({ error: 'invalid_google_mode' }, 400);
         } else if (path === '/google/disconnect' && request.method === 'POST') {
           this.sql.exec('DELETE FROM google_oauth');
+          this.sql.exec("UPDATE google_oauth_progress SET phase='cancelled' WHERE phase IN ('prepared','authorizing')");
           if (link.provisioning === 1 && !link.calendar) return response({ error: 'calendar_creation_uncertain' }, 409);
           if (link.cipher) this.beginCleanup(true);
         } else if (path === '/google/retry' && request.method === 'POST') {
@@ -170,8 +226,14 @@ export class GoogleCalendarLink {
         return response({ error: 'invalid_google_launch' }, 400);
       }
       const state = this.profile + '.' + nonce(), browser = nonce(), verifier = nonce();
-      this.sql.exec(`UPDATE google_oauth SET stage='callback', hash=?, verifier=?, browser=?, expires=?`,
-        await this.oauthHash(state), verifier, await this.oauthHash(browser), Date.now() + oauthTtl);
+      const expires = Date.now() + oauthTtl;
+      const stateHash = await this.oauthHash(state), browserHash = await this.oauthHash(browser);
+      this.storage.transactionSync(() => {
+        this.sql.exec(`UPDATE google_oauth SET stage='callback', hash=?, verifier=?, browser=?, expires=?`,
+          stateHash, verifier, browserHash, expires);
+        this.sql.exec("UPDATE google_oauth_progress SET phase='authorizing', expires=?", expires);
+      });
+      this.oauthDiagnostic('authorizing');
       return new Response(null, { status: 303, headers: {
         location: await googleAuthorization(this.env, state, verifier), 'cache-control': 'no-store',
         'referrer-policy': 'no-referrer',
@@ -191,7 +253,12 @@ export class GoogleCalendarLink {
           claim.hash !== await this.oauthHash(state) || claim.browser !== await this.oauthHash(browser)) {
         return response({ error: 'invalid_google_state' }, 400);
       }
-      this.sql.exec('DELETE FROM google_oauth');
+      this.storage.transactionSync(() => {
+        this.sql.exec('DELETE FROM google_oauth');
+        this.sql.exec("UPDATE google_oauth_progress SET phase='exchanging'");
+      });
+      this.oauthDiagnostic('callback_received');
+      let ok = false;
       try {
         const code = url.searchParams.get('code');
         if (!code || code.length > 4096 || url.searchParams.has('error')) throw new GoogleFailure('authorization_cancelled');
@@ -202,14 +269,22 @@ export class GoogleCalendarLink {
           await sealCredentials(this.env, this.profile, creds), Date.now());
         this.sql.exec(`UPDATE google_jobs SET state='PENDING', attempts=0, next_at=? WHERE state='AUTH_REQUIRED'`,
           Date.now());
+        ok = true;
+        this.sql.exec("UPDATE google_oauth_progress SET phase='authorized', reason=NULL");
+        this.oauthDiagnostic('authorized');
         await scheduleAlarm();
       } catch (error) {
         const reason = error instanceof GoogleFailure ? error.reason : 'oauth_configuration';
-        this.sql.exec('UPDATE google_link SET error=?',
-          this.link?.error === 'auth_required' ? 'auth_required' : reason);
+        if (!ok) {
+          this.sql.exec('UPDATE google_oauth_progress SET phase=?, reason=?',
+            reason === 'authorization_cancelled' ? 'cancelled' : 'failed', reason);
+          this.sql.exec('UPDATE google_link SET error=?',
+            this.link?.error === 'auth_required' ? 'auth_required' : reason);
+        }
+        this.oauthDiagnostic(ok ? 'calendar_alarm_failed' : 'exchange_failed', reason);
       }
       return new Response(null, { status: 303, headers: {
-        location: 'https://nl07wq.github.io/or_app/#/system/device-settings',
+        location: '/v1/google/complete/' + (ok ? 'authorized' : 'failed'),
         'cache-control': 'no-store', 'referrer-policy': 'no-referrer',
         'set-cookie': cookieName + '=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax',
       } });
@@ -261,6 +336,7 @@ export class GoogleCalendarLink {
     this.sql.exec('UPDATE google_link SET calendar=?', result.data.id);
     await this.verifyCalendar(api, result.data.id);
     this.sql.exec('UPDATE google_link SET provisioning=0');
+    this.oauthDiagnostic('calendar_ready');
   }
 
   private beginCleanup(disconnect: boolean) {
@@ -378,6 +454,7 @@ export class GoogleCalendarLink {
           else if (link.provisioning === 1) {
             await this.verifyCalendar(this.api(), link.calendar);
             this.sql.exec('UPDATE google_link SET provisioning=0, error=NULL');
+            this.oauthDiagnostic('calendar_ready');
           }
         }
       }

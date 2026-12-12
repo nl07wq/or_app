@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { GoogleCalendarLink } from '../src/google_calendar';
+import { GoogleCalendarLink, googleCompletion } from '../src/google_calendar';
 import { eventBody, googleEventId, googleRedirect, googleScope, openCredentials, sealCredentials } from '../src/google_api';
 import { extendGoogleProjections, validateGoogleRules } from '../src/google_rules';
 
@@ -113,7 +113,10 @@ async function connect(link) {
   const url = googleRedirect + '?code=fixture-code&state=' + state;
   const cookie = launched.headers.get('set-cookie').split(';')[0];
   expect((await link.callback(callback(url, 'wrong'), schedule)).status).toBe(400);
-  expect((await link.callback(callback(url, cookie), schedule)).status).toBe(303);
+  const completed = await link.callback(callback(url, cookie), schedule);
+  expect(completed.status).toBe(303);
+  expect(completed.headers.get('location')).toBe('/v1/google/complete/authorized');
+  expect(link.status().authorization.phase).toBe('authorized');
   expect((await link.callback(callback(url, cookie), schedule)).status).toBe(400);
   await link.alarm(async () => {});
   expect(link.status().calendarReady).toBe(true);
@@ -141,6 +144,46 @@ describe('Google Calendar SQLite outbox and OAuth', () => {
     await expect(openCredentials(env, profile + '-other', cipher)).rejects.toThrow();
     const same = await sealCredentials(env, profile, { access: 'test-access', refresh: 'test-refresh', expires: 1 });
     expect(same).not.toBe(cipher);
+  });
+
+  it('resumes one prepared attempt after restart, then persists cancellation and expiry without leaking tickets', async () => {
+    const { link, storage } = database();
+    const created = await (await link.authenticated(request('POST'), '/google/connect', schedule)).json();
+    const restarted = new GoogleCalendarLink(storage, env);
+    const progress = restarted.status().authorization;
+    expect(progress).toEqual(created.authorization);
+    expect(JSON.stringify(progress)).not.toContain(new URL(created.url).pathname.split('/').pop());
+    expect(await (await restarted.authenticated(request('POST'), '/google/connect', schedule)).json()).toEqual(created);
+    const launch = await restarted.launch(new URL(created.url).pathname.split('/').pop());
+    expect(launch.status).toBe(303);
+    expect(restarted.status().authorization.phase).toBe('authorizing');
+    expect((await restarted.authenticated(request('POST'), '/google/connect', schedule)).status).toBe(409);
+    expect((await restarted.authenticated(request('POST', { attemptId: 'stale' }), '/google/cancel', schedule)).status).toBe(409);
+    const consent = new URL(launch.headers.get('location'));
+    const state = consent.searchParams.get('state');
+    const cookie = launch.headers.get('set-cookie').split(';')[0];
+    const denied = await restarted.callback(callback(googleRedirect + '?error=access_denied&state=' + state, cookie), schedule);
+    expect(denied.headers.get('location')).toBe('/v1/google/complete/failed');
+    expect(restarted.status().authorization.phase).toBe('cancelled');
+    const next = await (await restarted.authenticated(request('POST'), '/google/connect', schedule)).json();
+    Date.now.mockReturnValue(origin + 601_000);
+    expect(restarted.status().authorization.phase).toBe('expired');
+    expect((await restarted.launch(new URL(next.url).pathname.split('/').pop())).status).toBe(400);
+    const again = await (await restarted.authenticated(request('POST'), '/google/connect', schedule)).json();
+    const cancelled = await restarted.authenticated(request('POST', { attemptId: again.authorization.id }), '/google/cancel', schedule);
+    expect((await cancelled.json()).authorization.phase).toBe('cancelled');
+    expect((await restarted.launch(new URL(again.url).pathname.split('/').pop())).status).toBe(400);
+  });
+
+  it('serves a passive completion page without redirects, scripts or authorization information', async () => {
+    const page = googleCompletion(true);
+    expect(page.headers.get('location')).toBeNull();
+    expect(page.headers.get('cache-control')).toBe('no-store');
+    expect(page.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+    const body = await page.text();
+    expect(body).toContain('認証が完了');
+    expect(body).not.toMatch(/<script|http|refresh|token|href/i);
+    expect(await googleCompletion(false).text()).toContain('接続できません');
   });
 
   it('verifies before suppression, retries after restart, supersedes an old event and cleans up before revoking', async () => {

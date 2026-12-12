@@ -28,7 +28,7 @@ Google Calendar Link は、OR-APP で保存した通知を専用の **O.R.L.O.**
 ## 利用者の設定（一度だけ）
 
 1. iPhone の Google Calendar アプリに、OR-APP との接続に使う Google アカウントを登録します。iOS の Google Calendar 通知と HUAWEI Health の通知転送を有効にします。
-2. OR-APP の **DEVICE SETTINGS → NOTIFICATIONS → GOOGLE CALENDAR LINK** で **CONNECT GOOGLE ACCOUNT** を選び、そのアカウントで許可します。OR-APP に戻り、`GOOGLE ACCOUNT CONNECTED` と `O.R.L.O. READY` を確認します。
+2. OR-APP の **DEVICE SETTINGS → NOTIFICATIONS → GOOGLE CALENDAR LINK** で **CONNECT GOOGLE ACCOUNT** を選び、準備ができたら **OPEN GOOGLE AUTHORIZATION** をタップして、そのアカウントで許可します。完了画面を閉じるか App スイッチャーから元の OR-APP に戻り、`GOOGLE ACCOUNT CONNECTED` と `O.R.L.O. READY` を確認します。
 3. **TEST NOTIFICATION** を押します。専用カレンダーに 2 分後の **OR-APP GOOGLE CALENDAR LINK TEST** が登録されます。**Google イベント確認済み** と表示された時刻を確認して iPhone をロックし、iPhone と WATCH FIT 4 の通知を別々に記録します。
 4. iOS REMINDER LINK を使っている場合は、先にその設定で WEB PUSH に戻し、同期済みの iOS リマインダーの削除を完了します。その後 **GOOGLE CALENDAR LINK** をオンにします。既存の将来通知が自動登録され、以降は通常の保存・編集・削除が反映されます。
 

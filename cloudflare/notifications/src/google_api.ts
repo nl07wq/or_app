@@ -62,7 +62,8 @@ async function token(env: GoogleConfig, params: Record<string, string>, currentR
   const result = await response.json<Record<string, unknown>>().catch((): Record<string, unknown> => ({}));
   if (!response.ok) {
     if (response.status === 429 || response.status >= 500) throw new GoogleFailure('token_temporarily_unavailable', true, retryAfterMs(response.headers.get('retry-after')));
-    throw new GoogleFailure(result.error === 'invalid_grant' ? 'auth_required' : 'oauth_configuration');
+    throw new GoogleFailure(result.error === 'invalid_grant' ? 'auth_required'
+      : result.error === 'invalid_client' ? 'oauth_invalid_client' : 'oauth_configuration');
   }
   const refresh = result.refresh_token ?? currentRefresh;
   if (typeof refresh !== 'string' || !refresh || typeof result.access_token !== 'string' ||

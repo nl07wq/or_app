@@ -2,8 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../../core/services/system_diagnostics.dart';
 import '../../../core/widgets/operation_button.dart';
-import '../services/ios_reminder_link_platform.dart';
+import '../services/google_oauth_launch.dart';
 import '../services/notification_profile_controller.dart';
 
 class GoogleCalendarLinkSettings extends StatefulWidget {
@@ -15,16 +16,124 @@ class GoogleCalendarLinkSettings extends StatefulWidget {
       _GoogleCalendarLinkSettingsState();
 }
 
-class _GoogleCalendarLinkSettingsState
-    extends State<GoogleCalendarLinkSettings> {
+class _GoogleCalendarLinkSettingsState extends State<GoogleCalendarLinkSettings>
+    with WidgetsBindingObserver {
   bool _busy = false;
   String? _message;
   DateTime? _testDue;
   Timer? _refresh;
   bool _visible = false;
+  Uri? _authorizationUrl;
+  String? _preparedAttempt;
+  String? _documentAttempt;
+  String? _statusSignature;
+
+  void _record(String event, String id, [String? phase]) {
+    SystemDiagnostics.instance.record(
+      'GOOGLE_OAUTH',
+      event,
+      fields: {'attempt': id, 'phase': ?phase},
+    );
+  }
+
+  Map<String, dynamic>? get _authorization =>
+      widget.profile.googleCalendar.value['authorization']
+          as Map<String, dynamic>?;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    widget.profile.googleCalendar.addListener(_statusChanged);
+  }
+
+  void _statusChanged() {
+    if (!_visible) return;
+    final id = _authorization?['id'] as String?;
+    final phase = _authorization?['phase'] as String?;
+    final ready = widget.profile.googleCalendar.value['calendarReady'] == true;
+    final signature = '$id:$phase:$ready';
+    if (id != null && signature != _statusSignature) {
+      _statusSignature = signature;
+      _record('STATUS_REFRESHED', id, ready ? 'calendar_ready' : phase);
+    }
+    if (_preparedAttempt != id || phase != 'prepared') {
+      _preparedAttempt = null;
+      _authorizationUrl = null;
+    }
+    _poll();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final id = _authorization?['id'] as String?;
+    if (!_visible || id == null) return;
+    if (state == AppLifecycleState.hidden) {
+      _record('PWA_HIDDEN', id);
+      _refresh?.cancel();
+    } else if (state == AppLifecycleState.resumed) {
+      _record('PWA_RESUMED', id);
+      unawaited(
+        _run(() async {
+          await widget.profile.googleRequest('status', 'GET');
+        }),
+      );
+    }
+  }
+
+  Future<void> _prepareAuthorization() => _run(() async {
+    final profile = widget.profile;
+    final data = await profile.googleRequest('connect', 'POST');
+    if (!mounted) return;
+    final authorization = data['authorization'] as Map<String, dynamic>;
+    final uri = Uri.parse(data['url'] as String);
+    if (uri.scheme != 'https' ||
+        uri.authority !=
+            'or-app-notifications.or-app-notifications.workers.dev' ||
+        uri.hasQuery ||
+        uri.hasFragment ||
+        uri.pathSegments.length != 5 ||
+        uri.pathSegments[0] != 'v1' ||
+        uri.pathSegments[1] != 'google' ||
+        uri.pathSegments[2] != 'authorize' ||
+        uri.pathSegments[3] != profile.profileId ||
+        !RegExp(r'^[0-9a-f]{64}$').hasMatch(uri.pathSegments[4])) {
+      throw const FormatException();
+    }
+    _preparedAttempt = authorization['id'] as String;
+    _authorizationUrl = uri;
+    _documentAttempt = _preparedAttempt;
+    _record('REQUEST_PREPARED', _preparedAttempt!);
+    await profile.googleRequest('status', 'GET');
+  });
+
+  void _launchAuthorization() {
+    final uri = _authorizationUrl;
+    final id = _preparedAttempt;
+    if (uri == null || id == null || id != _authorization?['id']) return;
+    final expires = _authorization?['expires'] as int?;
+    if (expires == null || expires <= DateTime.now().millisecondsSinceEpoch) {
+      unawaited(
+        _run(() async {
+          await widget.profile.googleRequest('status', 'GET');
+        }),
+      );
+      return;
+    }
+    final outcome = launchGoogleAuthorization(uri);
+    _record('EXTERNAL_LAUNCH', id, outcome);
+    setState(() {
+      _message = outcome == 'requested'
+          ? 'Google の認証を終えたら、元の OR-APP に戻ってください。'
+          : '認証画面を開けませんでした。ブラウザで許可し、もう一度お試しください。';
+    });
+    _poll();
+  }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    widget.profile.googleCalendar.removeListener(_statusChanged);
     _refresh?.cancel();
     super.dispose();
   }
@@ -32,11 +141,18 @@ class _GoogleCalendarLinkSettingsState
   void _poll() {
     _refresh?.cancel();
     final data = widget.profile.googleCalendar.value;
-    if (!_visible || !widget.profile.configured || data['configured'] != true) {
+    if (!_visible ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.hidden ||
+        !widget.profile.configured ||
+        data['configured'] != true) {
       return;
     }
     final pending = data['pending'] as int? ?? 0;
     final waiting =
+        _authorization?['phase'] == 'prepared' &&
+            _documentAttempt == _authorization?['id'] ||
+        _authorization?['phase'] == 'authorizing' ||
+        _authorization?['phase'] == 'exchanging' ||
         pending > 0 ||
         data['mode'] == 'draining' && data['state'] == 'PENDING' ||
         data['connected'] == true &&
@@ -76,6 +192,10 @@ class _GoogleCalendarLinkSettingsState
     const messages = {
       'native_cleanup_required':
           'iOS REMINDER LINK を WEB PUSH に戻し、登録済みの通知を削除してください。',
+      'authorization_cancelled': 'Google の認証がキャンセルされました。',
+      'oauth_invalid_client':
+          'Google が OAuth クライアントを受け付けませんでした（invalid_client）。',
+      'google_authorization_in_progress': 'ブラウザで進行中の Google 認証を完了してください。',
       'auth_required': '同じ Google アカウントで再接続してください。',
       'calendar_creation_uncertain':
           'カレンダー作成結果を確認できません。Google カレンダーを確認し、管理者へ連絡してください。',
@@ -120,6 +240,10 @@ class _GoogleCalendarLinkSettingsState
           profile.reminderLink.flight == null;
       final last = status['lastSuccess'] as int?;
       final error = status['error'] as String?;
+      final authorization = _authorization;
+      final phase = authorization?['phase'] as String?;
+      final inProgress = phase == 'authorizing' || phase == 'exchanging';
+      final prepared = phase == 'prepared' && _authorizationUrl != null;
       final test = status['test'];
       final confirmedTest = test is Map && test['verified'] == true
           ? DateTime.tryParse(test['dueAt'] as String? ?? '')
@@ -158,32 +282,44 @@ class _GoogleCalendarLinkSettingsState
                 if (mode == 'draining') 'Google 側の通知を削除中です。',
                 if (last != null)
                   '最終同期 ${formatTokyo(DateTime.fromMillisecondsSinceEpoch(last, isUtc: true))}',
-                if (error != null) _guidance(error),
+                if (inProgress) 'ブラウザで Google 認証を完了し、元の OR-APP に戻ってください。',
+                if (phase == 'expired') '認証の有効期限が切れました。接続をやり直してください。',
+                if (phase == 'cancelled') 'Google の認証はキャンセルされました。',
+                if (phase == 'failed' && authorization?['reason'] is String)
+                  _guidance(authorization!['reason'] as String)
+                else if (error != null)
+                  _guidance(error),
                 if (status['conflictRisk'] == true)
                   '時刻が近いため、Google と WEB PUSH の両方で通知される可能性があります。',
               ].join('\n'),
             ),
           ),
-          if (!connected || state == 'AUTH_REQUIRED')
+          if ((!connected || state == 'AUTH_REQUIRED') && !inProgress)
             OperationButton(
-              text: 'CONNECT GOOGLE ACCOUNT',
+              text: prepared
+                  ? 'OPEN GOOGLE AUTHORIZATION'
+                  : phase == 'prepared'
+                  ? 'RESUME GOOGLE AUTHORIZATION'
+                  : 'CONNECT GOOGLE ACCOUNT',
               icon: Icons.link,
+              onPressed: !available
+                  ? null
+                  : prepared
+                  ? _launchAuthorization
+                  : _prepareAuthorization,
+            ),
+          if (phase == 'prepared' || phase == 'authorizing')
+            TextButton(
               onPressed: available
                   ? () => _run(() async {
-                      final data = await profile.googleRequest(
-                        'connect',
+                      await profile.googleRequest(
+                        'cancel',
                         'POST',
+                        body: {'attemptId': authorization!['id'] as String},
                       );
-                      final uri = Uri.parse(data['url'] as String);
-                      if (uri.scheme != 'https' ||
-                          uri.host !=
-                              'or-app-notifications.or-app-notifications.workers.dev' ||
-                          !uri.path.startsWith('/v1/google/authorize/')) {
-                        throw const FormatException();
-                      }
-                      openReminderShortcut(uri);
                     })
                   : null,
+              child: const Text('CANCEL AUTHORIZATION'),
             ),
           SwitchListTile(
             title: const Text('GOOGLE CALENDAR LINK'),

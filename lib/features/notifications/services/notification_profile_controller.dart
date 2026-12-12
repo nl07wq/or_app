@@ -361,6 +361,16 @@ class NotificationProfileController
     await initialize();
     if (!configured || _disposed) return;
     _requestRepositoryRecovery();
+    final authorization = googleCalendar.value['authorization'];
+    if (authorization is Map &&
+        const {
+          'prepared',
+          'authorizing',
+          'exchanging',
+          'authorized',
+        }.contains(authorization['phase'])) {
+      await refreshStatus();
+    }
     await syncPending();
   }
 

@@ -1,4 +1,4 @@
-import { GoogleCalendarLink } from './google_calendar';
+import { GoogleCalendarLink, googleCompletion } from './google_calendar';
 import { googleRedirect, type GoogleConfig } from './google_api';
 import { validateGoogleRules } from './google_rules';
 import { DurableObject } from 'cloudflare:workers';
@@ -99,10 +99,14 @@ export default {
       },
     });
     if (url.pathname === '/health' && request.method === 'GET') {
-      return json({ status: 'ok', service: 'or-app-notifications', planContract: 'free', googleCalendarLink: 1 }, 200, headers);
+      return json({ status: 'ok', service: 'or-app-notifications', planContract: 'free', googleCalendarLink: 1, googleOAuthLifecycle: 2 }, 200, headers);
     }
     if (url.pathname === '/v1/vapid-public-key' && request.method === 'GET') {
       return json({ publicKey: env.VAPID_PUBLIC_KEY }, 200, headers);
+    }
+    const completion = url.pathname.match(/^\/v1\/google\/complete\/(authorized|failed)$/);
+    if (completion && request.method === 'GET' && url.origin === new URL(googleRedirect).origin) {
+      return googleCompletion(completion[1] === 'authorized');
     }
     const callback = url.pathname === new URL(googleRedirect).pathname;
     const launch = url.pathname.match(/^\/v1\/google\/authorize\/([^/]+)\/([0-9a-f]{64})$/);
