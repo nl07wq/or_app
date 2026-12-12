@@ -313,9 +313,9 @@ class _RemindersPageState extends State<RemindersPage>
         note: draft.note,
         startDate: _dateKey(draft.date),
         allDay: !draft.timed,
-        time: draft.timed ? _timeKey(draft.time) : null,
+        time: draft.timed ? clockFromTimeOfDay(draft.time) : null,
         endTime: draft.timed && draft.endTime != null
-            ? _timeKey(draft.endTime!)
+            ? clockFromTimeOfDay(draft.endTime!)
             : null,
         recurrence: draft.recurrence,
         recurrenceEnd: draft.end == null ? null : _dateKey(draft.end!),
@@ -349,9 +349,9 @@ class _RemindersPageState extends State<RemindersPage>
         note: draft.note,
         startDate: nextStartDate,
         allDay: !draft.timed,
-        time: draft.timed ? _timeKey(draft.time) : null,
+        time: draft.timed ? clockFromTimeOfDay(draft.time) : null,
         endTime: draft.timed && draft.endTime != null
-            ? _timeKey(draft.endTime!)
+            ? clockFromTimeOfDay(draft.endTime!)
             : null,
         recurrence: draft.recurrence,
         recurrenceEnd: draft.end == null ? null : _dateKey(draft.end!),
@@ -1166,6 +1166,8 @@ class _ReminderEditorState extends State<_ReminderEditor> {
   DateTime _date = DateUtils.dateOnly(DateTime.now());
   TimeOfDay _time = const TimeOfDay(hour: 9, minute: 0);
   TimeOfDay? _endTime;
+  bool _invalidSavedStart = false;
+  bool _invalidSavedEnd = false;
   bool _timed = false;
   ReminderRecurrence _recurrence = ReminderRecurrence.none;
   DateTime? _end;
@@ -1192,10 +1194,11 @@ class _ReminderEditorState extends State<_ReminderEditor> {
       _note.text = initial.note ?? '';
       _date = DateTime.parse(initial.startDate);
       _timed = !initial.allDay;
-      _time = timeOfDayFromClock(initial.time);
-      _endTime = initial.endTime == null
-          ? null
-          : timeOfDayFromClock(initial.endTime);
+      final savedStart = parseTimeOfDay(initial.time ?? '');
+      _invalidSavedStart = _timed && savedStart == null;
+      if (savedStart != null) _time = savedStart;
+      _endTime = parseTimeOfDay(initial.endTime ?? '');
+      _invalidSavedEnd = initial.endTime != null && _endTime == null;
       _recurrence = initial.recurrence;
       _end = initial.recurrenceEnd == null
           ? null
@@ -1287,6 +1290,10 @@ class _ReminderEditorState extends State<_ReminderEditor> {
     final monthDays = _effectiveMonthDays;
     if (title.isEmpty) {
       setState(() => _error = 'タイトルを入力してください。');
+      return;
+    }
+    if (_timed && (_invalidSavedStart || _invalidSavedEnd)) {
+      setState(() => _error = '開始・終了時刻を確認してください。');
       return;
     }
     if (_end != null && DateUtils.dateOnly(_end!).isBefore(_date)) {
@@ -1436,14 +1443,19 @@ class _ReminderEditorState extends State<_ReminderEditor> {
                 SharedDateTimeEditor(
                   date: _date,
                   allDay: !_timed,
-                  startTime: _timed ? _time : null,
+                  startTime: _timed && !_invalidSavedStart ? _time : null,
                   endTime: _timed ? _endTime : null,
                   onDateChanged: (value) => setState(() => _date = value),
                   onAllDayChanged: (value) => setState(() => _timed = !value),
-                  onStartTimeChanged: (value) => setState(
-                    () => _time = value ?? const TimeOfDay(hour: 9, minute: 0),
-                  ),
-                  onEndTimeChanged: (value) => setState(() => _endTime = value),
+                  onStartTimeChanged: (value) => setState(() {
+                    if (value == null) return;
+                    _time = value;
+                    _invalidSavedStart = false;
+                  }),
+                  onEndTimeChanged: (value) => setState(() {
+                    _endTime = value;
+                    _invalidSavedEnd = false;
+                  }),
                 ),
                 const SizedBox(height: 12),
                 EditorFormCard(
@@ -1648,8 +1660,6 @@ class _ReminderEditorBaseline {
 
 String _dateKey(DateTime value) =>
     '${value.year.toString().padLeft(4, '0')}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
-String _timeKey(TimeOfDay value) =>
-    '${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';
 
 bool _isCurrentRecurringDefinition(
   ReminderDefinition definition,

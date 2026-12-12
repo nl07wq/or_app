@@ -1,3 +1,4 @@
+import '../models/operation_civil_time.dart';
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
@@ -68,13 +69,8 @@ class ShiftPresetPreferences {
     );
   }
 
-  static bool isValidTime(String value) {
-    final match = RegExp(r'^(\d{2}):(\d{2})$').firstMatch(value);
-    if (match == null) return false;
-    final hour = int.parse(match.group(1)!);
-    final minute = int.parse(match.group(2)!);
-    return hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59;
-  }
+  static bool isValidTime(String value) =>
+      OperationCivilTime.tryParse(value)?.clockString == value;
 
   static bool isValidEditablePreset({
     required String name,

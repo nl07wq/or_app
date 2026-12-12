@@ -34,7 +34,6 @@ import '../../themes/base_camp/base_camp_presentation.dart';
 import '../../themes/base_camp/base_camp_retro_terminal.dart';
 import '../../themes/base_camp/widgets/base_camp_operation_panel.dart';
 import '../../themes/base_camp/widgets/base_camp_terminal_popup.dart';
-import '../clock_dial_geometry.dart';
 import '../models/schedule_record.dart';
 import '../models/schedule_plan_revision.dart';
 import '../services/schedule_recurrence_service.dart';
@@ -315,14 +314,11 @@ String _displayEndTime(ScheduleRecord record) {
   final startDate = DateTime.tryParse(record.localDate);
   final endDate = DateTime.tryParse(record.endDate!);
   if (startDate == null || endDate == null) return end;
-  final days = DateUtils.dateOnly(
-    endDate,
-  ).difference(DateUtils.dateOnly(startDate)).inDays;
-  if (days != 1) return end;
-  final parts = end.split(':');
-  if (parts.length != 2) return end;
-  final hour = int.tryParse(parts.first);
-  return hour == null ? end : '${hour + 24}:${parts.last}';
+  final days = OperationCivilTime.calendarDaysBetween(startDate, endDate);
+  final clock = OperationCivilTime.tryParse(end);
+  return days == 1 && clock != null
+      ? OperationCivilTime.formatClock(clock.hourOfDay + 24, clock.minute)
+      : end;
 }
 
 class _CalendarPageState extends State<CalendarPage> {
@@ -1146,13 +1142,27 @@ class _CalendarPageState extends State<CalendarPage> {
   }
 
   Future<void> _moveTimed(ScheduleRecord record, int minutes) async {
-    final start = _parseClock(record.startTime ?? '');
+    final start = OperationCivilTime.tryParse(record.startTime ?? '');
     if (start == null) return;
-    final shifted = _formatClock((start + minutes) % 1440);
-    final end = _parseClock(record.endTime ?? '');
+    final shifted = (start.minutesFromBaseDate + minutes) % 1440;
+    final end = OperationCivilTime.tryParse(record.endTime ?? '', maxHour: 47);
+    final date = DateTime.parse(record.localDate);
+    final explicit = DateTime.tryParse(record.endDate ?? '');
+    final endOffset = explicit == null
+        ? end?.dayOffset ?? 0
+        : OperationCivilTime.calendarDaysBetween(date, explicit);
+    final inferred =
+        explicit == null &&
+        end != null &&
+        OperationCivilTime.infersNextDay(start, end);
     final shiftedEnd = end == null
         ? null
-        : _formatClock((end + minutes) % 1440);
+        : shifted +
+              end.hourOfDay * 60 +
+              end.minute +
+              (endOffset + (inferred ? 1 : 0)) * 1440 -
+              start.minutesFromBaseDate;
+    if (shiftedEnd != null && shiftedEnd < shifted) return;
     await AppRepositoryRegistry.container.schedules.save(
       ScheduleRecord(
         id: record.id,
@@ -1161,9 +1171,13 @@ class _CalendarPageState extends State<CalendarPage> {
         title: record.title,
         kind: record.kind,
         allDay: record.allDay,
-        startTime: shifted,
-        endTime: shiftedEnd,
-        endDate: record.endDate,
+        startTime: _formatClock(shifted),
+        endTime: shiftedEnd == null ? null : _formatClock(shiftedEnd % 1440),
+        endDate: shiftedEnd == null
+            ? null
+            : _key(
+                OperationCivilTime.addCalendarDays(date, shiftedEnd ~/ 1440),
+              ),
         breakDuration: record.breakDuration,
         memo: record.memo,
         completed: record.completed,
@@ -6452,10 +6466,10 @@ class _ScheduleEditorState extends State<_ScheduleEditor> {
                       allDay: _allDay,
                       startTime: _start.text.isEmpty
                           ? null
-                          : timeOfDayFromClock(_start.text),
+                          : parseTimeOfDay(_start.text),
                       endTime: _end.text.isEmpty
                           ? null
-                          : timeOfDayFromClock(_end.text),
+                          : parseTimeOfDay(_end.text),
                       onDateChanged: (value) => setState(() => _date = value),
                       onAllDayChanged: (value) =>
                           setState(() => _allDay = value),
@@ -6469,6 +6483,8 @@ class _ScheduleEditorState extends State<_ScheduleEditor> {
                             ? ''
                             : clockFromTimeOfDay(value),
                       ),
+                      extendedEndTime: _extendedEndTime,
+                      onExtendedEndTimeChanged: _applyEndTime,
                       endDate: _effectiveEndDate,
                       onEndDateChanged: (value) =>
                           setState(() => _endDate = value),
@@ -6567,17 +6583,48 @@ class _ScheduleEditorState extends State<_ScheduleEditor> {
     );
   }
 
+  OperationCivilTime? get _extendedEndTime {
+    final clock = OperationCivilTime.tryParse(_end.text, maxHour: 47);
+    if (clock == null || clock.dayOffset != 0) return clock;
+    final offset = OperationCivilTime.calendarDaysBetween(
+      _date,
+      _effectiveEndDate,
+    );
+    return OperationCivilTime(
+      hour: clock.hourOfDay + (offset == 1 ? 24 : 0),
+      minute: clock.minute,
+    );
+  }
+
+  void _applyEndTime(OperationCivilTime value) {
+    setState(() {
+      final explicit = _endDate;
+      final offset = explicit == null
+          ? 0
+          : OperationCivilTime.calendarDaysBetween(_date, explicit);
+      if (value.dayOffset != 0) {
+        // An already selected later calendar date owns the day. The selected
+        // clock is stored without its extended-hour component.
+        if (offset <= 0) {
+          _endDate = OperationCivilTime.addCalendarDays(_date, value.dayOffset);
+        }
+      } else if (offset <= 1 && _extendedEndTime?.dayOffset == 1) {
+        _endDate = _date;
+      }
+      _end.text = OperationCivilTime.formatClock(value.hourOfDay, value.minute);
+    });
+  }
+
   DateTime get _effectiveEndDate {
-    final start = _start.text.trim().isEmpty
-        ? null
-        : timeOfDayFromClock(_start.text);
-    final end = _end.text.trim().isEmpty ? null : timeOfDayFromClock(_end.text);
-    if (_endDate != null) return _endDate!;
-    if (start != null &&
-        end != null &&
-        (end.hour < start.hour ||
-            (end.hour == start.hour && end.minute <= start.minute))) {
-      return _date.add(const Duration(days: 1));
+    if (_endDate case final explicit?) return explicit;
+    final start = OperationCivilTime.tryParse(_start.text);
+    final end = OperationCivilTime.tryParse(_end.text, maxHour: 47);
+    if (end == null) return _date;
+    if (end.dayOffset != 0) {
+      return OperationCivilTime.addCalendarDays(_date, end.dayOffset);
+    }
+    if (start != null && OperationCivilTime.infersNextDay(start, end)) {
+      return OperationCivilTime.addCalendarDays(_date, 1);
     }
     return _date;
   }
@@ -6665,9 +6712,26 @@ class _ScheduleEditorState extends State<_ScheduleEditor> {
       setState(() => _error = '日付を1つ以上選択してください。');
       return;
     }
+    final startClock = OperationCivilTime.tryParse(_start.text);
+    final endClock = OperationCivilTime.tryParse(_end.text, maxHour: 47);
+    if (!_allDay &&
+        ((_start.text.isNotEmpty && startClock == null) ||
+            (_end.text.isNotEmpty && endClock == null))) {
+      setState(() => _error = '開始・終了時刻を確認してください。');
+      return;
+    }
     final inferredEndDate = _effectiveEndDate;
     if (inferredEndDate.isBefore(DateUtils.dateOnly(_date))) {
       setState(() => _error = '終了日は開始日以降にしてください。');
+      return;
+    }
+    if (!_allDay &&
+        startClock != null &&
+        endClock != null &&
+        DateUtils.isSameDay(inferredEndDate, _date) &&
+        endClock.hourOfDay * 60 + endClock.minute <
+            startClock.minutesFromBaseDate) {
+      setState(() => _error = '終了時刻は開始時刻以降にしてください。');
       return;
     }
     Navigator.pop(
@@ -6683,17 +6747,21 @@ class _ScheduleEditorState extends State<_ScheduleEditor> {
         allDay: _allDay,
         startTime: _allDay || _start.text.trim().isEmpty
             ? null
-            : _start.text.trim(),
+            : startClock?.clockString,
         endTime:
             _kind == ScheduleEntryKind.schedule &&
                 !_allDay &&
                 _end.text.trim().isNotEmpty
-            ? _end.text.trim()
+            ? OperationCivilTime.formatClock(
+                endClock!.hourOfDay,
+                endClock.minute,
+              )
             : null,
         endDate:
             _allDay ||
                 _end.text.trim().isEmpty ||
-                DateUtils.isSameDay(inferredEndDate, _date)
+                (_endDate == null &&
+                    DateUtils.isSameDay(inferredEndDate, _date))
             ? null
             : _key(inferredEndDate),
         breakDuration:
@@ -6738,747 +6806,6 @@ class _ScheduleEditorState extends State<_ScheduleEditor> {
       ),
     );
   }
-}
-
-class _ClockDial extends StatefulWidget {
-  const _ClockDial({required this.initial});
-  final String initial;
-  @override
-  State<_ClockDial> createState() => _ClockDialState();
-}
-
-class _ClockDialState extends State<_ClockDial> {
-  late int _hour = (int.tryParse(widget.initial.split(':').first) ?? 0).clamp(
-    0,
-    23,
-  );
-  late int _minute = widget.initial.contains(':')
-      ? (int.tryParse(widget.initial.split(':').last) ?? 0).clamp(0, 59)
-      : 0;
-  bool _minutes = false;
-  ClockDialHourRing? _dragHourRing;
-  int? _hourBeforeDrag;
-  int? _minuteBeforeDrag;
-  bool _hourGestureHasSelection = false;
-  double? _dragHandAngle;
-
-  void _selectHour(Offset position, Size size) {
-    final offset = position - size.center(Offset.zero);
-    final selection = clockDialHourSelectionForOffset(
-      offset: offset,
-      dialRadius: size.shortestSide / 2,
-      previousRing: _dragHourRing ?? clockDialHourRingForHour(_hour),
-    );
-    if (selection == null) return;
-    setState(() {
-      _hour = selection.hour;
-      _dragHourRing = selection.ring;
-      _hourGestureHasSelection = true;
-      _dragHandAngle = clockDialHandAngleForOffset(
-        offset: offset,
-        dialRadius: size.shortestSide / 2,
-      );
-    });
-  }
-
-  void _selectMinute(Offset position, Size size) {
-    final offset = position - size.center(Offset.zero);
-    final minute = clockDialMinuteForOffset(
-      offset: offset,
-      dialRadius: size.shortestSide / 2,
-    );
-    if (minute == null) return;
-    setState(() {
-      _minute = minute;
-      _dragHandAngle = clockDialHandAngleForOffset(
-        offset: offset,
-        dialRadius: size.shortestSide / 2,
-      );
-    });
-  }
-
-  void _completeHourSelection() {
-    if (!_hourGestureHasSelection) {
-      _hourBeforeDrag = null;
-      return;
-    }
-    setState(() {
-      _dragHourRing = null;
-      _hourBeforeDrag = null;
-      _hourGestureHasSelection = false;
-      _dragHandAngle = null;
-      _minutes = true;
-    });
-  }
-
-  void _beginHourGesture() {
-    _hourBeforeDrag = _hour;
-    _hourGestureHasSelection = false;
-    _dragHandAngle = null;
-  }
-
-  void _beginMinuteGesture() {
-    _minuteBeforeDrag = _minute;
-    _dragHandAngle = null;
-  }
-
-  void _completeMinuteGesture() => setState(() {
-    _dragHandAngle = null;
-    _minuteBeforeDrag = null;
-  });
-
-  void _cancelHourGesture() {
-    final original = _hourBeforeDrag;
-    if (original == null) return;
-    setState(() {
-      _hour = original;
-      _dragHourRing = null;
-      _hourBeforeDrag = null;
-      _hourGestureHasSelection = false;
-      _dragHandAngle = null;
-    });
-  }
-
-  void _cancelMinuteGesture() {
-    final original = _minuteBeforeDrag;
-    if (original == null) return;
-    setState(() {
-      _minute = original;
-      _minuteBeforeDrag = null;
-      _dragHandAngle = null;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                scheme.surfaceContainerHigh.withValues(alpha: .94),
-                scheme.surface.withValues(alpha: .91),
-                scheme.surfaceContainerLow.withValues(alpha: .95),
-              ],
-            ),
-            borderRadius: const BorderRadius.only(
-              topLeft: Radius.circular(22),
-              topRight: Radius.circular(10),
-              bottomLeft: Radius.circular(10),
-              bottomRight: Radius.circular(22),
-            ),
-            border: Border.all(color: scheme.primary.withValues(alpha: .42)),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: .32),
-                blurRadius: 24,
-                offset: const Offset(0, -6),
-              ),
-            ],
-          ),
-          child: Stack(
-            children: [
-              Positioned(
-                top: 9,
-                left: 22,
-                right: 22,
-                child: Container(
-                  height: 1,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [
-                        Colors.transparent,
-                        scheme.primary.withValues(alpha: .68),
-                        Colors.transparent,
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(18, 20, 18, 10),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _ClockTelemetry(
-                      hour: _hour,
-                      minute: _minute,
-                      minutes: _minutes,
-                    ),
-                    const SizedBox(height: 8),
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        // A modal selector receives less vertical room than the
-                        // full-screen editor behind it. Keep the complete
-                        // instrument, including its action rail, visible on
-                        // compact phone viewports rather than clipping the
-                        // lower circumference and controls.
-                        final maximumDialSize = constraints.maxWidth <= 320
-                            ? 200.0
-                            : constraints.maxWidth <= 400
-                            ? 220.0
-                            : 310.0;
-                        final dialSize = math.min(
-                          maximumDialSize,
-                          constraints.maxWidth,
-                        );
-                        return SizedBox(
-                          width: dialSize,
-                          height: dialSize,
-                          child: _DirectClockFace(
-                            minutes: _minutes,
-                            hour: _hour,
-                            minute: _minute,
-                            hourRing:
-                                _dragHourRing ??
-                                clockDialHourRingForHour(_hour),
-                            dragHandAngle: _dragHandAngle,
-                            onHourGestureStarted: _beginHourGesture,
-                            onHourChanged: _selectHour,
-                            onHourCompleted: _completeHourSelection,
-                            onHourCancelled: _cancelHourGesture,
-                            onMinuteGestureStarted: _beginMinuteGesture,
-                            onMinuteChanged: _selectMinute,
-                            onMinuteCompleted: _completeMinuteGesture,
-                            onMinuteCancelled: _cancelMinuteGesture,
-                          ),
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 5),
-                    Row(
-                      children: [
-                        _ClockInstrumentAction(
-                          label: 'CANCEL',
-                          icon: Icons.close,
-                          onTap: () => Navigator.pop(context),
-                          role: ActionableFeedbackRole.exit,
-                        ),
-                        const Spacer(),
-                        _ClockInstrumentAction(
-                          label: 'HOUR',
-                          icon: Icons.access_time_outlined,
-                          active: !_minutes,
-                          onTap: () => setState(() => _minutes = false),
-                          role: ActionableFeedbackRole.silent,
-                        ),
-                        const SizedBox(width: 8),
-                        _ClockInstrumentAction(
-                          label: 'DONE',
-                          icon: Icons.check,
-                          active: true,
-                          onTap: () => Navigator.pop(
-                            context,
-                            '${_hour.toString().padLeft(2, '0')}:${_minute.toString().padLeft(2, '0')}',
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ClockTelemetry extends StatelessWidget {
-  const _ClockTelemetry({
-    required this.hour,
-    required this.minute,
-    required this.minutes,
-  });
-
-  final int hour;
-  final int minute;
-  final bool minutes;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final base = Theme.of(context).textTheme.headlineMedium;
-    return Column(
-      children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
-          decoration: BoxDecoration(
-            border: Border.symmetric(
-              horizontal: BorderSide(
-                color: scheme.primary.withValues(alpha: .28),
-              ),
-            ),
-            gradient: LinearGradient(
-              colors: [
-                Colors.transparent,
-                scheme.primary.withValues(alpha: .07),
-                Colors.transparent,
-              ],
-            ),
-          ),
-          child: RichText(
-            text: TextSpan(
-              style: base?.copyWith(letterSpacing: 1.2),
-              children: [
-                TextSpan(
-                  text: hour.toString().padLeft(2, '0'),
-                  style: TextStyle(
-                    color: !minutes
-                        ? scheme.primary
-                        : scheme.onSurface.withValues(alpha: .54),
-                  ),
-                ),
-                TextSpan(
-                  text: ' : ',
-                  style: TextStyle(
-                    color: scheme.primary.withValues(alpha: .58),
-                  ),
-                ),
-                TextSpan(
-                  text: minute.toString().padLeft(2, '0'),
-                  style: TextStyle(
-                    color: minutes
-                        ? scheme.primary
-                        : scheme.onSurface.withValues(alpha: .54),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 3),
-        Text(
-          minutes ? 'INSTRUMENT / SET MINUTE' : 'INSTRUMENT / SET HOUR',
-          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-            letterSpacing: 1.25,
-            color: scheme.primary.withValues(alpha: .82),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _ClockInstrumentAction extends StatelessWidget {
-  const _ClockInstrumentAction({
-    required this.label,
-    required this.icon,
-    required this.onTap,
-    this.active = false,
-    this.role = ActionableFeedbackRole.command,
-  });
-
-  final String label;
-  final IconData icon;
-  final VoidCallback onTap;
-  final bool active;
-  final ActionableFeedbackRole role;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Semantics(
-      button: true,
-      label: label,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(4),
-          child: Container(
-            constraints: const BoxConstraints(minWidth: 70, minHeight: 42),
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            decoration: BoxDecoration(
-              border: Border(
-                top: BorderSide(
-                  color: scheme.primary.withValues(alpha: active ? .68 : .28),
-                ),
-                bottom: BorderSide(
-                  color: scheme.primary.withValues(alpha: active ? .46 : .18),
-                ),
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  icon,
-                  size: 14,
-                  color: active
-                      ? scheme.primary
-                      : scheme.onSurface.withValues(alpha: .66),
-                ),
-                const SizedBox(width: 5),
-                Text(
-                  label,
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    letterSpacing: 1.0,
-                    color: active
-                        ? scheme.primary
-                        : scheme.onSurface.withValues(alpha: .78),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ).actionableFeedback(role: role),
-      ),
-    );
-  }
-}
-
-class _DirectClockFace extends StatelessWidget {
-  const _DirectClockFace({
-    required this.minutes,
-    required this.hour,
-    required this.minute,
-    required this.hourRing,
-    required this.dragHandAngle,
-    required this.onHourGestureStarted,
-    required this.onHourChanged,
-    required this.onHourCompleted,
-    required this.onHourCancelled,
-    required this.onMinuteGestureStarted,
-    required this.onMinuteChanged,
-    required this.onMinuteCompleted,
-    required this.onMinuteCancelled,
-  });
-
-  final bool minutes;
-  final int hour;
-  final int minute;
-  final ClockDialHourRing hourRing;
-  final double? dragHandAngle;
-  final VoidCallback onHourGestureStarted;
-  final void Function(Offset position, Size size) onHourChanged;
-  final VoidCallback onHourCompleted;
-  final VoidCallback onHourCancelled;
-  final VoidCallback onMinuteGestureStarted;
-  final void Function(Offset position, Size size) onMinuteChanged;
-  final VoidCallback onMinuteCompleted;
-  final VoidCallback onMinuteCancelled;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final size = Size.square(constraints.biggest.shortestSide);
-      return GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapUp: (details) {
-          if (minutes) {
-            onMinuteChanged(details.localPosition, size);
-            onMinuteCompleted();
-          } else {
-            onHourChanged(details.localPosition, size);
-            onHourCompleted();
-          }
-        },
-        onPanStart: (details) {
-          if (minutes) {
-            onMinuteGestureStarted();
-            onMinuteChanged(details.localPosition, size);
-          } else {
-            onHourGestureStarted();
-            onHourChanged(details.localPosition, size);
-          }
-        },
-        onPanUpdate: (details) {
-          if (minutes) {
-            onMinuteChanged(details.localPosition, size);
-          } else {
-            onHourChanged(details.localPosition, size);
-          }
-        },
-        onPanEnd: (_) {
-          if (minutes) {
-            onMinuteCompleted();
-          } else {
-            onHourCompleted();
-          }
-        },
-        onPanCancel: () {
-          if (minutes) {
-            onMinuteCancelled();
-          } else {
-            onHourCancelled();
-          }
-        },
-        child: CustomPaint(
-          size: size,
-          painter: _DirectClockFacePainter(
-            minutes: minutes,
-            hour: hour,
-            minute: minute,
-            hourRing: hourRing,
-            dragHandAngle: dragHandAngle,
-            color: Theme.of(context).colorScheme.primary,
-          ),
-          child: IgnorePointer(
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                if (minutes)
-                  for (var direction = 0; direction < 12; direction++)
-                    _DialNumber(
-                      value: direction * 5,
-                      direction: direction,
-                      radiusFactor: .67,
-                      selected: minute == direction * 5,
-                    )
-                else ...[
-                  for (var direction = 0; direction < 12; direction++)
-                    _DialNumber(
-                      value: direction == 0 ? 0 : direction + 12,
-                      direction: direction,
-                      radiusFactor: .70,
-                      secondary: true,
-                      selected:
-                          hourRing == ClockDialHourRing.outer &&
-                          hour == (direction == 0 ? 0 : direction + 12),
-                    ),
-                  for (var direction = 0; direction < 12; direction++)
-                    _DialNumber(
-                      value: direction == 0 ? 12 : direction,
-                      direction: direction,
-                      radiusFactor: .47,
-                      selected:
-                          hourRing == ClockDialHourRing.inner &&
-                          hour == (direction == 0 ? 12 : direction),
-                    ),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ).actionableFeedback();
-    },
-  );
-}
-
-class _DialNumber extends StatelessWidget {
-  const _DialNumber({
-    required this.value,
-    required this.direction,
-    required this.radiusFactor,
-    required this.selected,
-    this.secondary = false,
-  });
-
-  final int value;
-  final int direction;
-  final double radiusFactor;
-  final bool selected;
-  final bool secondary;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final radius = constraints.biggest.shortestSide / 2 * radiusFactor;
-      final angle = direction / 12 * math.pi * 2 - math.pi / 2;
-      final color = Theme.of(context).colorScheme.primary;
-      return Transform.translate(
-        offset: Offset(radius * math.cos(angle), radius * math.sin(angle)),
-        child: SizedBox(
-          width: 30,
-          height: 30,
-          child: Center(
-            child: Text(
-              value.toString().padLeft(2, '0'),
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: selected
-                    ? color
-                    : Theme.of(context).colorScheme.onSurface.withValues(
-                        alpha: secondary ? .50 : .84,
-                      ),
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                shadows: selected
-                    ? [
-                        Shadow(
-                          color: color.withValues(alpha: .52),
-                          blurRadius: 6,
-                        ),
-                      ]
-                    : null,
-              ),
-            ),
-          ),
-        ),
-      );
-    },
-  );
-}
-
-class _DirectClockFacePainter extends CustomPainter {
-  const _DirectClockFacePainter({
-    required this.minutes,
-    required this.hour,
-    required this.minute,
-    required this.hourRing,
-    required this.dragHandAngle,
-    required this.color,
-  });
-
-  final bool minutes;
-  final int hour;
-  final int minute;
-  final ClockDialHourRing hourRing;
-  final double? dragHandAngle;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = size.center(Offset.zero);
-    final dialRadius = size.shortestSide / 2;
-    final outerRadius = dialRadius * .90;
-    final outerNumeralRadius = dialRadius * .70;
-    final innerNumeralRadius = dialRadius * .47;
-    final selectedDirection = minutes
-        ? minute / 5
-        : (hour == 0 || hour == 12 ? 0 : hour % 12);
-    final selectedAngle = selectedDirection / 12 * math.pi * 2 - math.pi / 2;
-    final angle = dragHandAngle ?? selectedAngle;
-    final handRadius = minutes
-        ? dialRadius * .68
-        : (hourRing == ClockDialHourRing.outer
-              ? dialRadius * .54
-              : dialRadius * .39);
-    final endpoint =
-        center +
-        Offset(handRadius * math.cos(angle), handRadius * math.sin(angle));
-    final faceFill = Paint()
-      ..color = color.withValues(alpha: .025)
-      ..style = PaintingStyle.fill;
-    final trace = Paint()
-      ..color = color.withValues(alpha: .32)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
-    canvas.drawCircle(center, outerRadius, faceFill);
-    canvas.drawCircle(center, outerRadius, trace);
-    if (!minutes) {
-      _paintHourTicks(canvas, center, dialRadius);
-    } else {
-      _paintMinuteTicks(canvas, center, dialRadius);
-    }
-    final hand = Paint()
-      ..color = color.withValues(alpha: .92)
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = minutes ? 2.0 : 3.5;
-    canvas.drawLine(center, endpoint, hand);
-    _paintHandTip(canvas, endpoint, angle, minutes);
-    _paintPivot(canvas, center);
-    final focusRadius = minutes
-        ? dialRadius * .67
-        : (hourRing == ClockDialHourRing.outer
-              ? outerNumeralRadius
-              : innerNumeralRadius);
-    _paintSelectedArc(canvas, center, focusRadius, selectedAngle);
-  }
-
-  void _paintHandTip(
-    Canvas canvas,
-    Offset endpoint,
-    double angle,
-    bool minutes,
-  ) {
-    final direction = Offset(math.cos(angle), math.sin(angle));
-    final normal = Offset(-direction.dy, direction.dx);
-    final tip = endpoint + direction * (minutes ? 5.5 : 4.5);
-    final base = endpoint - direction * (minutes ? 3.0 : 3.5);
-    final width = minutes ? 2.5 : 4.0;
-    final path = Path()
-      ..moveTo(tip.dx, tip.dy)
-      ..lineTo((base + normal * width).dx, (base + normal * width).dy)
-      ..lineTo((base - normal * width).dx, (base - normal * width).dy)
-      ..close();
-    canvas.drawPath(path, Paint()..color = color.withValues(alpha: .94));
-  }
-
-  void _paintHourTicks(Canvas canvas, Offset center, double radius) {
-    for (var direction = 0; direction < 12; direction++) {
-      final angle = direction / 12 * math.pi * 2 - math.pi / 2;
-      final major = direction % 3 == 0;
-      final outer = radius * .90;
-      final inner = radius * (major ? .81 : .84);
-      final paint = Paint()
-        ..color = color.withValues(alpha: major ? .72 : .38)
-        ..strokeWidth = major ? 1.8 : 1.0
-        ..strokeCap = StrokeCap.round;
-      canvas.drawLine(
-        center + Offset(inner * math.cos(angle), inner * math.sin(angle)),
-        center + Offset(outer * math.cos(angle), outer * math.sin(angle)),
-        paint,
-      );
-    }
-  }
-
-  void _paintMinuteTicks(Canvas canvas, Offset center, double radius) {
-    for (var index = 0; index < 60; index++) {
-      final angle = index / 60 * math.pi * 2 - math.pi / 2;
-      final major = index % 5 == 0;
-      final outer = radius * .90;
-      final inner = radius * (major ? .80 : .86);
-      final paint = Paint()
-        ..color = color.withValues(alpha: major ? .62 : .18)
-        ..strokeWidth = major ? 1.3 : .6
-        ..strokeCap = StrokeCap.round;
-      canvas.drawLine(
-        center + Offset(inner * math.cos(angle), inner * math.sin(angle)),
-        center + Offset(outer * math.cos(angle), outer * math.sin(angle)),
-        paint,
-      );
-    }
-  }
-
-  void _paintPivot(Canvas canvas, Offset center) {
-    canvas.drawCircle(
-      center,
-      7,
-      Paint()
-        ..color = color.withValues(alpha: .18)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.1,
-    );
-    canvas.drawCircle(center, 4, Paint()..color = color.withValues(alpha: .34));
-    canvas.drawCircle(center, 2, Paint()..color = color.withValues(alpha: .96));
-  }
-
-  void _paintSelectedArc(
-    Canvas canvas,
-    Offset center,
-    double radius,
-    double angle,
-  ) {
-    final rect = Rect.fromCircle(center: center, radius: radius);
-    canvas.drawArc(
-      rect,
-      angle - .12,
-      .24,
-      false,
-      Paint()
-        ..color = color.withValues(alpha: .70)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.25
-        ..strokeCap = StrokeCap.round,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _DirectClockFacePainter old) =>
-      old.minutes != minutes ||
-      old.hour != hour ||
-      old.minute != minute ||
-      old.hourRing != hourRing ||
-      old.dragHandAngle != dragHandAngle ||
-      old.color != color;
 }
 
 class _DurationControl extends StatefulWidget {

@@ -20,6 +20,36 @@ void main() {
     title: '診察',
   );
 
+  test('Tokyo midnight and noon project twelve hours apart at year end', () {
+    final values = const NotificationProjectionPlanner(tokyoWallTime).project(
+      [
+        for (final (id, type, time) in [
+          ('night', 'reminder', '00:15'),
+          ('noon', 'schedule', '12:15'),
+          ('last', 'schedule', '23:59'),
+        ])
+          NotificationSourceOccurrence(
+            entityType: type,
+            entityId: id,
+            localDate: '2027-01-01',
+            allDay: false,
+            startTime: time,
+            endTime: type == 'schedule' ? '00:15' : null,
+            timeZone: 'Asia/Tokyo',
+            offsetsMinutes: [0],
+            title: id,
+          ),
+      ],
+      privacyMode: NotificationPrivacyMode.titleVisible,
+      now: DateTime.utc(2026, 12, 31),
+    );
+    expect(values.map((event) => event.toJson()['triggerAt']), [
+      '2026-12-31T15:15:00.000Z',
+      '2027-01-01T03:15:00.000Z',
+      '2027-01-01T14:59:00.000Z',
+    ]);
+  });
+
   test('timed projections use start time and deduplicate offsets', () {
     final values = const NotificationProjectionPlanner(tokyoWallTime).project(
       [timed],

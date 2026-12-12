@@ -1,3 +1,5 @@
+import '../models/operation_civil_time.dart';
+
 class WorkCalculator {
   const WorkCalculator._();
 
@@ -6,52 +8,39 @@ class WorkCalculator {
     required String end,
     required String workBreak,
   }) {
-    final startHour = _toHours(start);
-    final endHour = _toHours(end);
-    final breakHour = _toHours(workBreak);
-
-    if (startHour == null || endHour == null || breakHour == null) {
+    final startClock = parseWorkStart(start);
+    final endClock = parseWorkEnd(end);
+    final breakDuration = parseBreak(workBreak);
+    if (startClock == null || endClock == null || breakDuration == null) {
       return 0;
     }
-
-    double work = endHour - startHour;
-
-    // 日跨ぎ対応
-    if (work < 0) {
-      work += 24;
-    }
-
-    work -= breakHour;
-
-    if (work < 0) {
-      work = 0;
-    }
-
-    return work;
+    final day = OperationCivilTime.infersNextDay(startClock, endClock)
+        ? 1440
+        : 0;
+    final minutes =
+        endClock.minutesFromBaseDate +
+        day -
+        startClock.minutesFromBaseDate -
+        breakDuration.inMinutes;
+    return minutes < 0 ? 0 : minutes / 60;
   }
 
-  static bool isValidClockTime(String value) => _toHours(value) != null;
-
-  static double? _toHours(String value) {
-    final parts = value.split(":");
-
-    if (parts.length != 2) return null;
-
-    final h = int.tryParse(parts[0]);
-    final m = int.tryParse(parts[1]);
-
-    if (h == null ||
-        m == null ||
-        h < 0 ||
-        h > 24 ||
-        m < 0 ||
-        m >= 60 ||
-        (h == 24 && m != 0)) {
-      return null;
-    }
-
-    return h + m / 60;
+  static OperationCivilTime? parseWorkStart(String value) {
+    final clock = OperationCivilTime.tryParse(value, maxHour: 24);
+    return clock?.hour == 24 && clock?.minute != 0 ? null : clock;
   }
+
+  static OperationCivilTime? parseWorkEnd(String value) =>
+      OperationCivilTime.tryParse(value, maxHour: 99);
+
+  static Duration? parseBreak(String value) {
+    final elapsed = parseWorkStart(value);
+    return elapsed == null
+        ? null
+        : Duration(minutes: elapsed.minutesFromBaseDate);
+  }
+
+  static bool isValidClockTime(String value) => parseWorkStart(value) != null;
 
   static String format(double hours) {
     final totalMinutes = (hours * 60).round();

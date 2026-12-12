@@ -2,7 +2,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../../core/models/operation_civil_time.dart';
 import '../../../core/widgets/operation_card.dart';
+
+export '../../../core/models/operation_civil_time.dart';
 
 /// The single time-selection surface shared by Schedule and Reminder editors.
 Future<TimeOfDay?> showSharedTimePicker(
@@ -28,49 +31,19 @@ Future<Duration?> showSharedDurationPicker(
   ),
 );
 
-/// A STATUS-only civil-time value. Unlike [TimeOfDay], it deliberately keeps
-/// the end-of-day boundary (`24:00`) distinct from `00:00`.
-@immutable
-class OperationCivilTime {
-  const OperationCivilTime({required this.hour, required this.minute})
-    : assert(hour >= 0 && hour <= 24),
-      assert(minute >= 0 && minute <= 59),
-      assert(hour != 24 || minute == 0);
-
-  final int hour;
-  final int minute;
-
-  String get clockString =>
-      '${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}';
-
-  static OperationCivilTime? tryParse(String value) {
-    final parts = value.trim().split(':');
-    if (parts.length != 2) return null;
-    final hour = int.tryParse(parts[0]);
-    final minute = int.tryParse(parts[1]);
-    if (hour == null ||
-        minute == null ||
-        hour < 0 ||
-        hour > 24 ||
-        minute < 0 ||
-        minute > 59 ||
-        (hour == 24 && minute != 0)) {
-      return null;
-    }
-    return OperationCivilTime(hour: hour, minute: minute);
-  }
-}
-
-/// STATUS WORK's explicit civil-time boundary. Schedule and Reminder continue
-/// to use [showSharedTimePicker] and its regular [TimeOfDay] contract.
-Future<OperationCivilTime?> showSharedStatusWorkTimePicker(
+/// A clock field with explicit next-day support.
+Future<OperationCivilTime?> showSharedExtendedTimePicker(
   BuildContext context, {
   required OperationCivilTime initialTime,
+  bool endOfDayOnly = false,
+  int maxExtendedHour = 47,
 }) => showDialog<OperationCivilTime>(
   context: context,
   builder: (_) => OperationOrbitalTimePickerDialog(
     initialTime: const TimeOfDay(hour: 0, minute: 0),
     civilInitialTime: initialTime,
+    endOfDayOnly: endOfDayOnly,
+    maxExtendedHour: maxExtendedHour,
   ),
 );
 
@@ -78,24 +51,6 @@ Future<OperationCivilTime?> showSharedStatusWorkTimePicker(
 /// leak into persisted [TimeOfDay] values.
 class OperationOrbitalTimeMapping {
   const OperationOrbitalTimeMapping._();
-
-  static bool isPm(int hour24) => hour24 >= 12;
-
-  static int dialHour(int hour24) {
-    final clockHour = hour24 % 12;
-    return clockHour == 0 ? 12 : clockHour;
-  }
-
-  static int displayHour(int hour24) {
-    if (hour24 == 0) return 12;
-    return hour24;
-  }
-
-  static int fromDialHour({required int dialHour, required bool pm}) {
-    assert(dialHour >= 1 && dialHour <= 12);
-    if (pm) return dialHour == 12 ? 12 : dialHour + 12;
-    return dialHour == 12 ? 0 : dialHour;
-  }
 
   /// Positions are clockwise from the conventional 12 o'clock origin.
   /// Keeping the conversion shared by hit-testing and painting prevents the
@@ -107,7 +62,7 @@ class OperationOrbitalTimeMapping {
   }
 
   static int durationDialPositionForHour(int hour) {
-    assert(hour >= 1 && hour <= 12);
+    assert(hour >= 0);
     return hour % 12;
   }
 }
@@ -121,12 +76,16 @@ class OperationOrbitalTimePickerDialog extends StatefulWidget {
     this.durationMode = false,
     this.initialDuration,
     this.civilInitialTime,
+    this.endOfDayOnly = false,
+    this.maxExtendedHour = 47,
   });
 
   final TimeOfDay initialTime;
   final bool durationMode;
   final Duration? initialDuration;
   final OperationCivilTime? civilInitialTime;
+  final bool endOfDayOnly;
+  final int maxExtendedHour;
 
   @override
   State<OperationOrbitalTimePickerDialog> createState() =>
@@ -136,6 +95,7 @@ class OperationOrbitalTimePickerDialog extends StatefulWidget {
 class _OperationOrbitalTimePickerDialogState
     extends State<OperationOrbitalTimePickerDialog> {
   late int _hour24;
+  int _dayOffset = 0;
   late int _minute;
   var _mode = _OrbitalMode.hour;
   var _keyboard = false;
@@ -145,46 +105,39 @@ class _OperationOrbitalTimePickerDialogState
   late final TextEditingController _minuteController;
 
   bool get _isCivilMode => widget.civilInitialTime != null;
-  bool get _pm => _isCivilMode
-      ? _hour24 >= 13 && _hour24 <= 24
-      : OperationOrbitalTimeMapping.isPm(_hour24);
-  int get _dialHour {
-    if (_isCivilMode && (_hour24 == 0 || _hour24 == 12 || _hour24 == 24)) {
-      return 12;
+  bool get _pm => _hour24 >= 12;
+  int get _dialHour => widget.durationMode ? _hour24 : _hour24 % 12;
+  int get _maxClockHour => _isCivilMode ? widget.maxExtendedHour : 23;
+
+  String _displayHourText() => (_hour24 + _dayOffset * 24).toString();
+
+  int get _maxDayOffsetForHour => (_maxClockHour - _hour24) ~/ 24;
+
+  OperationCivilTime? get _keyboardValue {
+    final value = OperationCivilTime.tryParse(
+      '${_hourController.text}:${_minuteController.text}',
+      maxHour: widget.durationMode ? 9007199254740991 ~/ 60 : _maxClockHour,
+    );
+    if (widget.endOfDayOnly && value?.dayOffset == 1 && value?.minute != 0) {
+      return null;
     }
-    return OperationOrbitalTimeMapping.dialHour(_hour24);
+    return value;
   }
 
-  String _displayHourText() => widget.durationMode
-      ? _hour24.toString()
-      : _isCivilMode
-      ? _hour24.toString()
-      : OperationOrbitalTimeMapping.displayHour(_hour24).toString();
-  bool get _validKeyboard {
-    final hour = int.tryParse(_hourController.text);
-    final minute = int.tryParse(_minuteController.text);
-    return hour != null &&
-        minute != null &&
-        minute >= 0 &&
-        minute <= 59 &&
-        (widget.durationMode
-            ? hour >= 0
-            : _isCivilMode
-            ? hour >= 0 && hour <= 24 && (hour != 24 || minute == 0)
-            : (_pm ? hour >= 12 && hour <= 23 : hour >= 1 && hour <= 12));
-  }
+  bool get _validKeyboard => _keyboardValue != null;
 
   @override
   void initState() {
     super.initState();
     _hour24 =
         widget.initialDuration?.inHours ??
-        widget.civilInitialTime?.hour ??
+        widget.civilInitialTime?.hourOfDay ??
         widget.initialTime.hour;
     _minute =
         widget.initialDuration?.inMinutes.remainder(60) ??
         widget.civilInitialTime?.minute ??
         widget.initialTime.minute;
+    _dayOffset = widget.civilInitialTime?.dayOffset ?? 0;
     _hourController = TextEditingController(text: _displayHourText());
     _minuteController = TextEditingController(
       text: _minute.toString().padLeft(2, '0'),
@@ -203,16 +156,30 @@ class _OperationOrbitalTimePickerDialogState
     _minuteController.text = _minute.toString().padLeft(2, '0');
   }
 
+  void _applyKeyboardValue(OperationCivilTime value) {
+    _hour24 = widget.durationMode ? value.hour : value.hourOfDay;
+    _minute = value.minute;
+    _dayOffset = widget.durationMode ? 0 : value.dayOffset;
+  }
+
   void _setPeriod(bool pm) {
-    if (_pm == pm) return;
+    if (_keyboard && !_validKeyboard) return;
     setState(() {
-      if (_isCivilMode) {
-        _hour24 = pm ? (_dialHour == 12 ? 24 : _dialHour + 12) : _dialHour;
-      } else {
-        _hour24 = OperationOrbitalTimeMapping.fromDialHour(
-          dialHour: _dialHour,
-          pm: pm,
-        );
+      if (_keyboard) _applyKeyboardValue(_keyboardValue!);
+      _hour24 = OperationCivilTime.hourForDialPosition(_dialHour, pm: pm);
+      if (_dayOffset > _maxDayOffsetForHour) _dayOffset = 0;
+      _syncInputs();
+    });
+  }
+
+  void _toggleNextDay() {
+    if (_keyboard && !_validKeyboard) return;
+    setState(() {
+      if (_keyboard) _applyKeyboardValue(_keyboardValue!);
+      _dayOffset = _dayOffset == 0 ? 1 : 0;
+      if (widget.endOfDayOnly && _dayOffset == 1) {
+        _hour24 = 0;
+        _minute = 0;
       }
       _syncInputs();
     });
@@ -231,17 +198,15 @@ class _OperationOrbitalTimePickerDialogState
             position,
           );
         } else {
-          final value = (angle / (math.pi * 2) * 12).round() % 12;
-          final dialHour = value == 0 ? 12 : value;
-          _hour24 = _isCivilMode
-              ? (_pm ? (dialHour == 12 ? 24 : dialHour + 12) : dialHour)
-              : OperationOrbitalTimeMapping.fromDialHour(
-                  dialHour: dialHour,
-                  pm: _pm,
-                );
+          final position = (angle / (math.pi * 2) * 12).round() % 12;
+          _hour24 = OperationCivilTime.hourForDialPosition(position, pm: _pm);
         }
       } else {
         _minute = (angle / (math.pi * 2) * 60).round() % 60;
+      }
+      if (_dayOffset > _maxDayOffsetForHour ||
+          (widget.endOfDayOnly && _minute != 0)) {
+        _dayOffset = 0;
       }
       _syncInputs();
     });
@@ -280,28 +245,21 @@ class _OperationOrbitalTimePickerDialogState
   }
 
   void _toggleKeyboard() => setState(() {
+    if (_keyboard && _validKeyboard) _applyKeyboardValue(_keyboardValue!);
     _keyboard = !_keyboard;
-    if (_keyboard) _syncInputs();
+    _syncInputs();
   });
 
   void _confirm() {
     if (_keyboard) {
-      if (!_validKeyboard) return;
-      final enteredHour = int.parse(_hourController.text);
-      _hour24 = widget.durationMode || _isCivilMode
-          ? enteredHour
-          : OperationOrbitalTimeMapping.fromDialHour(
-              dialHour: _pm
-                  ? (enteredHour == 12 ? 12 : enteredHour - 12)
-                  : enteredHour,
-              pm: _pm,
-            );
-      _minute = int.parse(_minuteController.text);
+      final value = _keyboardValue;
+      if (value == null) return;
+      _applyKeyboardValue(value);
     }
     final Object result = widget.durationMode
         ? Duration(hours: _hour24, minutes: _minute)
         : _isCivilMode
-        ? OperationCivilTime(hour: _hour24, minute: _minute)
+        ? OperationCivilTime(hour: _hour24 + _dayOffset * 24, minute: _minute)
         : TimeOfDay(hour: _hour24, minute: _minute);
     Navigator.of(context).pop(result);
   }
@@ -465,7 +423,7 @@ class _OperationOrbitalTimePickerDialogState
         Expanded(
           child: _PeriodCell(
             key: const ValueKey('orbital-time-picker-am'),
-            label: 'AM  /  1–12',
+            label: 'AM  /  0–11',
             active: !_pm,
             pm: false,
             onTap: () => _setPeriod(false),
@@ -475,7 +433,7 @@ class _OperationOrbitalTimePickerDialogState
         Expanded(
           child: _PeriodCell(
             key: const ValueKey('orbital-time-picker-pm'),
-            label: _isCivilMode ? 'PM  /  13–24' : 'PM  /  12–23',
+            label: 'PM  /  12–23',
             active: _pm,
             pm: true,
             onTap: () => _setPeriod(true),
@@ -560,8 +518,8 @@ class _OperationOrbitalTimePickerDialogState
             label: widget.durationMode
                 ? 'DURATION HOUR (0+)'
                 : _isCivilMode
-                ? 'CIVIL HOUR (00–24)'
-                : (_pm ? 'PM HOUR (12–23)' : 'AM HOUR (1–12)'),
+                ? 'HOUR (00–$_maxClockHour)'
+                : 'HOUR (00–23)',
             controller: _hourController,
             valid: _validKeyboard,
             onChanged: (_) => setState(() {}),
@@ -596,7 +554,19 @@ class _OperationOrbitalTimePickerDialogState
                 : const Color(0xff9cdff2),
           ),
         ),
-        const Spacer(),
+        if (_isCivilMode)
+          Flexible(
+            child: TextButton(
+              key: const ValueKey('orbital-time-picker-next-day'),
+              onPressed: _keyboard && !_validKeyboard ? null : _toggleNextDay,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(_dayOffset == 0 ? 'NEXT DAY' : 'DAY +$_dayOffset'),
+              ),
+            ),
+          )
+        else
+          const Spacer(),
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('CANCEL'),
@@ -989,10 +959,11 @@ class _OrbitalClockPainter extends CustomPainter {
                   12,
                   OperationOrbitalTimeMapping.durationHourForDialPosition,
                 )
-              : List<int>.generate(12, (i) {
-                  final h = i == 0 ? 12 : i;
-                  return pm ? (h == 12 ? 24 : h + 12) : h;
-                }))
+              : List<int>.generate(
+                  12,
+                  (position) =>
+                      OperationCivilTime.hourForDialPosition(position, pm: pm),
+                ))
         : List<int>.generate(12, (i) => i * 5);
     for (var i = 0; i < labels.length; i++) {
       final pos = mode == _OrbitalMode.hour ? i : i * 5;
@@ -1000,7 +971,7 @@ class _OrbitalClockPainter extends CustomPainter {
           pos * math.pi * 2 / (mode == _OrbitalMode.hour ? hourDivisions : 60) -
           math.pi / 2;
       final point = c + Offset(math.cos(angle), math.sin(angle)) * labelRadius;
-      final text = mode == _OrbitalMode.minute
+      final text = mode == _OrbitalMode.minute || !durationMode
           ? labels[i].toString().padLeft(2, '0')
           : labels[i].toString();
       final tp = TextPainter(
@@ -1031,24 +1002,12 @@ class _OrbitalClockPainter extends CustomPainter {
       old.terminalScheme != terminalScheme;
 }
 
-TimeOfDay timeOfDayFromClock(
-  String? value, {
-  TimeOfDay fallback = const TimeOfDay(hour: 9, minute: 0),
-}) {
-  final parts = value?.split(':');
-  if (parts?.length != 2) return fallback;
-  final hour = int.tryParse(parts![0]);
-  final minute = int.tryParse(parts[1]);
-  if (hour == null ||
-      minute == null ||
-      hour < 0 ||
-      hour > 23 ||
-      minute < 0 ||
-      minute > 59) {
-    return fallback;
-  }
-  return TimeOfDay(hour: hour, minute: minute);
+TimeOfDay? parseTimeOfDay(String value) {
+  final clock = OperationCivilTime.tryParse(value);
+  return clock == null
+      ? null
+      : TimeOfDay(hour: clock.hourOfDay, minute: clock.minute);
 }
 
 String clockFromTimeOfDay(TimeOfDay value) =>
-    '${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';
+    OperationCivilTime.formatClock(value.hour, value.minute);

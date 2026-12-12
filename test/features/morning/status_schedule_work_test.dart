@@ -105,6 +105,37 @@ void main() {
       );
     });
 
+    testWidgets('${mode.name} preserves an explicit next-day WORK end', (
+      tester,
+    ) async {
+      final stamp = DateTime.utc(2026, 8, 1);
+      await repositories.schedules.save(
+        ScheduleRecord(
+          id: 'overnight',
+          localDate: '2026-08-15',
+          endDate: '2026-08-16',
+          type: ScheduleType.work,
+          title: 'Overnight',
+          startTime: '18:00',
+          endTime: '00:15',
+          breakDuration: '00:30',
+          createdAt: stamp,
+          updatedAt: stamp,
+        ),
+      );
+      await _open(tester, mode: mode);
+      _expectWork(tester, WorkType.work, '18:00', '24:15', '00:30');
+      final save = find.text('SAVE STATUS');
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      final stored = await repositories.status.findByLocalDate('2026-08-15');
+      expect(
+        (stored?.workStart, stored?.workEnd, stored?.workHours),
+        ('18:00', '24:15', 5.75),
+      );
+    });
+
     testWidgets(
       '${mode.name} defaults an empty schedule to holiday and saves it',
       (tester) async {

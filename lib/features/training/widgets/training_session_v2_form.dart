@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'package:or_app/core/widgets/global_touch_ripple.dart';
 
+import '../../../core/models/operation_civil_time.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/operation_card.dart';
@@ -522,10 +523,13 @@ class _FlipSeparator extends StatelessWidget {
   );
 }
 
-TimeOfDay _timeOfDay(String source) => TimeOfDay(
-  hour: int.parse(source.substring(11, 13)),
-  minute: int.parse(source.substring(14, 16)),
-);
+TimeOfDay _timeOfDay(String source) {
+  final clock = OperationCivilTime.tryParse(source.substring(11, 16));
+  if (clock == null) {
+    throw const FormatException('Invalid training clock time.');
+  }
+  return TimeOfDay(hour: clock.hourOfDay, minute: clock.minute);
+}
 
 String _displayTime(String? value, {String? startTime}) {
   if (value == null) return 'NO DATA';

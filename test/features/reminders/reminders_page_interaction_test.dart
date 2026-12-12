@@ -836,6 +836,42 @@ void main() {
     expect(savedDefinitions.single.retiredAt, isNull);
   });
 
+  testWidgets(
+    'changing a saved Reminder from midnight to noon preserves identity',
+    (tester) async {
+      final today = _dateKey(DateTime.now());
+      final created = DateTime.utc(2026, 10, 7);
+      await container.reminders.saveDefinition(
+        _definition(
+          id: 'canonical-clock',
+          title: 'Canonical clock',
+          startDate: today,
+          allDay: false,
+          time: '00:15',
+          notificationOffsetsMinutes: const [5],
+          createdAt: created,
+        ),
+      );
+      await _pumpPage(tester);
+      await tester.tap(find.text('Canonical clock'));
+      await tester.pumpAndSettle();
+      await _enterTime(
+        tester,
+        find.byKey(const ValueKey('shared-date-time-開始-time')),
+        hour: '12',
+        minute: '15',
+      );
+      await tester.tap(find.widgetWithText(ElevatedButton, '保存'));
+      await tester.pumpAndSettle();
+      final stored = (await container.reminders.findDefinitions()).single;
+      expect(
+        (stored.id, stored.time, stored.createdAt),
+        ('canonical-clock', '12:15', created),
+      );
+      expect(stored.notificationOffsetsMinutes, [5]);
+    },
+  );
+
   testWidgets('editing 09:15 to 09:30 replaces the same persisted reminder', (
     tester,
   ) async {

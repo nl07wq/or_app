@@ -22,6 +22,8 @@ class SharedDateTimeEditor extends StatelessWidget {
     required this.onEndTimeChanged,
     this.endDate,
     this.onEndDateChanged,
+    this.extendedEndTime,
+    this.onExtendedEndTimeChanged,
     this.showAllDayToggle = true,
     this.showOverdueNote = false,
   });
@@ -36,6 +38,8 @@ class SharedDateTimeEditor extends StatelessWidget {
   final ValueChanged<TimeOfDay?> onEndTimeChanged;
   final DateTime? endDate;
   final ValueChanged<DateTime>? onEndDateChanged;
+  final OperationCivilTime? extendedEndTime;
+  final ValueChanged<OperationCivilTime>? onExtendedEndTimeChanged;
   final bool showAllDayToggle;
   final bool showOverdueNote;
 
@@ -69,6 +73,24 @@ class SharedDateTimeEditor extends StatelessWidget {
       initialTime: current ?? const TimeOfDay(hour: 9, minute: 0),
     );
     if (value != null) onChanged(value);
+  }
+
+  Future<void> _pickEndTime(BuildContext context) async {
+    final onExtendedChanged = onExtendedEndTimeChanged;
+    if (onExtendedChanged == null) {
+      await _pickTime(context, current: endTime, onChanged: onEndTimeChanged);
+      return;
+    }
+    final value = await showSharedExtendedTimePicker(
+      context,
+      initialTime:
+          extendedEndTime ??
+          OperationCivilTime(
+            hour: endTime?.hour ?? 9,
+            minute: endTime?.minute ?? 0,
+          ),
+    );
+    if (value != null) onExtendedChanged(value);
   }
 
   @override
@@ -133,11 +155,7 @@ class SharedDateTimeEditor extends StatelessWidget {
                 onDateTap: onEndDateChanged == null
                     ? () => _pickDate(context)
                     : () => _pickEndDate(context),
-                onTimeTap: () => _pickTime(
-                  context,
-                  current: endTime,
-                  onChanged: onEndTimeChanged,
-                ),
+                onTimeTap: () => _pickEndTime(context),
                 showTopConnector: true,
                 showBottomConnector: false,
               ),

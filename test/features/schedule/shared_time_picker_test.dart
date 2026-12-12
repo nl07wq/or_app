@@ -20,53 +20,47 @@ void main() {
       }
     });
 
-    test('maps normal clock noon to 12 without persisting 24', () {
-      final cases = <TimeOfDay, int>{
-        const TimeOfDay(hour: 0, minute: 0): 12,
-        const TimeOfDay(hour: 11, minute: 35): 11,
-        const TimeOfDay(hour: 12, minute: 0): 12,
-        const TimeOfDay(hour: 12, minute: 15): 12,
-        const TimeOfDay(hour: 13, minute: 0): 13,
-        const TimeOfDay(hour: 23, minute: 59): 23,
-      };
-      for (final entry in cases.entries) {
-        expect(
-          OperationOrbitalTimeMapping.displayHour(entry.key.hour),
-          entry.value,
-        );
-        expect(
-          OperationOrbitalTimeMapping.fromDialHour(
-            dialHour: OperationOrbitalTimeMapping.dialHour(entry.key.hour),
-            pm: OperationOrbitalTimeMapping.isPm(entry.key.hour),
-          ),
-          entry.key.hour,
-        );
-      }
-    });
-
-    test('period changes preserve dial position', () {
-      expect(
-        OperationOrbitalTimeMapping.fromDialHour(dialHour: 11, pm: true),
-        23,
-      );
-      expect(
-        OperationOrbitalTimeMapping.fromDialHour(dialHour: 12, pm: true),
-        12,
-      );
-      expect(
-        OperationOrbitalTimeMapping.fromDialHour(dialHour: 12, pm: false),
-        0,
-      );
-    });
+    test(
+      'all canonical hours and minutes share the dial and keyboard contract',
+      () {
+        for (final pm in [false, true]) {
+          for (var position = 0; position < 12; position++) {
+            final hour = OperationCivilTime.hourForDialPosition(
+              position,
+              pm: pm,
+            );
+            expect(hour, position + (pm ? 12 : 0));
+            for (var minute = 0; minute < 60; minute++) {
+              final text = OperationCivilTime.formatClock(hour, minute);
+              final parsed = OperationCivilTime.tryParse(text)!;
+              expect(parsed.hourOfDay, hour);
+              expect(parsed.minute, minute);
+              expect(parsed.dayOffset, 0);
+              expect(parsed.dialPosition, position);
+              expect(parsed.isPm, pm);
+            }
+          }
+        }
+      },
+    );
   });
 
-  group('OperationCivilTime', () {
-    test('keeps 00:00, 12:00, and 24:00 distinct', () {
-      expect(OperationCivilTime.tryParse('00:00')?.clockString, '00:00');
-      expect(OperationCivilTime.tryParse('12:00')?.clockString, '12:00');
-      expect(OperationCivilTime.tryParse('24:00')?.clockString, '24:00');
-      expect(OperationCivilTime.tryParse('24:01'), isNull);
-    });
+  test('extended input is accepted only by a supporting field', () {
+    for (final (input, hour, minute) in [
+      ('24:00', 0, 0),
+      ('24:15', 0, 15),
+      ('25:00', 1, 0),
+      ('36:00', 12, 0),
+    ]) {
+      expect(OperationCivilTime.tryParse(input), isNull);
+      final parsed = OperationCivilTime.tryParse(input, maxHour: 47)!;
+      expect(
+        (parsed.hourOfDay, parsed.minute, parsed.dayOffset),
+        (hour, minute, 1),
+      );
+      expect(parsed.clockString, input);
+    }
+    expect(OperationCivilTime.tryParse('23:60'), isNull);
   });
 
   Future<TimeOfDay?> showPicker(
@@ -359,7 +353,7 @@ void main() {
         home: Builder(
           builder: (context) => FilledButton(
             onPressed: () async {
-              result = await showSharedStatusWorkTimePicker(
+              result = await showSharedExtendedTimePicker(
                 context,
                 initialTime: const OperationCivilTime(hour: 24, minute: 0),
               );
@@ -376,6 +370,58 @@ void main() {
     await tester.pumpAndSettle();
     expect(result?.clockString, '24:00');
   });
+
+  testWidgets(
+    'tapping the top selects canonical midnight and noon, and the next-day control keeps minutes',
+    (tester) async {
+      OperationCivilTime? result;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () async =>
+                    result = await showSharedExtendedTimePicker(
+                      context,
+                      initialTime: const OperationCivilTime(
+                        hour: 12,
+                        minute: 15,
+                      ),
+                    ),
+                child: const Text('OPEN EXTENDED'),
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<void> tapKey(String key) async {
+        await tester.tap(find.byKey(ValueKey('orbital-time-picker-$key')));
+        await tester.pumpAndSettle();
+      }
+
+      await tester.tap(find.text('OPEN EXTENDED'));
+      await tester.pumpAndSettle();
+      final dial = find.byKey(const ValueKey('orbital-time-picker-dial'));
+      final readout = find.byKey(const ValueKey('orbital-time-picker-hour'));
+      await tester.tapAt(tester.getCenter(dial) - const Offset(0, 90));
+      await tester.pump();
+      expect(
+        find.descendant(of: readout, matching: find.text('12')),
+        findsOneWidget,
+      );
+      await tapKey('am');
+      await tapKey('hour');
+      await tester.tapAt(tester.getCenter(dial) - const Offset(0, 90));
+      await tester.pump();
+      expect(
+        find.descendant(of: readout, matching: find.text('00')),
+        findsOneWidget,
+      );
+      await tapKey('next-day');
+      await tapKey('ok');
+      expect(result?.clockString, '24:15');
+    },
+  );
 
   testWidgets('fits narrow, short and enlarged-text viewports', (tester) async {
     for (final size in [
@@ -422,7 +468,7 @@ void main() {
     await showPicker(tester, const TimeOfDay(hour: 12, minute: 15));
     await expectLater(
       find.byType(OperationOrbitalTimePickerDialog),
-      matchesGoldenFile('goldens/orbital_time_picker_pm24_hour.png'),
+      matchesGoldenFile('goldens/orbital_time_picker_pm12_hour.png'),
     );
     await tester.tap(
       find.byKey(const ValueKey('orbital-time-picker-keyboard')),

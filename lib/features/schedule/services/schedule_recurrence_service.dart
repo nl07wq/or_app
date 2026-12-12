@@ -1,3 +1,4 @@
+import '../../../core/models/operation_civil_time.dart';
 import 'package:flutter/material.dart';
 
 import '../../reminders/models/reminder_definition.dart';
@@ -314,11 +315,11 @@ class ScheduleRecurrenceService {
     final endDate = draft.endDate;
     final anchoredEnd = keepAnchor && endDate != null
         ? _key(
-            DateTime.parse(previous.localDate).add(
-              Duration(
-                days: DateTime.parse(
-                  endDate,
-                ).difference(DateTime.parse(draft.localDate)).inDays,
+            OperationCivilTime.addCalendarDays(
+              DateTime.parse(previous.localDate),
+              OperationCivilTime.calendarDaysBetween(
+                DateTime.parse(draft.localDate),
+                DateTime.parse(endDate),
               ),
             ),
           )
@@ -390,7 +391,7 @@ class ScheduleRecurrenceService {
   }
 
   String _dayBefore(String value) =>
-      _key(DateTime.parse(value).subtract(const Duration(days: 1)));
+      _key(OperationCivilTime.addCalendarDays(DateTime.parse(value), -1));
 
   static String? _endDateForOccurrence(
     ScheduleRecord series,
@@ -398,9 +399,12 @@ class ScheduleRecurrenceService {
   ) {
     final endDate = series.endDate;
     if (endDate == null) return null;
-    final days = DateTime.parse(
-      endDate,
-    ).difference(DateTime.parse(series.localDate)).inDays;
-    return _key(DateTime.parse(occurrenceDate).add(Duration(days: days)));
+    final days = OperationCivilTime.calendarDaysBetween(
+      DateTime.parse(series.localDate),
+      DateTime.parse(endDate),
+    );
+    return _key(
+      OperationCivilTime.addCalendarDays(DateTime.parse(occurrenceDate), days),
+    );
   }
 }

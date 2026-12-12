@@ -266,6 +266,7 @@ class _WorkCardState extends State<WorkCard> {
             _WorkClockRow(
               key: const ValueKey('work-end-orbital-picker'),
               title: 'End Time',
+              allowExtendedEnd: true,
               controller: widget.endController,
               initiallyExpanded: widget.initiallyExpanded,
             ),
@@ -544,10 +545,12 @@ class _WorkClockRow extends StatefulWidget {
     required this.title,
     required this.controller,
     required this.initiallyExpanded,
+    this.allowExtendedEnd = false,
   });
   final String title;
   final TextEditingController controller;
   final bool initiallyExpanded;
+  final bool allowExtendedEnd;
   @override
   State<_WorkClockRow> createState() => _WorkClockRowState();
 }
@@ -557,8 +560,7 @@ class _WorkClockRowState extends State<_WorkClockRow> {
   @override
   void initState() {
     super.initState();
-    _collapsed =
-        !widget.initiallyExpanded && _isValidTime(widget.controller.text);
+    _collapsed = !widget.initiallyExpanded && _parsedTime != null;
     widget.controller.addListener(_changed);
   }
 
@@ -581,14 +583,16 @@ class _WorkClockRowState extends State<_WorkClockRow> {
     if (mounted) setState(() {});
   }
 
-  OperationCivilTime get _time =>
-      OperationCivilTime.tryParse(widget.controller.text) ??
-      const OperationCivilTime(hour: 0, minute: 0);
+  OperationCivilTime? get _parsedTime => widget.allowExtendedEnd
+      ? WorkCalculator.parseWorkEnd(widget.controller.text)
+      : WorkCalculator.parseWorkStart(widget.controller.text);
 
   Future<void> _pick() async {
-    final result = await showSharedStatusWorkTimePicker(
+    final result = await showSharedExtendedTimePicker(
       context,
-      initialTime: _time,
+      initialTime: _parsedTime ?? const OperationCivilTime(hour: 0, minute: 0),
+      maxExtendedHour: widget.allowExtendedEnd ? 99 : 24,
+      endOfDayOnly: !widget.allowExtendedEnd,
     );
     if (result != null && mounted) {
       widget.controller.text = result.clockString;
@@ -599,7 +603,7 @@ class _WorkClockRowState extends State<_WorkClockRow> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    if (_collapsed && _isValidTime(widget.controller.text)) {
+    if (_collapsed && _parsedTime != null) {
       return Semantics(
         button: true,
         label: '${widget.title} ${widget.controller.text} 再編集',
@@ -708,20 +712,6 @@ class _WorkClockRowState extends State<_WorkClockRow> {
       ).actionableFeedback(role: ActionableFeedbackRole.cursor),
     );
   }
-}
-
-bool _isValidTime(String value) {
-  final p = value.split(':');
-  if (p.length != 2) return false;
-  final h = int.tryParse(p[0]);
-  final m = int.tryParse(p[1]);
-  return h != null &&
-      m != null &&
-      h >= 0 &&
-      h <= 24 &&
-      m >= 0 &&
-      m <= 59 &&
-      (h != 24 || m == 0);
 }
 
 class _BreakTimeStepper extends StatefulWidget {

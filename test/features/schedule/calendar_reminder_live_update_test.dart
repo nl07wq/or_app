@@ -20,6 +20,58 @@ void main() {
 
   tearDown(AppRepositoryRegistry.resetForTesting);
 
+  testWidgets('WORK dial saves and reopens the normalized next-year midnight', (
+    tester,
+  ) async {
+    final day = DateTime(2026, 12, 31);
+    final stamp = DateTime.utc(2026, 12, 1);
+    await container.schedules.save(
+      ScheduleRecord(
+        id: 'year-end-work',
+        localDate: '2026-12-31',
+        type: ScheduleType.work,
+        title: 'Year-end work',
+        startTime: '18:00',
+        endTime: '23:15',
+        createdAt: stamp,
+        updatedAt: stamp,
+      ),
+    );
+    await _pumpCalendar(tester, day);
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.text('Year-end work'));
+    final endTime = find.byKey(const ValueKey('shared-date-time-終了-time'));
+    await tap(endTime);
+    await tap(find.byKey(const ValueKey('orbital-time-picker-am')));
+    final dial = find.byKey(const ValueKey('orbital-time-picker-dial'));
+    await tester.tapAt(tester.getCenter(dial) - const Offset(0, 90));
+    await tester.pump();
+    await tap(find.byKey(const ValueKey('orbital-time-picker-next-day')));
+    await tap(find.byKey(const ValueKey('orbital-time-picker-ok')));
+    await tap(find.text('保存'));
+    final saved = (await container.schedules.findAll()).single;
+    expect(
+      (saved.id, saved.startTime, saved.endTime, saved.endDate),
+      ('year-end-work', '18:00', '00:15', '2027-01-01'),
+    );
+    await tap(find.text('Year-end work'));
+    await tap(endTime);
+    final readout = find.byKey(const ValueKey('orbital-time-picker-hour'));
+    expect(
+      find.descendant(of: readout, matching: find.text('24')),
+      findsOneWidget,
+    );
+    await tap(find.text('CANCEL'));
+    await tap(find.text('保存'));
+    final reopened = (await container.schedules.findAll()).single;
+    expect((reopened.endTime, reopened.endDate), ('00:15', '2027-01-01'));
+  });
+
   for (final hasExcludedSeries in [false, true]) {
     testWidgets(
       'WORK reminder edit on 2026-12-15 with excluded series: $hasExcludedSeries',

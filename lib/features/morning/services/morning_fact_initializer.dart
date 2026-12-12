@@ -1,3 +1,4 @@
+import '../../../core/models/operation_civil_time.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/repositories/morning_repository.dart';
@@ -61,10 +62,23 @@ class MorningFactInitializer {
     }
     if (work.length > 1) return null;
     final shift = work.single;
+    final endDate = DateTime.tryParse(shift.endDate ?? '');
+    final endClock = OperationCivilTime.tryParse(
+      shift.endTime ?? '',
+      maxHour: 99,
+    );
+    final offset = endDate == null
+        ? null
+        : OperationCivilTime.calendarDaysBetween(date, endDate);
     return (
       type: WorkType.work,
       start: shift.startTime,
-      end: shift.endTime,
+      end: offset != null && offset >= 0 && endClock != null
+          ? OperationCivilTime.formatClock(
+              offset * 24 + endClock.hourOfDay,
+              endClock.minute,
+            )
+          : shift.endTime,
       rest: shift.breakDuration,
     );
   }

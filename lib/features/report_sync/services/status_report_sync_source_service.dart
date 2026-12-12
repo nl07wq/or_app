@@ -262,9 +262,9 @@ class StatusReportSyncSourceService {
     if (rawData['memo'] is! String) _invalid(date, 'memo');
 
     if (data.workType.isWorking) {
-      if (!_validTime(data.workStart) ||
-          !_validTime(data.workEnd) ||
-          !_validTime(data.workBreak)) {
+      if (WorkCalculator.parseWorkStart(data.workStart) == null ||
+          WorkCalculator.parseWorkEnd(data.workEnd) == null ||
+          WorkCalculator.parseBreak(data.workBreak) == null) {
         _invalid(date, 'work');
       }
       final calculated = WorkCalculator.calculate(
@@ -293,14 +293,6 @@ class StatusReportSyncSourceService {
       operationDate: operationDate,
       field: field,
     );
-  }
-
-  bool _validTime(String value) {
-    final match = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(value);
-    if (match == null) return false;
-    final hour = int.parse(match.group(1)!);
-    final minute = int.parse(match.group(2)!);
-    return hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59;
   }
 
   StatusReportSyncSource _project(
@@ -333,13 +325,13 @@ class StatusReportSyncSourceService {
         work: StatusReportSyncWorkSource(
           workType: data.workType.name,
           startTime: data.workType.isWorking
-              ? _normalizeTime(data.workStart)
+              ? WorkCalculator.parseWorkStart(data.workStart)!.clockString
               : null,
           endTime: data.workType.isWorking
-              ? _normalizeTime(data.workEnd)
+              ? WorkCalculator.parseWorkEnd(data.workEnd)!.clockString
               : null,
           breakDurationMinutes: data.workType.isWorking
-              ? _durationMinutes(data.workBreak)
+              ? WorkCalculator.parseBreak(data.workBreak)!.inMinutes
               : null,
           workHours: data.workHours,
         ),
@@ -366,16 +358,6 @@ class StatusReportSyncSourceService {
         operationDate: current.record.localDate,
       );
     }
-  }
-
-  int _durationMinutes(String value) {
-    final parts = value.split(':');
-    return int.parse(parts[0]) * 60 + int.parse(parts[1]);
-  }
-
-  String _normalizeTime(String value) {
-    final parts = value.split(':');
-    return '${parts[0].padLeft(2, '0')}:${parts[1]}';
   }
 
   String _decimalDifference(double current, double previous) {

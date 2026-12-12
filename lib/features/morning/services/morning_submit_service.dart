@@ -53,10 +53,10 @@ class MorningSubmitService {
           workBreak.trim().isEmpty) {
         return '勤務時間を入力してください';
       }
-      if (!WorkCalculator.isValidClockTime(workStart) ||
-          !WorkCalculator.isValidClockTime(workEnd) ||
-          !WorkCalculator.isValidClockTime(workBreak)) {
-        return '勤務時間は 00:00 から 24:00 の形式で入力してください';
+      if (WorkCalculator.parseWorkStart(workStart) == null ||
+          WorkCalculator.parseWorkEnd(workEnd) == null ||
+          WorkCalculator.parseBreak(workBreak) == null) {
+        return '勤務時間と休憩時間を HH:mm 形式で入力してください';
       }
     }
 
