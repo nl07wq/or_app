@@ -46,7 +46,10 @@ function googleStub() {
   const events = new Map(), calendar = new Map(), calls = [];
   let fail = 0, refresh = 0, revoke = 0, inserts = 0, tombstones = new Set(), expired = false, revoked = false;
   vi.stubGlobal('fetch', vi.fn(async (input, options) => {
-    const url = new URL(input), method = options.method, body = options.body;
+    const url = new URL(input), method = options.method;
+    expect(options.redirect).toBe('manual');
+    const body = options.body && (url.hostname === 'oauth2.googleapis.com'
+      ? new URLSearchParams(await options.text()) : await options.text());
     calls.push([url.pathname, method]);
     if (url.hostname === 'oauth2.googleapis.com') {
       if (url.pathname === '/revoke') { revoke++; return new Response(null, { status: 200 }); }
@@ -87,7 +90,7 @@ function googleStub() {
       return new Response(null, { status: 204 });
     }
     if (method === 'PUT') {
-      expect(options.headers['if-match']).toBeTruthy();
+      expect(options.headers.get('if-match')).toBeTruthy();
       events.set(id, { ...JSON.parse(body), etag: 'two', status: 'confirmed' });
     }
     return Response.json(events.get(id));
@@ -173,6 +176,25 @@ describe('Google Calendar SQLite outbox and OAuth', () => {
     const cancelled = await restarted.authenticated(request('POST', { attemptId: again.authorization.id }), '/google/cancel', schedule);
     expect((await cancelled.json()).authorization.phase).toBe('cancelled');
     expect((await restarted.launch(new URL(again.url).pathname.split('/').pop())).status).toBe(400);
+  });
+
+  it('persists a sanitized failed exchange and leaves the account disconnected', async () => {
+    const { link, storage } = database();
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+      error: 'invalid_grant', error_description: 'private fixture value',
+    }, { status: 400 })));
+    const started = await (await link.authenticated(request('POST'), '/google/connect', schedule)).json();
+    const launch = await link.launch(new URL(started.url).pathname.split('/').pop());
+    const state = new URL(launch.headers.get('location')).searchParams.get('state');
+    const cookie = launch.headers.get('set-cookie').split(';')[0];
+    const failed = await link.callback(callback(googleRedirect + '?code=fixture&state=' + state, cookie), schedule);
+    expect(failed.headers.get('location')).toBe('/v1/google/complete/failed');
+    const status = new GoogleCalendarLink(storage, env).status();
+    expect(status).toMatchObject({ connected: false, calendarReady: false, failure: {
+      attemptId: started.authorization.id, operation: 'token_exchange', category: 'oauth_invalid_grant',
+      httpStatus: 400, providerCode: 'invalid_grant', retryable: false,
+    } });
+    expect(JSON.stringify(status)).not.toContain('private fixture value');
   });
 
   it('serves a passive completion page without redirects, scripts or authorization information', async () => {

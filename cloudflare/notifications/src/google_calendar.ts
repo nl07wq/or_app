@@ -60,6 +60,8 @@ export class GoogleCalendarLink {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS google_oauth_progress (
       singleton INTEGER PRIMARY KEY CHECK(singleton=1), id TEXT NOT NULL, phase TEXT NOT NULL,
       expires INTEGER NOT NULL, reason TEXT)`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS google_failure_diagnostic (
+      singleton INTEGER PRIMARY KEY CHECK(singleton=1), data TEXT NOT NULL)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS google_jobs (
       id TEXT PRIMARY KEY, event_id TEXT NOT NULL, revision TEXT NOT NULL, confirmed TEXT,
       attempted INTEGER NOT NULL DEFAULT 0, due_at INTEGER NOT NULL, payload TEXT NOT NULL,
@@ -95,11 +97,32 @@ export class GoogleCalendarLink {
     if (attempt) console.info('google_oauth', { attempt: attempt.id, phase, ...(reason ? { reason } : {}) });
   }
 
+  private recordFailure(failure: GoogleFailure, operation: string) {
+    const data = {
+      attemptId: this.oauthProgress()?.id ?? null,
+      operation: failure.operation ?? operation,
+      category: failure.reason,
+      httpStatus: failure.httpStatus ?? null,
+      providerCode: failure.providerCode ?? null,
+      retryable: failure.retry,
+    };
+    this.sql.exec('INSERT OR REPLACE INTO google_failure_diagnostic VALUES(1,?)', JSON.stringify(data));
+    console.info('google_failure', data);
+  }
+
+  private async encryptCredentials(creds: Awaited<ReturnType<typeof exchangeGoogleCode>>) {
+    try {
+      return await sealCredentials(this.env, this.profile, creds);
+    } catch {
+      throw new GoogleFailure('google_credential_encryption_failed', false, 0, 'credential_encryption');
+    }
+  }
+
   status() {
     if (!googleConfigured(this.env)) return {
       configured: false, connected: false, calendarReady: false, mode: 'push',
       pending: 0, failed: 0, lastSuccess: null, state: 'PENDING', error: null,
-      conflictRisk: false, test: null, through: null, authorization: null,
+      conflictRisk: false, test: null, through: null, authorization: null, failure: null,
     };
     const link = this.link;
     const jobs = first<{ pending: number; failures: number; auth: number }>(this.sql.exec(`
@@ -107,6 +130,7 @@ export class GoogleCalendarLink {
         COUNT(CASE WHEN state='FAILED' THEN 1 END) AS failures,
         COUNT(CASE WHEN state='AUTH_REQUIRED' THEN 1 END) AS auth FROM google_jobs`))!;
     const error = link?.error ?? null;
+    const diagnostic = error ? first<{data: string}>(this.sql.exec('SELECT data FROM google_failure_diagnostic')) : undefined;
     const test = first<Job>(this.sql.exec('SELECT * FROM google_jobs WHERE diagnostic=1 ORDER BY due_at DESC LIMIT 1'));
     return {
       configured: true, connected: Boolean(link?.cipher), calendarReady: Boolean(link?.calendar && link.cipher && link.provisioning === 0),
@@ -117,7 +141,7 @@ export class GoogleCalendarLink {
       error, conflictRisk: this.conflictRisk(),
       test: test ? { dueAt: new Date(test.due_at).toISOString(), state: test.state,
         verified: test.state === 'SYNCED' && test.confirmed === test.revision } : null,
-      through: link?.rolled_through ?? null, authorization: this.oauthProgress(),
+      through: link?.rolled_through ?? null, authorization: this.oauthProgress(), failure: diagnostic ? JSON.parse(diagnostic.data) : null,
     };
   }
   private conflictRisk() {
@@ -151,6 +175,7 @@ export class GoogleCalendarLink {
               this.sql.exec(`INSERT OR REPLACE INTO google_oauth_progress VALUES(1, ?, 'prepared', ?, NULL)`,
                 attempt.id, attempt.expires);
             });
+            this.sql.exec('DELETE FROM google_failure_diagnostic');
             this.oauthDiagnostic('prepared');
           }
           return response({ authorization: attempt, url: new URL('/v1/google/authorize/' + this.profile + '/' + ticket,
@@ -266,7 +291,7 @@ export class GoogleCalendarLink {
         const link = this.link!;
         if (link.calendar) await this.verifyCalendar(new GoogleApi(async () => creds.access, async () => creds.access), link.calendar);
         this.sql.exec('UPDATE google_link SET cipher=?, error=NULL, retry_at=?, retry_count=0',
-          await sealCredentials(this.env, this.profile, creds), Date.now());
+          await this.encryptCredentials(creds), Date.now());
         this.sql.exec(`UPDATE google_jobs SET state='PENDING', attempts=0, next_at=? WHERE state='AUTH_REQUIRED'`,
           Date.now());
         ok = true;
@@ -274,7 +299,10 @@ export class GoogleCalendarLink {
         this.oauthDiagnostic('authorized');
         await scheduleAlarm();
       } catch (error) {
-        const reason = error instanceof GoogleFailure ? error.reason : 'oauth_configuration';
+        const failure = error instanceof GoogleFailure ? error
+          : new GoogleFailure(ok ? 'google_calendar_alarm_failed' : 'oauth_configuration');
+        const reason = failure.reason;
+        this.recordFailure(failure, ok ? 'calendar_provisioning' : 'token_exchange');
         if (!ok) {
           this.sql.exec('UPDATE google_oauth_progress SET phase=?, reason=?',
             reason === 'authorization_cancelled' ? 'cancelled' : 'failed', reason);
@@ -297,7 +325,7 @@ export class GoogleCalendarLink {
     let creds = await openCredentials(this.env, this.profile, cipher);
     if (force || creds.expires < Date.now() + 60_000) {
       creds = await renewGoogleToken(this.env, creds.refresh);
-      this.sql.exec('UPDATE google_link SET cipher=?', await sealCredentials(this.env, this.profile, creds));
+      this.sql.exec('UPDATE google_link SET cipher=?', await this.encryptCredentials(creds));
     }
     return creds;
   }
@@ -308,8 +336,8 @@ export class GoogleCalendarLink {
   private async verifyCalendar(api: GoogleApi, calendar: string) {
     const result = await api.request<{ id?: string; description?: string }>(
       '/calendars/' + encodeURIComponent(calendar));
-    if (result.status === 404 || result.status === 410) throw new GoogleFailure('calendar_missing');
-    if (result.data.id !== calendar || result.data.description !== 'OR-APP ' + await this.namespace()) {
+    if (result.status === 404 || result.status === 410) throw new GoogleFailure('calendar_missing', false, 0, 'calendar_readback', result.status);
+    if (result.data?.id !== calendar || result.data.description !== 'OR-APP ' + await this.namespace()) {
       throw new GoogleFailure('calendar_identity_conflict');
     }
   }
@@ -326,13 +354,19 @@ export class GoogleCalendarLink {
         summary: 'O.R.L.O.', timeZone: googleTimeZone, description: 'OR-APP ' + await this.namespace(),
       });
     } catch (error) {
-      if (error instanceof GoogleFailure && !error.retry) {
+      if (error instanceof GoogleFailure &&
+          (!error.retry || [401, 403, 412, 429].includes(error.httpStatus ?? 0) ||
+            error.operation !== 'calendar_provisioning')) {
+        // Known rejection, or a failure before Calendar creation was attempted.
         this.sql.exec('UPDATE google_link SET provisioning=0');
         throw error;
       }
-      throw new GoogleFailure('calendar_creation_uncertain');
+      throw new GoogleFailure('calendar_creation_uncertain', false, 0, 'calendar_provisioning',
+        error instanceof GoogleFailure ? error.httpStatus : undefined,
+        error instanceof GoogleFailure ? error.providerCode : undefined);
     }
-    if (!result.data.id) throw new GoogleFailure('calendar_creation_uncertain');
+    if (!result.data?.id) throw new GoogleFailure('calendar_creation_uncertain', false, 0,
+      'calendar_provisioning', result.status);
     this.sql.exec('UPDATE google_link SET calendar=?', result.data.id);
     await this.verifyCalendar(api, result.data.id);
     this.sql.exec('UPDATE google_link SET provisioning=0');
@@ -477,6 +511,7 @@ export class GoogleCalendarLink {
       }
     } catch (error) {
       const failure = error instanceof GoogleFailure ? error : new GoogleFailure('sync_failed');
+      this.recordFailure(failure, link.mode === 'draining' ? 'credential_revocation' : 'calendar_provisioning');
       const retry = failure.retry && link.retry_count < maxAttempts;
       this.sql.exec('UPDATE google_link SET error=?, retry_at=?, retry_count=retry_count+1, roll_at=?',
         failure.reason, retry ? nextGoogleRetry(link.retry_count, Date.now(), failure.retryAfter) : null,
@@ -528,6 +563,7 @@ export class GoogleCalendarLink {
           incarnation, await googleEventId(this.profile, job.id, incarnation), Date.now() + 1000, job.id);
         return true;
       }
+      this.recordFailure(failure, remove ? 'calendar_event_delete' : 'calendar_event_sync');
       const auth = failure.reason === 'auth_required';
       const retry = !auth && failure.retry && job.attempts < maxAttempts;
       this.sql.exec(`UPDATE google_jobs SET state=?, attempts=attempts+1, next_at=? WHERE id=?`,

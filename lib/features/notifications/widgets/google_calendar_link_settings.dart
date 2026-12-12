@@ -193,6 +193,19 @@ class _GoogleCalendarLinkSettingsState extends State<GoogleCalendarLinkSettings>
       'native_cleanup_required':
           'iOS REMINDER LINK を WEB PUSH に戻し、登録済みの通知を削除してください。',
       'authorization_cancelled': 'Google の認証がキャンセルされました。',
+      'google_request_construction_failed': 'Worker が Google リクエストを作成できませんでした。',
+      'google_runtime_rejected': 'Worker が Google リクエストを送信前に拒否しました。',
+      'google_timeout': 'Google の応答が制限時間内に届きませんでした。',
+      'google_unexpected_redirect': 'Google から予期しない転送応答が返されました。',
+      'oauth_invalid_grant': 'Google の認証コードが無効か期限切れです。接続をやり直してください。',
+      'oauth_offline_access_missing': 'Google の応答にオフラインアクセス権限がありません。',
+      'oauth_scope_mismatch': 'Google の応答に必要なカレンダー権限がありません。',
+      'google_token_rejected': 'Google がトークン要求を拒否しました。',
+      'token_temporarily_unavailable': 'Google のトークンサービスが一時的に利用できません。',
+      'google_credential_encryption_failed': 'Worker が認証情報を安全に保存できませんでした。',
+      'provider_rejected': 'Google Calendar API が要求を拒否しました。',
+      'provider_retry': 'Google Calendar API の一時的なエラーです。',
+      'google_token_response_invalid': 'Google のトークン応答を確認できません。',
       'oauth_invalid_client':
           'Google が OAuth クライアントを受け付けませんでした（invalid_client）。',
       'google_authorization_in_progress': 'ブラウザで進行中の Google 認証を完了してください。',
@@ -244,6 +257,7 @@ class _GoogleCalendarLinkSettingsState extends State<GoogleCalendarLinkSettings>
       final phase = authorization?['phase'] as String?;
       final inProgress = phase == 'authorizing' || phase == 'exchanging';
       final prepared = phase == 'prepared' && _authorizationUrl != null;
+      final failure = status['failure'] as Map<String, dynamic>?;
       final test = status['test'];
       final confirmedTest = test is Map && test['verified'] == true
           ? DateTime.tryParse(test['dueAt'] as String? ?? '')
@@ -289,6 +303,19 @@ class _GoogleCalendarLinkSettingsState extends State<GoogleCalendarLinkSettings>
                   _guidance(authorization!['reason'] as String)
                 else if (error != null)
                   _guidance(error),
+                if (failure != null)
+                  [
+                    failure['operation'],
+                    failure['category'],
+                    if (failure['httpStatus'] != null)
+                      'HTTP ${failure['httpStatus']}',
+                    failure['providerCode'],
+                    failure['retryable'] == true
+                        ? 'RETRYABLE'
+                        : 'NOT RETRYABLE',
+                    if (failure['attemptId'] != null)
+                      'ID ${failure['attemptId']}',
+                  ].whereType<String>().join(' · '),
                 if (status['conflictRisk'] == true)
                   '時刻が近いため、Google と WEB PUSH の両方で通知される可能性があります。',
               ].join('\n'),

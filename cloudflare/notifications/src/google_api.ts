@@ -38,7 +38,8 @@ export async function openCredentials(env: GoogleConfig, profile: string, cipher
 }
 
 export class GoogleFailure extends Error {
-  constructor(readonly reason: string, readonly retry = false, readonly retryAfter = 0) {
+  constructor(readonly reason: string, readonly retry = false, readonly retryAfter = 0,
+    readonly operation?: string, readonly httpStatus?: number, readonly providerCode?: string) {
     super(reason);
   }
 }
@@ -46,30 +47,76 @@ function retryAfterMs(value: string | null): number {
   if (!value) return 0;
   return Math.max(0, /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now()) || 0;
 }
-async function transport(url: string, init: RequestInit) {
+// Provider codes can be displayed or logged only when explicitly recognized.
+const safeProviderCodes = new Set([
+  'invalid_client', 'invalid_grant', 'invalid_request', 'invalid_scope', 'invalid_token',
+  'unauthorized_client', 'unsupported_grant_type', 'temporarily_unavailable', 'server_error',
+  'authError', 'forbidden', 'notFound', 'rateLimitExceeded', 'userRateLimitExceeded',
+  'quotaExceeded', 'dailyLimitExceeded', 'backendError', 'insufficientPermissions',
+  'UNAUTHENTICATED', 'PERMISSION_DENIED', 'RESOURCE_EXHAUSTED', 'UNAVAILABLE',
+]);
+const safeProviderCode = (value: unknown) =>
+  typeof value === 'string' && safeProviderCodes.has(value) ? value : undefined;
+
+async function transport(operation: string, url: string, init: RequestInit) {
+  let signal: AbortSignal;
+  let request: Request;
   try {
-    return await fetch(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(10_000) });
-  } catch {
-    throw new GoogleFailure('network', true);
+    signal = AbortSignal.timeout(10_000);
+    request = new Request(url, { ...init, redirect: 'manual', signal });
+  } catch (error) {
+    const runtime = error instanceof TypeError && /redirect/i.test(error.message);
+    throw new GoogleFailure(runtime ? 'google_runtime_rejected' : 'google_request_construction_failed',
+      false, 0, operation);
   }
+  let result: Response;
+  try {
+    result = await fetch(request.url, request);
+  } catch (error) {
+    const reason = signal.aborted ? 'google_timeout'
+      : error instanceof TypeError && /invalid redirect|unsupported.*redirect/i.test(error.message)
+        ? 'google_runtime_rejected' : 'network';
+    throw new GoogleFailure(reason, reason !== 'google_runtime_rejected', 0, operation);
+  }
+  if (result.status >= 300 && result.status < 400) {
+    await result.body?.cancel().catch(() => undefined);
+    throw new GoogleFailure('google_unexpected_redirect', false, 0, operation, result.status);
+  }
+  // The same abort signal covers downloading the response body after headers.
+  async function json<T>(fallback: T): Promise<T> {
+    try {
+      return await result.json<T>();
+    } catch (error) {
+      if (signal.aborted) throw new GoogleFailure('google_timeout', true, 0, operation, result.status);
+      if (error instanceof SyntaxError) return fallback;
+      throw new GoogleFailure('network', true, 0, operation, result.status);
+    }
+  }
+  return { result, json };
 }
+
 async function token(env: GoogleConfig, params: Record<string, string>, currentRefresh?: string): Promise<GoogleCredentials> {
-  const response = await transport('https://oauth2.googleapis.com/token', {
+  const operation = currentRefresh ? 'token_refresh' : 'token_exchange';
+  const { result: response, json } = await transport(operation, 'https://oauth2.googleapis.com/token', {
     method: 'POST', body: new URLSearchParams({
       client_id: env.GOOGLE_CLIENT_ID!, client_secret: env.GOOGLE_CLIENT_SECRET!, ...params,
     }),
   });
-  const result = await response.json<Record<string, unknown>>().catch((): Record<string, unknown> => ({}));
+  const result = await json<Record<string, unknown>>({}) ?? {};
+  const failure = (reason: string, retry = false) => new GoogleFailure(reason, retry,
+    retryAfterMs(response.headers.get('retry-after')), operation, response.status, safeProviderCode(result.error));
   if (!response.ok) {
-    if (response.status === 429 || response.status >= 500) throw new GoogleFailure('token_temporarily_unavailable', true, retryAfterMs(response.headers.get('retry-after')));
-    throw new GoogleFailure(result.error === 'invalid_grant' ? 'auth_required'
-      : result.error === 'invalid_client' ? 'oauth_invalid_client' : 'oauth_configuration');
+    if (response.status === 429 || response.status >= 500) throw failure('token_temporarily_unavailable', true);
+    throw failure(result.error === 'invalid_grant' ? (currentRefresh ? 'auth_required' : 'oauth_invalid_grant')
+      : result.error === 'invalid_client' ? 'oauth_invalid_client' : 'google_token_rejected');
   }
   const refresh = result.refresh_token ?? currentRefresh;
-  if (typeof refresh !== 'string' || !refresh || typeof result.access_token !== 'string' ||
-      typeof result.expires_in !== 'number' || result.expires_in <= 0 ||
-      (typeof result.scope === 'string' && result.scope.trim() !== googleScope)) {
-    throw new GoogleFailure('oauth_scope_or_offline_access');
+  if (typeof refresh !== 'string' || !refresh) throw failure('oauth_offline_access_missing');
+  if (typeof result.scope === 'string' && result.scope.trim() !== googleScope ||
+      !currentRefresh && typeof result.scope !== 'string') throw failure('oauth_scope_mismatch');
+  if (typeof result.access_token !== 'string' || !result.access_token ||
+      typeof result.expires_in !== 'number' || !Number.isFinite(result.expires_in) || result.expires_in <= 0) {
+    throw failure('google_token_response_invalid');
   }
   return { refresh, access: result.access_token, expires: Date.now() + result.expires_in * 1000 };
 }
@@ -78,10 +125,16 @@ export const exchangeGoogleCode = (env: GoogleConfig, code: string, verifier: st
 export const renewGoogleToken = (env: GoogleConfig, refresh: string) =>
   token(env, { grant_type: 'refresh_token', refresh_token: refresh }, refresh);
 export async function revokeGoogleToken(refresh: string) {
-  const result = await transport('https://oauth2.googleapis.com/revoke', {
+  const operation = 'credential_revocation';
+  const { result, json } = await transport(operation, 'https://oauth2.googleapis.com/revoke', {
     method: 'POST', body: new URLSearchParams({ token: refresh }),
   });
-  if (!result.ok && result.status !== 400) throw new GoogleFailure('revoke_failed', true, retryAfterMs(result.headers.get('retry-after')));
+  if (result.ok) { await result.body?.cancel(); return; }
+  const data = await json<{ error?: unknown }>({}) ?? {};
+  if (result.status === 400 && data.error === 'invalid_token') return; // Already revoked.
+  const retry = result.status === 429 || result.status >= 500;
+  throw new GoogleFailure('revoke_failed', retry, retryAfterMs(result.headers.get('retry-after')),
+    operation, result.status, safeProviderCode(data.error));
 }
 
 export function googleEventId(profile: string, occurrence: string, incarnation = 0) {
@@ -123,22 +176,30 @@ export function matchesEvent(actual: GoogleEvent, desired: GoogleEvent): boolean
 export class GoogleApi {
   constructor(private readonly access: () => Promise<string>, private readonly renew: () => Promise<string>) {}
   async request<T>(path: string, method = 'GET', body?: unknown, etag?: string): Promise<{ status: number; data: T }> {
-    const send = (access: string) => transport('https://www.googleapis.com/calendar/v3' + path, {
+    const operation = path.includes('/events') ? 'calendar_event_' + method.toLowerCase()
+      : method === 'POST' ? 'calendar_provisioning' : 'calendar_readback';
+    const send = (access: string) => transport(operation, 'https://www.googleapis.com/calendar/v3' + path, {
       method, headers: {
         authorization: 'Bearer ' + access,
         ...(body ? { 'content-type': 'application/json' } : {}),
         ...(etag ? { 'if-match': etag } : {}),
       }, body: body ? JSON.stringify(body) : undefined,
     });
-    let response = await send(await this.access());
-    if (response.status === 401) response = await send(await this.renew());
-    const data = response.status === 204 ? {} : await response.json().catch(() => ({}));
+    let exchange = await send(await this.access());
+    if (exchange.result.status === 401) {
+      await exchange.result.body?.cancel().catch(() => undefined);
+      exchange = await send(await this.renew());
+    }
+    const response = exchange.result;
+    const data = response.status === 204 ? {} : await exchange.json<unknown>({});
     if (!response.ok && ![404, 409, 410].includes(response.status)) {
-      const reasons = (data as { error?: { errors?: Array<{ reason: string }> } }).error?.errors;
+      const provider = (data as { error?: { status?: string; errors?: Array<{ reason: string }> } } | null)?.error;
+      const reasons = Array.isArray(provider?.errors) ? provider.errors : [];
       const retry = [412, 429].includes(response.status) || response.status >= 500 ||
         (response.status === 403 && reasons?.some(e => ['rateLimitExceeded', 'userRateLimitExceeded', 'quotaExceeded'].includes(e.reason)));
       throw new GoogleFailure(response.status === 401 ? 'auth_required' : retry ? 'provider_retry' : 'provider_rejected',
-        Boolean(retry), retryAfterMs(response.headers.get('retry-after')));
+        Boolean(retry), retryAfterMs(response.headers.get('retry-after')), operation, response.status,
+        safeProviderCode(reasons[0]?.reason) ?? safeProviderCode(provider?.status));
     }
     return { status: response.status, data: data as T };
   }
