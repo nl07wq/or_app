@@ -17,6 +17,9 @@ function bindingIssues(name: typeof bindingNames[number], value: string | undefi
   const issues = [];
   if (value !== value.trim()) issues.push('surrounding_whitespace');
   if (/[\r\n]/.test(value)) issues.push('line_break');
+  const inner = value.trim();
+  if (/\s/u.test(inner.replace(/[\r\n]/g, ''))) issues.push('embedded_whitespace');
+  if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value.replace(/[\r\n]/g, ''))) issues.push('hidden_character');
   const trimmed = value.trim();
   if (/^["']|["']$/.test(trimmed)) issues.push('quotation');
   if (/^[{\[]/.test(trimmed)) issues.push('json_wrapper');
@@ -194,9 +197,9 @@ export function eventBody(p: ProjectionInput, id: string, namespace: string, rev
   };
 }
 export function ownsEvent(actual: GoogleEvent, desired: GoogleEvent) {
-  const a = actual.extendedProperties?.private;
+  const a = actual?.extendedProperties?.private;
   const d = desired.extendedProperties!.private!;
-  return actual.id === desired.id && a?.orApp === d.orApp && a?.occurrence === d.occurrence && !actual.attendees?.length;
+  return actual?.id === desired.id && a?.orApp === d.orApp && a?.occurrence === d.occurrence && !actual.attendees?.length;
 }
 export function matchesEvent(actual: GoogleEvent, desired: GoogleEvent): boolean {
   return ownsEvent(actual, desired) && actual.status !== 'cancelled' &&
@@ -231,7 +234,7 @@ export class GoogleApi {
       const provider = (data as { error?: { status?: string; errors?: Array<{ reason: string }> } } | null)?.error;
       const reasons = Array.isArray(provider?.errors) ? provider.errors : [];
       const retry = [412, 429].includes(response.status) || response.status >= 500 ||
-        (response.status === 403 && reasons?.some(e => ['rateLimitExceeded', 'userRateLimitExceeded', 'quotaExceeded'].includes(e.reason)));
+        (response.status === 403 && reasons.some(e => ['rateLimitExceeded', 'userRateLimitExceeded', 'quotaExceeded'].includes(e?.reason)));
       throw new GoogleFailure(response.status === 401 ? 'auth_required' : retry ? 'provider_retry' : 'provider_rejected',
         Boolean(retry), retryAfterMs(response.headers.get('retry-after')), operation, response.status,
         safeProviderCode(reasons[0]?.reason) ?? safeProviderCode(provider?.status));
@@ -247,7 +250,7 @@ export class GoogleApi {
       const insert = await this.request<GoogleEvent>(base + '?sendUpdates=none', 'POST', desired);
       if ([404, 410].includes(insert.status)) throw new GoogleFailure('calendar_missing');
       current = await this.request<GoogleEvent>(path);
-      if (insert.status === 409 && current.data.status === 'cancelled' && ownsEvent(current.data, desired)) {
+      if (insert.status === 409 && current.data?.status === 'cancelled' && ownsEvent(current.data, desired)) {
         throw new GoogleFailure('event_id_tombstone');
       }
     }
@@ -263,7 +266,7 @@ export class GoogleApi {
   async remove(calendar: string, desired: GoogleEvent) {
     const path = '/calendars/' + encodeURIComponent(calendar) + '/events/' + desired.id;
     const current = await this.request<GoogleEvent>(path);
-    if ([404, 410].includes(current.status) || current.data.status === 'cancelled') return;
+    if ([404, 410].includes(current.status) || current.data?.status === 'cancelled') return;
     if (!ownsEvent(current.data, desired) || !current.data.etag) throw new GoogleFailure('event_identity_conflict');
     const result = await this.request(path + '?sendUpdates=none', 'DELETE', undefined, current.data.etag);
     if (result.status === 409) throw new GoogleFailure('event_delete_conflict', true);

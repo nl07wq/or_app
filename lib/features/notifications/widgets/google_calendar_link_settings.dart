@@ -202,6 +202,9 @@ class _GoogleCalendarLinkSettingsState extends State<GoogleCalendarLinkSettings>
       'oauth_scope_mismatch': 'Google の応答に必要なカレンダー権限がありません。',
       'google_token_rejected': 'Google がトークン要求を拒否しました。',
       'token_temporarily_unavailable': 'Google のトークンサービスが一時的に利用できません。',
+      'google_calendar_alarm_failed': '認証情報は保存済みです。カレンダーの初期化を再試行しています。',
+      'google_credential_read_failed':
+          'Worker が保存済みの認証情報を読み取れません。管理者に連絡してください。',
       'google_credential_encryption_failed': 'Worker が認証情報を安全に保存できませんでした。',
       'provider_rejected': 'Google Calendar API が要求を拒否しました。',
       'provider_retry': 'Google Calendar API の一時的なエラーです。',

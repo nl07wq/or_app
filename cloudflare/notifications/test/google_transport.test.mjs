@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { exchangeGoogleCode, GoogleApi, googleRedirect, googleScope, renewGoogleToken, revokeGoogleToken } from '../src/google_api';
+import { exchangeGoogleCode, GoogleApi, googleConfiguration, googleRedirect, googleScope, renewGoogleToken, revokeGoogleToken } from '../src/google_api';
 
 const config = { GOOGLE_CLIENT_ID: 'fixture-client', GOOGLE_CLIENT_SECRET: 'fixture-secret' };
 const exchange = () => exchangeGoogleCode(config, 'fixture-code', 'fixture-verifier');
@@ -78,4 +78,12 @@ it('constructs the documented OAuth Web token request with form authentication a
     client_id: config.GOOGLE_CLIENT_ID, client_secret: config.GOOGLE_CLIENT_SECRET,
     code: 'fixture-code', code_verifier: 'fixture-verifier', grant_type: 'authorization_code', redirect_uri: googleRedirect,
   });
+});
+
+it('rejects embedded whitespace and hidden characters without exposing the binding value', () => {
+  const valid = { ...config, GOOGLE_CLIENT_ID: 'fixture.apps.googleusercontent.com', GOOGLE_CREDENTIAL_KEY: 'a'.repeat(64) };
+  expect(googleConfiguration(valid).GOOGLE_CLIENT_SECRET).toEqual([]);
+  const malformed = googleConfiguration({ ...valid, GOOGLE_CLIENT_SECRET: 'abc def\u200b' });
+  expect(malformed.GOOGLE_CLIENT_SECRET).toEqual(['embedded_whitespace', 'hidden_character']);
+  expect(JSON.stringify(malformed)).not.toContain('abc def');
 });

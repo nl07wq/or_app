@@ -44,7 +44,7 @@ function database() {
 
 function googleStub() {
   const events = new Map(), calendar = new Map(), calls = [];
-  let fail = 0, refresh = 0, revoke = 0, inserts = 0, tombstones = new Set(), expired = false, revoked = false;
+  let fail = 0, refresh = 0, revoke = 0, inserts = 0, tombstones = new Set(), expired = false, refreshError = null;
   vi.stubGlobal('fetch', vi.fn(async (input, options) => {
     const url = new URL(input), method = options.method;
     expect(options.redirect).toBe('manual');
@@ -55,7 +55,9 @@ function googleStub() {
       if (url.pathname === '/revoke') { revoke++; return new Response(null, { status: 200 }); }
       if (body.get('grant_type') === 'refresh_token') {
         refresh++;
-        if (revoked) return Response.json({ error: 'invalid_grant' }, { status: 400 });
+        if (refreshError) return Response.json({ error: refreshError }, {
+          status: refreshError === 'invalid_client' ? 401 : 400,
+        });
         expired = false;
       } else {
         expect(body.get('redirect_uri')).toBe(googleRedirect);
@@ -96,11 +98,12 @@ function googleStub() {
     return Response.json(events.get(id));
   }));
   return { events, calls, fail: status => fail = status, expire: () => expired = true,
-    revokeAccess: () => { expired = true; revoked = true; }, refresh: () => refresh,
+    revokeAccess: () => { expired = true; refreshError = 'invalid_grant'; },
+    rejectClient: () => { expired = true; refreshError = 'invalid_client'; }, refresh: () => refresh,
     inserts: () => inserts, revoked: () => revoke };
 }
 
-async function connect(link) {
+async function connect(link, { arm = schedule, provision = true } = {}) {
   const start = await link.authenticated(request('POST'), '/google/connect', schedule);
   expect(start.status).toBe(200);
   const ticket = new URL((await start.json()).url).pathname.split('/').pop();
@@ -116,18 +119,59 @@ async function connect(link) {
   const url = googleRedirect + '?code=fixture-code&state=' + state;
   const cookie = launched.headers.get('set-cookie').split(';')[0];
   expect((await link.callback(callback(url, 'wrong'), schedule)).status).toBe(400);
-  const completed = await link.callback(callback(url, cookie), schedule);
+  const completed = await link.callback(callback(url, cookie), arm);
   expect(completed.status).toBe(303);
   expect(completed.headers.get('location')).toBe('/v1/google/complete/authorized');
   expect(link.status().authorization.phase).toBe('authorized');
   expect((await link.callback(callback(url, cookie), schedule)).status).toBe(400);
-  await link.alarm(async () => {});
-  expect(link.status().calendarReady).toBe(true);
+  if (provision) {
+    await link.alarm(async () => {});
+    expect(link.status().calendarReady).toBe(true);
+  }
 }
 
 describe('Google Calendar SQLite outbox and OAuth', () => {
   beforeEach(() => vi.spyOn(Date, 'now').mockReturnValue(origin));
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+  it('recovers the provisioning alarm on authenticated status after a callback scheduling failure', async () => {
+    const provider = googleStub();
+    const { link, storage } = database();
+    await connect(link, { arm: async () => { throw new Error('alarm unavailable'); }, provision: false });
+    const restarted = new GoogleCalendarLink(storage, env);
+    expect(restarted.status()).toMatchObject({ connected: true, calendarReady: false,
+      failure: { category: 'google_calendar_alarm_failed', retryable: true } });
+    const retry = vi.fn(async () => {});
+    await restarted.authenticated(request('GET'), '/google/status', retry);
+    expect(retry).toHaveBeenCalledTimes(1);
+    await restarted.alarm(async () => {});
+    expect(restarted.status()).toMatchObject({ calendarReady: true, error: null });
+    expect(provider.inserts()).toBe(1);
+    await restarted.authenticated(request('GET'), '/google/status', retry);
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not arm event jobs while Calendar creation awaits readback', async () => {
+    googleStub();
+    const { link, db } = database();
+    await connect(link);
+    await link.authenticated(request('PUT', { mode: 'google' }), '/google/mode', schedule);
+    await link.reconcile([occurrence], rules, 1);
+    db.exec("UPDATE google_link SET provisioning=1, retry_at=NULL, roll_at=NULL, error='calendar_identity_conflict'");
+    expect(link.alarmDue()).toBeNull();
+    expect(link.status().calendarReady).toBe(false);
+  });
+
+  it('reports a diagnostic that missed its deadline without dereferencing a removed job', async () => {
+    googleStub();
+    const { link } = database();
+    await connect(link);
+    const arm = vi.fn(async () => Date.now.mockReturnValue(origin + 120_001));
+    const reply = await link.authenticated(request('POST'), '/google/test', arm);
+    expect(reply.status).toBe(200);
+    expect(await reply.json()).toMatchObject({ state: 'FAILED', verified: false });
+    expect(link.status().error).toBe('notification_deadline_too_close');
+  });
 
   it('uses one-time expiring browser-bound state, encrypted refresh and one dedicated calendar', async () => {
     const provider = googleStub();
@@ -294,6 +338,24 @@ describe('Google Calendar SQLite outbox and OAuth', () => {
     expect(link.status().state).toBe('AUTH_REQUIRED');
     expect(link.alarmDue()).toBeNull();
     expect(link.suppresses(occurrence)).toBe(false);
+  });
+
+  it('keeps Web Push fallback and stops Google retries when client authentication fails on refresh', async () => {
+    const provider = googleStub();
+    const { link } = database();
+    await connect(link);
+    await link.authenticated(request('PUT', { mode: 'google' }), '/google/mode', schedule);
+    await link.reconcile([occurrence], rules, 1);
+    const second = { ...occurrence, id: occurrence.id + '-second', triggerAt: '2026-12-15T03:00:00Z' };
+    await link.alarm(async () => {});
+    expect(link.suppresses(occurrence)).toBe(true);
+    await link.reconcile([occurrence, second], rules, 2);
+    provider.rejectClient();
+    await link.alarm(async () => {});
+    expect(link.status()).toMatchObject({ state: 'AUTH_REQUIRED',
+      failure: { operation: 'token_refresh', category: 'oauth_invalid_client', retryable: false } });
+    expect(link.alarmDue()).toBeNull();
+    expect(link.suppresses(second)).toBe(false);
   });
 
   it('automatically extends the horizon after restart and keeps hidden notification content private', async () => {
