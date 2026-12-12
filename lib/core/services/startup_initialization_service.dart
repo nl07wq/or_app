@@ -10,6 +10,9 @@ import '../../features/daily_log_confirmation/migration/daily_log_confirmation_l
 import '../../features/daily_log_confirmation/migration/daily_log_confirmation_migration_service.dart';
 import '../../features/food/migration/food_legacy_reader.dart';
 import '../../features/food/migration/food_migration_service.dart';
+import '../../features/food/repository/indexed_db_food_repository.dart';
+import '../../features/status/repositories/status_repository.dart';
+import '../../features/training/models/training_record_read_model.dart';
 import '../../features/notifications/services/notification_time_zone_normalization_service.dart';
 import '../../features/operation_date/services/operation_state_bootstrap_service.dart';
 import '../../features/operation_date/services/operation_date_service.dart';
@@ -38,7 +41,9 @@ typedef RecoverDailyFinalize = Future<void> Function();
 class StartupInitializationService {
   final AppInitializationController controller;
   final DatabaseOpener _openDatabase;
-  final RestoreDailyState _restore;
+  final RestoreDailyState? _restoreOverride;
+  Future<void> _restore() =>
+      _restoreOverride?.call() ?? DailyStateRestoreService.restore(force: true);
   final RecoverDailyFinalize? recoverDailyFinalize;
   final bool _isWeb;
   final Future<void> Function(Duration duration) _delay;
@@ -56,8 +61,7 @@ class StartupInitializationService {
     Future<void> Function(Duration duration)? delay,
   }) : controller = controller ?? appInitializationController,
        _openDatabase = openDatabase ?? openIndexedDbDatabase,
-       _restore =
-           restore ?? (() => DailyStateRestoreService.restore(force: true)),
+       _restoreOverride = restore,
        _isWeb = isWeb ?? kIsWeb,
        _delay = delay ?? Future<void>.delayed;
 
@@ -243,7 +247,7 @@ class StartupInitializationService {
         () => _verifyMetadata(database),
       );
       final container = AppRepositoryContainer.indexedDb(database);
-      await diagnostics.traceStage<void>(
+      final verified = await diagnostics.traceStage(
         'repository_verification',
         () => _verifyRepositories(container),
       );
@@ -268,13 +272,27 @@ class StartupInitializationService {
       AppRepositoryRegistry.install(container);
 
       controller.updateStage(InitializationStage.restoringDailyState);
+      Future<void> restoreVerifiedDailyState() =>
+          diagnostics.traceStage<void>('daily_state_restoration', () async {
+            if (_restoreOverride != null) return _restore();
+            final date = await OperationDateService(
+              container.operationState,
+            ).current();
+            return DailyStateRestoreService.restoreAfterVerification(
+              localDate: date.value,
+              status: verified.status,
+              food: verified.food,
+              training: verified.training,
+              repositories: container,
+            );
+          });
       if (operationState.state.phase == OperationPhase.awaitingDebrief) {
         await diagnostics.traceStage<void>(
           'daily_finalize_awaiting_state_verification',
           () => DailyFinalizeCoordinatorFactory.production()
               .validateAwaitingState(operationState.state),
         );
-        await diagnostics.traceStage<void>('daily_state_restoration', _restore);
+        await restoreVerifiedDailyState();
       } else if (operationState.recoveryRequired) {
         controller.markReady(
           operationRecoveryRequired: true,
@@ -293,7 +311,7 @@ class StartupInitializationService {
             };
         await diagnostics.traceStage<void>('daily_finalize_recovery', recover);
       } else {
-        await diagnostics.traceStage<void>('daily_state_restoration', _restore);
+        await restoreVerifiedDailyState();
       }
       final finalOperationState = await diagnostics.traceStage(
         'operation_state_final_verification',
@@ -309,6 +327,7 @@ class StartupInitializationService {
         operationSyncRecoveryRequired: finalOperationSyncState.requiresRecovery,
         operationSyncPhase: finalOperationSyncState.phase.stableId,
       );
+      diagnostics.record('STARTUP_STAGE', 'STARTUP_GATE_COMPLETE');
     } catch (error) {
       AppRepositoryRegistry.clear();
       final repositoryError = error is RepositoryException ? error : null;
@@ -415,7 +434,7 @@ class StartupInitializationService {
   }
 
   Future<void> _verifyMetadata(IndexedDbDatabase database) async {
-    for (final id in [
+    const ids = [
       StatusMigrationService.migrationId,
       ActivityMigrationService.migrationId,
       FoodMigrationService.migrationId,
@@ -425,8 +444,20 @@ class StartupInitializationService {
       CustomTrainingExerciseMigrationService.migrationId,
       DailyLogConfirmationMigrationService.migrationId,
       NotificationTimeZoneNormalizationService.migrationId,
-    ]) {
-      final metadata = await _readMetadata(database, id);
+    ];
+    final values = await database.runTransaction(
+      storeNames: const [IndexedDbStoreNames.migrationMetadata],
+      mode: IndexedDbTransactionMode.readOnly,
+      action: (transaction) => Future.wait([
+        for (final id in ids)
+          transaction.findById(IndexedDbStoreNames.migrationMetadata, id),
+      ]),
+    );
+    for (final (index, id) in ids.indexed) {
+      final value = values[index];
+      final metadata = value == null
+          ? null
+          : IndexedDbMigrationMetadata.fromRecord(value);
       if (metadata?.status != IndexedDbMigrationStatus.completed ||
           !IndexedDbSchema.supportsMigrationMetadataVersion(
             metadata!.targetDatabaseVersion,
@@ -440,15 +471,46 @@ class StartupInitializationService {
     }
   }
 
-  Future<void> _verifyRepositories(AppRepositoryContainer container) async {
-    final status = await container.status.findAllCanonical();
+  Future<
+    ({
+      StatusReadResult status,
+      FoodReadResult food,
+      List<TrainingRecordReadModel> training,
+    })
+  >
+  _verifyRepositories(AppRepositoryContainer container) async {
+    final diagnostics = SystemDiagnostics.instance;
+    final status = await diagnostics.traceStage(
+      'repository_verify_status',
+      container.status.findAllCanonical,
+    );
     if (status.hasIssues) {
       throw _verificationFailure('STATUS contains unreadable records.');
     }
-    await container.activity.findAll();
-    await container.activityDrafts.findAll();
-    await container.food.findAll();
-    await container.training.findAll();
+    await diagnostics.traceStage(
+      'repository_verify_activity',
+      container.activity.findAll,
+    );
+    await diagnostics.traceStage(
+      'repository_verify_activity_drafts',
+      container.activityDrafts.findAll,
+    );
+    final foodRepository = container.food as IndexedDbFoodRepository;
+    final food = await diagnostics.traceStage(
+      'repository_verify_food',
+      foodRepository.findAllWithIssues,
+    );
+    if (food.hasIssues) {
+      throw RepositoryException(
+        operation: 'food.findAll',
+        code: RepositoryErrorCode.partialCorruption,
+        cause: food.issues,
+      );
+    }
+    final training = await diagnostics.traceStage(
+      'repository_verify_training',
+      container.training.findAllRecords,
+    );
     controller.updateStage(
       InitializationStage.verifyingCustomTrainingExercises,
     );
@@ -464,7 +526,21 @@ class StartupInitializationService {
       await customRepository.findAll();
     }
     controller.updateStage(InitializationStage.verifyingRepositories);
-    await container.confirmation.findAll();
+    await diagnostics.traceStage(
+      'repository_verify_confirmation',
+      container.confirmation.findAll,
+    );
+    diagnostics.record(
+      'STARTUP_STAGE',
+      'REPOSITORY_VERIFICATION_COUNTS',
+      fields: {
+        'status': status.records.length,
+        'foodV1': food.records.length,
+        'foodV2': food.dailyMeals.length,
+        'effectiveTraining': training.length,
+      },
+    );
+    return (status: status, food: food, training: training);
   }
 
   RepositoryException _verificationFailure(String message) {

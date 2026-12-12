@@ -81,6 +81,7 @@ import 'widgets/operation_ambient_animation.dart';
 import 'widgets/dashboard_ambient_wildlife_stage.dart';
 import '../system/pages/ambient_wildlife_v2.dart';
 import '../themes/base_camp/widgets/base_camp_map.dart';
+import 'dashboard_startup_trace.dart';
 
 /// A presentation-only switch. Dashboard state, data loading, navigation, and
 /// all operation behavior remain shared between the two theme entrypoints.
@@ -873,6 +874,17 @@ class DashboardPage extends StatefulWidget {
 }
 
 class _DashboardPageState extends State<DashboardPage> {
+  late final _startupTrace = DashboardStartupTrace(
+    renderer: 'sharedDashboard',
+    dataSources: const {
+      'operationDate',
+      'plan',
+      'command',
+      'targets',
+      'briefDebrief',
+    },
+    isVisibleRoute: () => ModalRoute.of(context)?.isCurrent ?? true,
+  );
   late Future<OperationLocalDate> _operationDateFuture;
   late Future<DashboardPlanInformation> _planInformationFuture;
   late final FinalizeDateTransition? _dashboardFinalizeTransition;
@@ -889,12 +901,6 @@ class _DashboardPageState extends State<DashboardPage> {
   @override
   void initState() {
     super.initState();
-    SystemDiagnostics.instance.record('STANDARD', 'DASHBOARD_GENERATION_START');
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        SystemDiagnostics.instance.record('STANDARD', 'DASHBOARD_FIRST_FRAME');
-      }
-    });
     final finalizeTransition = FinalizeDateTransitionStore.take();
     _dashboardFinalizeTransition = finalizeTransition;
     _operationDateFuture = SystemDiagnostics.instance.traceStage(
@@ -902,12 +908,18 @@ class _DashboardPageState extends State<DashboardPage> {
       () => finalizeTransition == null
           ? const OperationDateService().current()
           : Future.value(finalizeTransition.fromDate),
-      fields: const <String, Object?>{'presentation': 'standard'},
+      fields: <String, Object?>{
+        'presentation':
+            DeviceSettingsController.instance.value.presentationTheme.name,
+      },
     );
     _planInformationFuture = SystemDiagnostics.instance.traceStage(
       'initial_dashboard_plan_load',
       _loadPlanInformation,
-      fields: const <String, Object?>{'presentation': 'standard'},
+      fields: <String, Object?>{
+        'presentation':
+            DeviceSettingsController.instance.value.presentationTheme.name,
+      },
     );
     schedulePlanRevisionNotifier.addListener(_refreshPlanInformation);
     _scrollController.addListener(_scheduleWildlifeMeasurement);
@@ -920,6 +932,7 @@ class _DashboardPageState extends State<DashboardPage> {
 
   @override
   void dispose() {
+    _startupTrace.dispose();
     schedulePlanRevisionNotifier.removeListener(_refreshPlanInformation);
     _scrollController.removeListener(_scheduleWildlifeMeasurement);
     _scrollController.dispose();
@@ -1025,6 +1038,10 @@ class _DashboardPageState extends State<DashboardPage> {
 
   @override
   Widget build(BuildContext context) {
+    ModalRoute.isCurrentOf(context);
+    _startupTrace
+      ..rendered(DeviceSettingsController.instance.value.presentationTheme)
+      ..navigationReady();
     final isReadOnly = appInitializationController.value.isReadOnly;
     final isBaseCamp =
         widget.quickAccessPresentation ==
@@ -1179,18 +1196,26 @@ class _DashboardPageState extends State<DashboardPage> {
                                                 DashboardPlanInformation
                                               >(
                                                 future: _planInformationFuture,
-                                                builder: (context, snapshot) =>
-                                                    DashboardScheduleCard(
-                                                      information:
-                                                          snapshot.data,
-                                                      loading:
-                                                          snapshot.connectionState !=
-                                                              ConnectionState
-                                                                  .done &&
-                                                          !snapshot.hasError,
-                                                      onOpenDate:
-                                                          _openCalendarForDate,
-                                                    ),
+                                                builder: (context, snapshot) {
+                                                  if (snapshot.hasData) {
+                                                    _startupTrace.dataReady(
+                                                      'operationDate',
+                                                    );
+                                                    _startupTrace.dataReady(
+                                                      'plan',
+                                                    );
+                                                  }
+                                                  return DashboardScheduleCard(
+                                                    information: snapshot.data,
+                                                    loading:
+                                                        snapshot.connectionState !=
+                                                            ConnectionState
+                                                                .done &&
+                                                        !snapshot.hasError,
+                                                    onOpenDate:
+                                                        _openCalendarForDate,
+                                                  );
+                                                },
                                               ),
                                               AppSpacing.gapLG,
                                               ValueListenableBuilder<int>(
@@ -1198,6 +1223,8 @@ class _DashboardPageState extends State<DashboardPage> {
                                                     morningBriefRevisionNotifier,
                                                 builder: (context, revision, _) =>
                                                     _DashboardOperationOverview(
+                                                      onDataReady: _startupTrace
+                                                          .dataReady,
                                                       morningFact: morningFact,
                                                       estimatedTDEE:
                                                           estimatedTDEE,
@@ -2240,6 +2267,7 @@ class _DashboardScheduleRow extends StatelessWidget {
 
 class _DashboardOperationOverview extends StatefulWidget {
   const _DashboardOperationOverview({
+    required this.onDataReady,
     required this.morningFact,
     required this.estimatedTDEE,
     required this.foodSummary,
@@ -2251,6 +2279,7 @@ class _DashboardOperationOverview extends StatefulWidget {
     required this.onWaterTap,
   });
 
+  final ValueChanged<String> onDataReady;
   final MorningFact? morningFact;
   final double? estimatedTDEE;
   final FoodSummary? foodSummary;
@@ -2311,6 +2340,7 @@ class _DashboardOperationOverviewState
     future: _model,
     builder: (context, snapshot) {
       final model = snapshot.data;
+      if (snapshot.hasData) widget.onDataReady('command');
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -2334,6 +2364,7 @@ class _DashboardOperationOverviewState
           ),
           AppSpacing.gapSM,
           _ProgressCard(
+            onDataReady: widget.onDataReady,
             morningFact: widget.morningFact,
             estimatedTDEE: widget.estimatedTDEE,
             foodSummary: widget.foodSummary,
@@ -2767,6 +2798,7 @@ class DailyCommandAmbientHudGeometry {
 }
 
 class _ProgressCard extends StatefulWidget {
+  final ValueChanged<String> onDataReady;
   final MorningFact? morningFact;
   final double? estimatedTDEE;
   final FoodSummary? foodSummary;
@@ -2778,6 +2810,7 @@ class _ProgressCard extends StatefulWidget {
   final DailyCommandReadModel? completionModel;
 
   const _ProgressCard({
+    required this.onDataReady,
     required this.morningFact,
     required this.estimatedTDEE,
     required this.foodSummary,
@@ -2827,40 +2860,75 @@ class _ProgressCardState extends State<_ProgressCard> {
       future: _targets,
       builder: (context, snapshot) {
         final targets = snapshot.data;
+        if (snapshot.hasData) widget.onDataReady('targets');
         final estimatedTotalBurn =
             targets?.estimatedTotalBurnKcal ??
             _estimatedTotalBurn(widget.estimatedTDEE, widget.trainingSummary);
         return FutureBuilder<_BriefDebriefProgress>(
           future: _briefDebrief,
-          builder: (context, briefSnapshot) =>
-              _DashboardHolographicOuterSurface(
-                surfaceKey: const ValueKey(
-                  'operation-progress-holographic-surface',
-                ),
-                scanlineKey: const ValueKey(
-                  'operation-progress-holographic-scanlines',
-                ),
-                child: widget.useLargeLayout
-                    ? Row(
-                        key: const ValueKey('operation-progress-large-layout'),
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            flex: 2,
-                            child: _buildSummary(
-                              context,
-                              estimatedBaseBurn:
-                                  targets?.estimatedBaseBurnKcal ??
-                                  widget.estimatedTDEE,
-                              exerciseCalories: exerciseCalories,
-                              energyStatus: energyStatus,
-                              estimatedTotalBurn: estimatedTotalBurn,
-                              large: true,
-                            ),
+          builder: (context, briefSnapshot) {
+            if (briefSnapshot.hasData) widget.onDataReady('briefDebrief');
+            return _DashboardHolographicOuterSurface(
+              surfaceKey: const ValueKey(
+                'operation-progress-holographic-surface',
+              ),
+              scanlineKey: const ValueKey(
+                'operation-progress-holographic-scanlines',
+              ),
+              child: widget.useLargeLayout
+                  ? Row(
+                      key: const ValueKey('operation-progress-large-layout'),
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          flex: 2,
+                          child: _buildSummary(
+                            context,
+                            estimatedBaseBurn:
+                                targets?.estimatedBaseBurnKcal ??
+                                widget.estimatedTDEE,
+                            exerciseCalories: exerciseCalories,
+                            energyStatus: energyStatus,
+                            estimatedTotalBurn: estimatedTotalBurn,
+                            large: true,
                           ),
-                          SizedBox(width: AppSpacing.xl),
-                          Expanded(
-                            flex: 3,
+                        ),
+                        SizedBox(width: AppSpacing.xl),
+                        Expanded(
+                          flex: 3,
+                          child: _buildProgressTiles(
+                            mealCount: mealCount,
+                            calories: calories,
+                            protein: protein,
+                            hydrationMl: hydrationMl,
+                            waterRecorded: waterRecorded,
+                            targets: targets,
+                            completionModel: widget.completionModel,
+                            briefDebrief:
+                                briefSnapshot.data ??
+                                const _BriefDebriefProgress(),
+                            forceTwoColumns: true,
+                          ),
+                        ),
+                      ],
+                    )
+                  : Column(
+                      key: const ValueKey('operation-progress-compact-layout'),
+                      children: [
+                        _buildSummary(
+                          context,
+                          estimatedBaseBurn:
+                              targets?.estimatedBaseBurnKcal ??
+                              widget.estimatedTDEE,
+                          exerciseCalories: exerciseCalories,
+                          energyStatus: energyStatus,
+                          estimatedTotalBurn: estimatedTotalBurn,
+                          large: false,
+                        ),
+                        AppSpacing.gapLG,
+                        Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 800),
                             child: _buildProgressTiles(
                               mealCount: mealCount,
                               calories: calories,
@@ -2872,47 +2940,13 @@ class _ProgressCardState extends State<_ProgressCard> {
                               briefDebrief:
                                   briefSnapshot.data ??
                                   const _BriefDebriefProgress(),
-                              forceTwoColumns: true,
                             ),
                           ),
-                        ],
-                      )
-                    : Column(
-                        key: const ValueKey(
-                          'operation-progress-compact-layout',
                         ),
-                        children: [
-                          _buildSummary(
-                            context,
-                            estimatedBaseBurn:
-                                targets?.estimatedBaseBurnKcal ??
-                                widget.estimatedTDEE,
-                            exerciseCalories: exerciseCalories,
-                            energyStatus: energyStatus,
-                            estimatedTotalBurn: estimatedTotalBurn,
-                            large: false,
-                          ),
-                          AppSpacing.gapLG,
-                          Center(
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 800),
-                              child: _buildProgressTiles(
-                                mealCount: mealCount,
-                                calories: calories,
-                                protein: protein,
-                                hydrationMl: hydrationMl,
-                                waterRecorded: waterRecorded,
-                                targets: targets,
-                                completionModel: widget.completionModel,
-                                briefDebrief:
-                                    briefSnapshot.data ??
-                                    const _BriefDebriefProgress(),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-              ),
+                      ],
+                    ),
+            );
+          },
         );
       },
     );

@@ -20,17 +20,21 @@ Future<FoodSummary?> loadFoodSummary({String? localDate}) async {
   if (AppRepositoryRegistry.hasContainer) {
     final records = await AppRepositoryRegistry.container.foodMixedRead
         .readForLocalDate(targetLocalDate);
-    final mixed = FoodMixedDaySummary.fromRecords(records);
-    return FoodSummary(
-      calories: mixed.nutrition.calories.knownTotal,
-      protein: mixed.nutrition.protein.knownTotal,
-      fat: mixed.nutrition.fat.knownTotal,
-      carbohydrates: mixed.nutrition.carbohydrate.knownTotal,
-      hydrationMl: mixed.hydrationMl,
-      mealCount: mixed.mealCount,
-      waterRecorded: records.any((record) => record.waterMl != null),
-    );
+    return summarizeFoodRecords(records);
   }
   final records = await FoodRepository.getAll();
   return FoodSummaryService.forLocalDate(records, targetLocalDate);
+}
+
+FoodSummary summarizeFoodRecords(List<FoodUnifiedReadModel> records) {
+  final mixed = FoodMixedDaySummary.fromRecords(records);
+  return FoodSummary(
+    calories: mixed.nutrition.calories.knownTotal,
+    protein: mixed.nutrition.protein.knownTotal,
+    fat: mixed.nutrition.fat.knownTotal,
+    carbohydrates: mixed.nutrition.carbohydrate.knownTotal,
+    hydrationMl: mixed.hydrationMl,
+    mealCount: mixed.mealCount,
+    waterRecorded: records.any((record) => record.waterMl != null),
+  );
 }

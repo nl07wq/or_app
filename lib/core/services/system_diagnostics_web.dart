@@ -118,6 +118,11 @@ class SystemDiagnostics {
       'startedAt': now.toIso8601String(),
       'lastAliveAt': now.toIso8601String(),
       'status': 'active',
+      'release': const String.fromEnvironment(
+        'OR_APP_RELEASE_COMMIT',
+        defaultValue: 'local',
+      ),
+      'startupPresentation': 'unknown',
       'events': <Map<String, Object?>>[],
     };
     _sessions.add(_current!);
@@ -130,6 +135,16 @@ class SystemDiagnostics {
       html.window.addEventListener('pagehide', (_) => completeSession());
     }
     _scheduleWrite();
+  }
+
+  void resolvePresentation(String presentation) {
+    beginSession();
+    if (_current!['configuredPresentation'] == presentation) return;
+    if (_current!['startupPresentation'] == 'unknown') {
+      _current!['startupPresentation'] = presentation;
+    }
+    _current!['configuredPresentation'] = presentation;
+    record('APPLICATION', 'PRESENTATION_RESOLVED');
   }
 
   void record(
@@ -149,11 +164,18 @@ class SystemDiagnostics {
       }
       final nowMonotonicMs = _monotonicClock.elapsedMicroseconds / 1000;
       final effectiveFields = <String, Object?>{
+        'presentation': _current!['configuredPresentation'] ?? 'unknown',
+        'lifecycle': _lifecycleState,
+        if (_dartMainMonotonicMs != null)
+          'dartMainElapsedMs': nowMonotonicMs - _dartMainMonotonicMs!,
         ...fields,
-        if (event == 'DASHBOARD_INTERACTIVE' && _dartMainMonotonicMs != null)
+        if ((event == 'INTERACTIVE_READY' ||
+                event == 'DASHBOARD_INTERACTIVE') &&
+            _dartMainMonotonicMs != null)
           'dartMainToDashboardInteractiveMs':
               nowMonotonicMs - _dartMainMonotonicMs!,
-        if (event == 'DASHBOARD_INTERACTIVE' &&
+        if ((event == 'INTERACTIVE_READY' ||
+                event == 'DASHBOARD_INTERACTIVE') &&
             _documentToDartMainMs != null &&
             _dartMainMonotonicMs != null)
           'documentToDashboardInteractiveMs':
@@ -531,13 +553,28 @@ class SystemDiagnostics {
       );
       if (timing == null) return;
       final dartMainMs = _browserDartMainMs ??= html.window.performance.now();
-      if (!completed) _markPreDartEvidenceReachedDart(dartMainMs);
+      final documentRecordId = _jsPropertyText(timing, 'documentRecordId');
+      if (!completed && documentRecordId != null) {
+        _current!['documentRecordId'] = documentRecordId;
+        if (sessionId case final id?) {
+          timing.setProperty('documentSessionId'.toJS, id.toJS);
+        }
+        _markPreDartEvidenceReachedDart(documentRecordId, dartMainMs);
+      }
       record(
         'BROWSER',
         completed
             ? 'BROWSER_STARTUP_TIMING_COMPLETE'
             : 'BROWSER_STARTUP_TIMING',
         fields: <String, Object?>{
+          'presentation': 'unknown',
+          'documentRecordId': documentRecordId,
+          'releaseToken': _jsPropertyText(timing, 'release'),
+          'navigationType': _jsPropertyText(timing, 'navigationType'),
+          'initialVisibility': _jsPropertyText(timing, 'initialVisibility'),
+          'hiddenBeforeDart': timing
+              .getProperty<JSBoolean?>('hiddenBeforeDart'.toJS)
+              ?.toDart,
           'documentStartMs': _jsNumber(timing, 'documentStartMs') ?? 0,
           'bootstrapRequestedMs': _jsNumber(timing, 'bootstrapRequestedMs'),
           'bootstrapScriptLoadedMs': _jsNumber(
@@ -662,7 +699,9 @@ class SystemDiagnostics {
   };
 
   void _trackPhase(String layer, String event) {
-    if (event == 'DART_MAIN_ENTER' || event.startsWith('DASHBOARD_')) {
+    if (event == 'DART_MAIN_ENTER' ||
+        event == 'INTERACTIVE_READY' ||
+        event.startsWith('DASHBOARD_')) {
       _lastStartupPhase = '$layer/$event';
     }
     if (event.startsWith('MAP_') || event.startsWith('FACILITY_')) {
@@ -947,11 +986,18 @@ class SystemDiagnostics {
     }
   }
 
-  void _markPreDartEvidenceReachedDart(double dartMainMs) {
+  void _markPreDartEvidenceReachedDart(
+    String documentRecordId,
+    double dartMainMs,
+  ) {
     try {
       final records = _readPreDartEvidence();
-      if (records.isEmpty) return;
-      records.last
+      final record = records
+          .where((item) => item['recordId'] == documentRecordId)
+          .firstOrNull;
+      if (record == null) return;
+      record
+        ..['sessionId'] = sessionId
         ..['dartMainMs'] = dartMainMs
         ..['status'] = 'dart_reached';
       html.window.localStorage[preDartEvidenceStorageKey] =

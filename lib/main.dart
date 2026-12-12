@@ -36,6 +36,9 @@ Future<void> main() async {
     'device_settings_initialization',
     DeviceSettingsController.instance.initialize,
   );
+  systemDiagnostics.resolvePresentation(
+    DeviceSettingsController.instance.value.presentationTheme.name,
+  );
   final diagnostic = StartupDiagnostic.instance;
   diagnostic.beginRun();
   diagnostic.record(

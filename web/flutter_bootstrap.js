@@ -36,7 +36,7 @@ _flutter.loader.load({
         } catch (_) {}
         return {
           resource,
-          source: entry.name.includes(location.origin)
+          source: entry.name.startsWith(location.origin + '/')
             ? 'same_origin'
             : 'cross_origin',
           initiatorType: entry.initiatorType || 'unknown',
@@ -54,9 +54,11 @@ _flutter.loader.load({
           transferBytes: entry.transferSize || 0,
           encodedBytes: entry.encodedBodySize || 0,
           decodedBytes: entry.decodedBodySize || 0,
-          cacheStatus: entry.transferSize === 0 && entry.decodedBodySize > 0
-            ? 'reused'
-            : 'transferred',
+          cacheStatus: entry.transferSize === 0
+            ? 'unknown_or_local_reuse'
+            : entry.transferSize <= 300 ? 'headers_only_or_revalidated' : 'body_transfer_reported',
+          responseStatus: entry.responseStatus || null,
+          deliveryType: entry.deliveryType || null,
           protocol: entry.nextHopProtocol || 'unknown',
         };
       });

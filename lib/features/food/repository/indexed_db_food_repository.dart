@@ -3,6 +3,7 @@ import '../../../data/indexed_db/indexed_db_database_contract.dart';
 import '../../../data/indexed_db/indexed_db_store_names.dart';
 import '../../repositories/repository_exception.dart';
 import '../models/persisted_food_record.dart';
+import '../models/daily_meal_v2_models.dart';
 import '../models/persisted_daily_meal_v2_record.dart';
 import 'food_repository.dart';
 
@@ -21,12 +22,15 @@ class FoodReadIssue {
 class FoodReadResult {
   final List<PersistedFoodRecord> records;
   final List<FoodReadIssue> issues;
+  final List<DailyMealV2> dailyMeals;
 
   FoodReadResult({
     required Iterable<PersistedFoodRecord> records,
     Iterable<FoodReadIssue> issues = const [],
+    Iterable<DailyMealV2> dailyMeals = const [],
   }) : records = List.unmodifiable(records),
-       issues = List.unmodifiable(issues);
+       issues = List.unmodifiable(issues),
+       dailyMeals = List.unmodifiable(dailyMeals);
 
   List<MealData> get values =>
       List.unmodifiable(records.map((record) => record.data));
@@ -174,12 +178,13 @@ class IndexedDbFoodRepository implements FoodRepository, FoodAuditRepository {
     try {
       final stored = await _database.findAll(IndexedDbStoreNames.foodRecords);
       final records = <PersistedFoodRecord>[];
+      final dailyMeals = <DailyMealV2>[];
       final issues = <FoodReadIssue>[];
       for (final value in stored) {
         try {
           final version = value['recordVersion'];
           if (version == 2) {
-            PersistedDailyMealV2Record.fromRecord(value);
+            dailyMeals.add(PersistedDailyMealV2Record.fromRecord(value).data);
             continue;
           }
           if (version != PersistedFoodRecord.currentRecordVersion) {
@@ -202,7 +207,11 @@ class IndexedDbFoodRepository implements FoodRepository, FoodAuditRepository {
             ? byCreatedAt
             : first.data.id.compareTo(second.data.id);
       });
-      return FoodReadResult(records: records, issues: issues);
+      return FoodReadResult(
+        records: records,
+        issues: issues,
+        dailyMeals: dailyMeals,
+      );
     } catch (error) {
       throw RepositoryException(operation: 'food.findAll', cause: error);
     }

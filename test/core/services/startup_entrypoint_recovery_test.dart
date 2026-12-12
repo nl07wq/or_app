@@ -73,9 +73,9 @@ void main() {
     expect(source, contains('legacyFlutterControllerAtStart'));
     expect(source, contains("module.rel = 'modulepreload'"));
     expect(source, contains("wasm.type = 'application/wasm'"));
-    expect(source, contains("wasm.crossOrigin = 'use-credentials'"));
+    expect(source, contains("wasm.crossOrigin = 'anonymous'"));
     expect(source, contains("wasm.href = variant + 'canvaskit.wasm'"));
-    expect(source, isNot(contains("wasm.crossOrigin = 'anonymous'")));
+    expect(source, isNot(contains("wasm.crossOrigin = 'use-credentials'")));
   });
 
   test('startup host has no additional pre-Flutter presentation', () {
@@ -112,7 +112,10 @@ void main() {
     expect(source, contains('flutter-canvaskit|canvaskit'));
     expect(source, contains("config: {"));
     expect(source, contains("canvasKitBaseUrl: 'canvaskit/'"));
-    expect(source, contains("source: entry.name.includes(location.origin)"));
+    expect(
+      source,
+      contains("source: entry.name.startsWith(location.origin + '/')"),
+    );
     expect(source, contains('fetchWaitMs'));
     expect(source, contains('downloadMs'));
     expect(source, contains('runAppStartMs'));

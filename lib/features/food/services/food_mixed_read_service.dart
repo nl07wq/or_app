@@ -23,12 +23,40 @@ class FoodMixedReadService {
   Future<List<FoodUnifiedReadModel>> readForLocalDate(String localDate) async {
     final legacyRecords = await _readLegacy();
     final v2Records = await _v2Repository.readForLocalDate(localDate);
-    return _validateAndSort([
-      ...legacyRecords
-          .where((value) => value.localDate == localDate)
-          .map(_projectV1),
-      ...v2Records.map(_projectV2),
-    ], history: false);
+    return _projectDay(localDate, legacyRecords, v2Records);
+  }
+
+  List<FoodUnifiedReadModel> projectVerifiedDay(
+    FoodReadResult result,
+    String localDate,
+  ) => _projectDay(
+    localDate,
+    _requireReadableLegacy(result),
+    result.dailyMeals.where((meal) => meal.localDate == localDate),
+  );
+
+  static List<FoodUnifiedReadModel> _projectDay(
+    String localDate,
+    Iterable<PersistedFoodRecord> legacyRecords,
+    Iterable<DailyMealV2> v2Records,
+  ) => _validateAndSort([
+    ...legacyRecords
+        .where((value) => value.localDate == localDate)
+        .map(_projectV1),
+    ...v2Records.map(_projectV2),
+  ], history: false);
+
+  static List<PersistedFoodRecord> _requireReadableLegacy(
+    FoodReadResult result,
+  ) {
+    if (result.hasIssues) {
+      throw RepositoryException(
+        operation: 'foodMixedRead.legacy',
+        code: RepositoryErrorCode.partialCorruption,
+        cause: result.issues,
+      );
+    }
+    return result.records;
   }
 
   Future<List<FoodUnifiedReadModel>> readHistory() async {
@@ -62,17 +90,8 @@ class FoodMixedReadService {
     }
   }
 
-  Future<List<PersistedFoodRecord>> _readLegacy() async {
-    final result = await _legacyRepository.findAllWithIssues();
-    if (result.hasIssues) {
-      throw RepositoryException(
-        operation: 'foodMixedRead.legacy',
-        code: RepositoryErrorCode.partialCorruption,
-        cause: result.issues,
-      );
-    }
-    return result.records;
-  }
+  Future<List<PersistedFoodRecord>> _readLegacy() async =>
+      _requireReadableLegacy(await _legacyRepository.findAllWithIssues());
 
   static FoodUnifiedReadModel _projectV1(PersistedFoodRecord record) {
     final meal = record.data;

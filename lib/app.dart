@@ -194,11 +194,10 @@ class _OperationRebootAppState extends State<OperationRebootApp>
   }
 
   void _releaseClassicAmbient() {
-    final enabled = DeviceSettingsController
-        .instance
-        .value
-        .presentationTheme
-        .decorativeEffects;
+    final presentation =
+        DeviceSettingsController.instance.value.presentationTheme;
+    SystemDiagnostics.instance.resolvePresentation(presentation.name);
+    final enabled = presentation.decorativeEffects;
     if (_decorationsEnabled && !enabled) {
       KineticBackgroundReadiness.releaseForClassic();
     }

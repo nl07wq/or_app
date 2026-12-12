@@ -20,7 +20,8 @@ Map<String, Object?>? slowStartupTrigger(
         documentToDartMainThresholdMs,
       ),
     ],
-    'DASHBOARD_INTERACTIVE' => <(String, double, double)>[
+    'DASHBOARD_INTERACTIVE' ||
+    'INTERACTIVE_READY' => <(String, double, double)>[
       (
         'document_to_dashboard_interactive',
         _number(fields['documentToDashboardInteractiveMs']),
@@ -70,6 +71,11 @@ Map<String, Object?>? slowStartupTrigger(
 }
 
 bool shouldRefreshSlowStartupIncident(String event) =>
+    event == 'PRESENTATION_RESOLVED' ||
+    event == 'STARTUP_GATE_COMPLETE' ||
+    event == 'DASHBOARD_FIRST_FRAME' ||
+    event == 'DASHBOARD_DATA_READY' ||
+    event == 'INTERACTIVE_READY' ||
     event == 'DART_MAIN_ENTER' ||
     event == 'BROWSER_STARTUP_TIMING' ||
     event == 'DASHBOARD_INTERACTIVE' ||
@@ -167,6 +173,8 @@ void refreshSlowStartupIncident({
     ..['updatedAt'] = DateTime.now().toUtc().toIso8601String()
     ..['captureCompleteness'] = _captureCompleteness(events, preDartEvidence)
     ..['lifecycleAtCapture'] = lifecycleState
+    ..['presentation'] = session['startupPresentation'] ?? 'unknown'
+    ..['documentRecordId'] = session['documentRecordId']
     ..['build'] = build
     ..['platform'] = platform
     ..['preDartEvidence'] = preDartEvidence
@@ -195,6 +203,12 @@ Map<String, Object?> _metrics(List<Map<String, Object?>> events) {
     switch (name) {
       case 'BROWSER_STARTUP_TIMING':
         metrics['browserStartup'] = Map<String, Object?>.from(fields);
+      case 'DASHBOARD_FIRST_FRAME':
+      case 'DASHBOARD_DATA_READY':
+      case 'STARTUP_GATE_COMPLETE':
+        metrics[name as String] = Map<String, Object?>.from(fields);
+      case 'INTERACTIVE_READY':
+        metrics['interactiveReady'] = Map<String, Object?>.from(fields);
       case 'DASHBOARD_INTERACTIVE':
         metrics['dashboardInteractive'] = Map<String, Object?>.from(fields);
       case 'MAP_DISPLAY_COMPLETE':

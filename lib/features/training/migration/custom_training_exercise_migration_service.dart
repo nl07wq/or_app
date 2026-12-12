@@ -453,11 +453,21 @@ class CustomTrainingExerciseMigrationService {
             .customTrainingExercises] ??
         const <String>[];
     final records = <PersistedCustomTrainingExerciseRecord>[];
-    for (final id in expectedIds) {
-      final stored = await _database.findById(
-        IndexedDbStoreNames.customTrainingExercises,
-        id,
-      );
+    final values = expectedIds.isEmpty
+        ? const <Map<String, Object?>?>[]
+        : await _database.runTransaction(
+            storeNames: const [IndexedDbStoreNames.customTrainingExercises],
+            mode: IndexedDbTransactionMode.readOnly,
+            action: (transaction) => Future.wait([
+              for (final id in expectedIds)
+                transaction.findById(
+                  IndexedDbStoreNames.customTrainingExercises,
+                  id,
+                ),
+            ]),
+          );
+    for (final (index, id) in expectedIds.indexed) {
+      final stored = values[index];
       if (stored == null) {
         throw RepositoryException(
           operation: 'customTrainingExercise.migration.verifyCompleted',

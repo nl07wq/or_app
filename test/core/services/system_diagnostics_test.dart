@@ -6,6 +6,45 @@ import 'package:or_app/core/services/diagnostic_sanitizer.dart';
 import 'package:or_app/core/services/system_diagnostics.dart';
 
 void main() {
+  test(
+    'diagnostics preserve configured startup mode and later effective modes',
+    () {
+      final diagnostics = SystemDiagnostics.testing()
+        ..record(
+          'BROWSER',
+          'BROWSER_STARTUP_TIMING',
+          fields: {'documentToDartMainMs': 5900},
+        )
+        ..resolvePresentation('classic')
+        ..record(
+          'DASHBOARD',
+          'DASHBOARD_GENERATION_START',
+          fields: {
+            'effectivePresentation': 'classic',
+            'renderer': 'sharedDashboard',
+          },
+        )
+        ..resolvePresentation('standard')
+        ..resolvePresentation('baseCamp');
+
+      final export = jsonDecode(diagnostics.copyText()) as Map;
+      final session = (export['sessions'] as List).single as Map;
+      final events = session['events'] as List;
+      expect(session['startupPresentation'], 'classic');
+      expect(session['configuredPresentation'], 'baseCamp');
+      expect((events.first as Map)['fields']['presentation'], 'unknown');
+      expect(
+        events
+            .where((e) => e['event'] == 'PRESENTATION_RESOLVED')
+            .map((e) => e['fields']['presentation']),
+        ['classic', 'standard', 'baseCamp'],
+      );
+      final evidence =
+          jsonDecode(diagnostics.copySlowStartupEvidenceText()) as Map;
+      expect((evidence['incidents'] as List).single['presentation'], 'classic');
+    },
+  );
+
   test('diagnostics bounds events and deduplicates asset records', () {
     final diagnostics = SystemDiagnostics.testing(eventLimit: 2)
       ..beginSession()

@@ -16,6 +16,13 @@ Future<MorningFact?> loadMorningFact({String? localDate}) async {
   final records = await MorningRepository.getAll();
   final targetLocalDate =
       localDate ?? (await const OperationDateService().current()).value;
+  return summarizeMorningRecords(records, targetLocalDate);
+}
+
+MorningFact? summarizeMorningRecords(
+  Iterable<MorningData> records,
+  String targetLocalDate,
+) {
   MorningData? latestRecord;
 
   for (final record in records) {

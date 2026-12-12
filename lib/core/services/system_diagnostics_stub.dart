@@ -97,12 +97,27 @@ class SystemDiagnostics {
       'startedAt': now.toIso8601String(),
       'lastAliveAt': now.toIso8601String(),
       'status': 'active',
+      'release': const String.fromEnvironment(
+        'OR_APP_RELEASE_COMMIT',
+        defaultValue: 'local',
+      ),
+      'startupPresentation': 'unknown',
       'events': <Map<String, Object?>>[],
     };
     _sessions.add(_current!);
     if (_sessions.length > sessionLimit) {
       _sessions.removeRange(0, _sessions.length - sessionLimit);
     }
+  }
+
+  void resolvePresentation(String presentation) {
+    beginSession();
+    if (_current!['configuredPresentation'] == presentation) return;
+    if (_current!['startupPresentation'] == 'unknown') {
+      _current!['startupPresentation'] = presentation;
+    }
+    _current!['configuredPresentation'] = presentation;
+    record('APPLICATION', 'PRESENTATION_RESOLVED');
   }
 
   void record(
@@ -121,11 +136,16 @@ class SystemDiagnostics {
     }
     final nowMonotonicMs = _monotonicClock.elapsedMicroseconds / 1000;
     final effectiveFields = <String, Object?>{
+      'presentation': _current!['configuredPresentation'] ?? 'unknown',
+      'lifecycle': _lifecycleState,
+      if (_dartMainMonotonicMs != null)
+        'dartMainElapsedMs': nowMonotonicMs - _dartMainMonotonicMs!,
       ...fields,
-      if (event == 'DASHBOARD_INTERACTIVE' && _dartMainMonotonicMs != null)
+      if ((event == 'INTERACTIVE_READY' || event == 'DASHBOARD_INTERACTIVE') &&
+          _dartMainMonotonicMs != null)
         'dartMainToDashboardInteractiveMs':
             nowMonotonicMs - _dartMainMonotonicMs!,
-      if (event == 'DASHBOARD_INTERACTIVE' &&
+      if ((event == 'INTERACTIVE_READY' || event == 'DASHBOARD_INTERACTIVE') &&
           _documentToDartMainMs != null &&
           _dartMainMonotonicMs != null)
         'documentToDashboardInteractiveMs':
@@ -423,7 +443,9 @@ class SystemDiagnostics {
   };
 
   void _trackPhase(String layer, String event) {
-    if (event == 'DART_MAIN_ENTER' || event.startsWith('DASHBOARD_')) {
+    if (event == 'DART_MAIN_ENTER' ||
+        event == 'INTERACTIVE_READY' ||
+        event.startsWith('DASHBOARD_')) {
       _lastStartupPhase = '$layer/$event';
     }
     if (event.startsWith('MAP_') || event.startsWith('FACILITY_')) {

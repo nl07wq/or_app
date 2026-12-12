@@ -17,6 +17,9 @@ import 'package:or_app/core/repositories/food_repository.dart';
 import 'package:or_app/core/repositories/morning_repository.dart';
 import 'package:or_app/core/repositories/training_repository.dart';
 import 'package:or_app/core/services/startup_initialization_service.dart';
+import 'package:or_app/features/morning/models/morning_fact_state.dart';
+import 'package:or_app/features/food/models/food_summary_state.dart';
+import 'package:or_app/features/training/models/training_summary_state.dart';
 import 'package:or_app/core/services/persistence_access.dart';
 import 'package:or_app/core/state/app_initialization_state.dart';
 import 'package:or_app/core/widgets/startup_gate.dart';
@@ -838,6 +841,58 @@ void main() {
       for (final key in legacyValues.keys) {
         expect(preferences.get(key), legacyValues[key], reason: key);
       }
+    },
+  );
+
+  test(
+    'verified startup restores the same summaries as a fresh canonical read',
+    () async {
+      final database = FakeIndexedDbDatabase();
+      final controller = AppInitializationController();
+      final service = StartupInitializationService(
+        controller: controller,
+        openDatabase: () async => database,
+        isWeb: true,
+      );
+      await service.initialize();
+      expect(controller.value.canWrite, isTrue);
+      final date = (await const OperationDateService().current()).value;
+      await MorningRepository.save(_morningOn(date, weight: 72));
+      await FoodRepository.save(
+        MealData(
+          date: '${date}T12:00:00',
+          mealType: 'lunch',
+          items: const [],
+          memo: '',
+          id: 'startup-reuse-fixture',
+          waterMl: 450,
+        ),
+      );
+      final baselineMorning = await loadMorningFact(localDate: date);
+      final baselineFood = await loadFoodSummary(localDate: date);
+      final baselineTraining = await loadTrainingSummary(localDate: date);
+      final storedFood = await database.findAll(
+        IndexedDbStoreNames.foodRecords,
+      );
+      await service.initialize();
+
+      expect(controller.value.canWrite, isTrue);
+      expect(morningFactNotifier.value?.weight, baselineMorning?.weight);
+      expect(
+        morningFactNotifier.value?.sleepScore,
+        baselineMorning?.sleepScore,
+      );
+      expect(foodSummaryNotifier.value?.hydrationMl, 450);
+      expect(foodSummaryNotifier.value?.hydrationMl, baselineFood?.hydrationMl);
+      expect(foodSummaryNotifier.value?.mealCount, baselineFood?.mealCount);
+      expect(
+        trainingSummaryNotifier.value?.exerciseCount,
+        baselineTraining?.exerciseCount,
+      );
+      expect(
+        await database.findAll(IndexedDbStoreNames.foodRecords),
+        storedFood,
+      );
     },
   );
 

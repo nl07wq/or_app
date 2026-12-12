@@ -536,7 +536,14 @@ bool baseCampFacilityOutlineContains(
 ) => (Path()..addPolygon(normalizedOutline, true)).contains(normalizedPosition);
 
 class BaseCampMap extends StatefulWidget {
-  const BaseCampMap({super.key, required this.onFacilityPressed, this.now});
+  const BaseCampMap({
+    super.key,
+    required this.onFacilityPressed,
+    this.onNavigationReady,
+    this.now,
+  });
+
+  final VoidCallback? onNavigationReady;
 
   final ValueChanged<BaseCampFacility> onFacilityPressed;
   final DateTime Function()? now;
@@ -1185,7 +1192,9 @@ class _BaseCampMapState extends State<BaseCampMap>
       },
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _helicopterInteractive.value = true;
+      if (!mounted) return;
+      _helicopterInteractive.value = true;
+      widget.onNavigationReady?.call();
     });
   }
 

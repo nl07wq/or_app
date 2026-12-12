@@ -571,11 +571,20 @@ class DailyLogConfirmationMigrationService {
         metadata.expectedRecordIds[IndexedDbStoreNames.migrationQuarantine] ??
         const [];
     final actualRecords = <PersistedDailyLogConfirmationRecord>[];
-    for (final id in expectedIds) {
-      final value = await _database.findById(
-        IndexedDbStoreNames.dailyLogConfirmations,
-        id,
-      );
+    final values = expectedIds.isEmpty
+        ? const <Map<String, Object?>?>[]
+        : await _database.runTransaction(
+            storeNames: const [IndexedDbStoreNames.dailyLogConfirmations],
+            mode: IndexedDbTransactionMode.readOnly,
+            action: (transaction) => Future.wait([
+              for (final id in expectedIds)
+                transaction.findById(
+                  IndexedDbStoreNames.dailyLogConfirmations,
+                  id,
+                ),
+            ]),
+          );
+    for (final value in values) {
       if (value != null) {
         actualRecords.add(
           PersistedDailyLogConfirmationRecord.fromRecord(value),

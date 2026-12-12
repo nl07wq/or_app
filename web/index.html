@@ -55,7 +55,9 @@
     // while main.dart.js is loading, avoiding a later cross-origin DNS/TLS and
     // fetch start inside initializeEngine().
     (function () {
-      const supportsChromiumVariant =
+      const usesBlink = navigator.vendor === 'Google Inc.' ||
+        navigator.userAgent.includes('Edg/');
+      const supportsChromiumVariant = usesBlink &&
         typeof ImageDecoder !== 'undefined' &&
         typeof Intl.v8BreakIterator !== 'undefined' &&
         typeof Intl.Segmenter !== 'undefined';
@@ -67,10 +69,9 @@
       wasm.rel = 'preload';
       wasm.as = 'fetch';
       wasm.type = 'application/wasm';
-      // CanvasKit's same-origin fetch uses same-origin credentials. Match it
-      // exactly so WebKit can consume this preload instead of transferring a
-      // second WASM response with a different credentials mode.
-      wasm.crossOrigin = 'use-credentials';
+      // Flutter fetch(url) uses CORS and same-origin credentials.
+      // An anonymous preload matches that mode; use-credentials selects include.
+      wasm.crossOrigin = 'anonymous';
       wasm.href = variant + 'canvaskit.wasm';
       document.head.append(module, wasm);
       window.__orAppStartupTiming.canvasKitPreloadVariant = variant;
@@ -83,6 +84,17 @@
     (function () {
       const key = 'or_app.pre_dart_evidence.v1';
       const id = 'pre-dart-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+      const timing = window.__orAppStartupTiming;
+      Object.assign(timing, {
+        documentRecordId: id,
+        initialVisibility: document.visibilityState,
+        hiddenBeforeDart: document.visibilityState !== 'visible',
+        navigationType: (performance.getEntriesByType('navigation')[0] || {}).type || 'unknown',
+        release: '__OR_APP_RELEASE__'
+      });
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState !== 'visible') timing.hiddenBeforeDart = true;
+      });
       function read() {
         try {
           const value = JSON.parse(localStorage.getItem(key) || '{}');
@@ -91,6 +103,7 @@
       }
       const record = {
         recordId: id,
+        presentation: 'unknown',
         startedAt: new Date().toISOString(),
         status: 'document_started',
         release: '__OR_APP_RELEASE__',
@@ -99,6 +112,8 @@
       };
       function write() {
         try {
+          const sessionId = timing.documentSessionId;
+          if (sessionId) record.sessionId = sessionId;
           const records = read().filter(function (item) { return item.recordId !== id; });
           records.push(record);
           localStorage.setItem(key, JSON.stringify({ schemaVersion: 1, records: records.slice(-5) }));

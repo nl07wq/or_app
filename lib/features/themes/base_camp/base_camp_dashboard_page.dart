@@ -18,6 +18,7 @@ import 'package:or_app/features/command_center/services/daily_command_read_model
 import 'package:or_app/features/dashboard/dashboard_page.dart'
     show showDashboardQuickWaterInput;
 import 'package:or_app/features/dashboard/models/dynamic_daily_target.dart';
+import 'package:or_app/features/dashboard/dashboard_startup_trace.dart';
 import 'package:or_app/features/dashboard/services/dashboard_plan_information_service.dart';
 import 'package:or_app/features/dashboard/services/dynamic_daily_target_service.dart';
 import 'package:or_app/features/dashboard/widgets/operation_ambient_animation.dart';
@@ -53,6 +54,11 @@ class BaseCampDashboardPage extends StatefulWidget {
 }
 
 class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
+  late final _startupTrace = DashboardStartupTrace(
+    renderer: 'baseCampTerminal',
+    dataSources: const {'terminalSnapshot'},
+    isVisibleRoute: () => ModalRoute.of(context)?.isCurrent ?? true,
+  );
   final _pages = PageController();
   final _soldierCompartmentKey = GlobalKey<_BreathingSoldierCompartmentState>();
   Future<_TerminalSnapshot>? _snapshot;
@@ -64,17 +70,8 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
   @override
   void initState() {
     super.initState();
-    SystemDiagnostics.instance.record(
-      'BASE_CAMP',
-      'DASHBOARD_GENERATION_START',
-    );
     SchedulerBinding.instance.addTimingsCallback(_recordFrameTimings);
     formalRecordChangeNotifier.addListener(_handleFormalRecordChange);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        SystemDiagnostics.instance.record('BASE_CAMP', 'DASHBOARD_FIRST_FRAME');
-      }
-    });
   }
 
   void _recordFrameTimings(List<FrameTiming> timings) {
@@ -114,6 +111,7 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
 
   @override
   void dispose() {
+    _startupTrace.dispose();
     formalRecordChangeNotifier.removeListener(_handleFormalRecordChange);
     SchedulerBinding.instance.removeTimingsCallback(_recordFrameTimings);
     SystemDiagnostics.instance.record('BASE_CAMP', 'DASHBOARD_DISPOSE');
@@ -278,6 +276,13 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    ModalRoute.isCurrentOf(context);
+    _startupTrace.rendered(AppPresentationTheme.baseCamp);
+  }
+
+  @override
   Widget build(BuildContext context) => ValueListenableBuilder<MorningFact?>(
     valueListenable: morningFactNotifier,
     builder: (context, morning, _) => ValueListenableBuilder<FoodSummary?>(
@@ -304,6 +309,9 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
                     builder: (context, async) {
                       final snapshot =
                           async.data ?? const _TerminalSnapshot.unavailable();
+                      if (snapshot.date.isNotEmpty) {
+                        _startupTrace.dataReady('terminalSnapshot');
+                      }
                       return LayoutBuilder(
                         builder: (context, viewport) {
                           final width = (viewport.maxWidth - 24).clamp(
@@ -372,6 +380,8 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
                                         child: _MapChassis(
                                           child: BaseCampMap(
                                             onFacilityPressed: _openFacility,
+                                            onNavigationReady:
+                                                _startupTrace.navigationReady,
                                           ),
                                         ),
                                       ),
