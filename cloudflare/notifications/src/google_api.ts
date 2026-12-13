@@ -1,4 +1,6 @@
-import { decryptSecret, encryptSecret, notificationPayload, secretDigest, type ProjectionInput } from './core';
+import { decryptSecret, encryptSecret, notificationPayload, secretDigest } from './core';
+
+import type { GoogleProjection } from './google_projection';
 
 export const googleScope = 'https://www.googleapis.com/auth/calendar.app.created';
 export const googleRedirect = 'https://or-app-notifications.or-app-notifications.workers.dev/v1/google/callback';
@@ -178,22 +180,28 @@ export async function revokeGoogleToken(refresh: string) {
 export function googleEventId(profile: string, occurrence: string, incarnation = 0) {
   return secretDigest(JSON.stringify([occurrence, incarnation]), 'or-app-google-event-v1:' + profile);
 }
-type EventTime = { dateTime?: string; timeZone?: string };
+type EventTime = { date?: string; dateTime?: string; timeZone?: string };
 export interface GoogleEvent {
   id?: string; status?: string; etag?: string; summary?: string; description?: string;
   start?: EventTime; end?: EventTime; attendees?: unknown[];
   reminders?: { useDefault?: boolean; overrides?: Array<{ method: string; minutes: number }> };
   extendedProperties?: { private?: Record<string, string> };
 }
-export function eventBody(p: ProjectionInput, id: string, namespace: string, revision: string, diagnostic = false): GoogleEvent {
+export function eventBody(p: GoogleProjection, id: string, namespace: string, revision: string, diagnostic = false, staged = false): GoogleEvent {
   const content = JSON.parse(notificationPayload(p)) as { title: string; body: string };
+  const original = p.original;
+  const boundary = (date: string): EventTime =>
+    original?.allDay ? { date } : { dateTime: date, timeZone: googleTimeZone };
   return {
     id, summary: diagnostic ? 'OR-APP GOOGLE CALENDAR LINK TEST' : content.title,
     description: diagnostic ? 'OR-APP Google Calendar notification test' : content.body,
-    start: { dateTime: p.triggerAt, timeZone: googleTimeZone },
-    end: { dateTime: new Date(Date.parse(p.triggerAt) + 60_000).toISOString(), timeZone: googleTimeZone },
-    reminders: { useDefault: false, overrides: [{ method: 'popup', minutes: 0 }] },
-    extendedProperties: { private: { orApp: namespace, occurrence: id, revision } },
+    start: original ? boundary(original.start) : { dateTime: p.triggerAt, timeZone: googleTimeZone },
+    end: original ? boundary(original.end) : { dateTime: new Date(Date.parse(p.triggerAt) + 60_000).toISOString(), timeZone: googleTimeZone },
+    reminders: { useDefault: false, overrides: original
+      ? (staged ? [] : original.reminders.map(reminder => ({ method: 'popup', minutes: reminder.minutes })))
+      : [{ method: 'popup', minutes: 0 }] },
+    extendedProperties: { private: { orApp: namespace, occurrence: id, revision,
+      ...(p.googleKind ? { projection: p.googleKind } : {}) } },
   };
 }
 export function ownsEvent(actual: GoogleEvent, desired: GoogleEvent) {
@@ -202,13 +210,17 @@ export function ownsEvent(actual: GoogleEvent, desired: GoogleEvent) {
   return actual?.id === desired.id && a?.orApp === d.orApp && a?.occurrence === d.occurrence && !actual.attendees?.length;
 }
 export function matchesEvent(actual: GoogleEvent, desired: GoogleEvent): boolean {
+  const timeMatches = (a: EventTime | undefined, d: EventTime | undefined) =>
+    d?.date ? a?.date === d.date && !a.dateTime
+      : Boolean(d?.dateTime) && !a?.date && Date.parse(a?.dateTime ?? '') === Date.parse(d!.dateTime!);
+  const reminderKey = (event: GoogleEvent) => (event.reminders?.overrides ?? [])
+    .map(value => value.method + ':' + value.minutes).sort().join(',');
   return ownsEvent(actual, desired) && actual.status !== 'cancelled' &&
     actual.extendedProperties?.private?.revision === desired.extendedProperties?.private?.revision &&
+    actual.extendedProperties?.private?.projection === desired.extendedProperties?.private?.projection &&
     actual.summary === desired.summary && (actual.description ?? '') === desired.description &&
-    Date.parse(actual.start?.dateTime ?? '') === Date.parse(desired.start!.dateTime!) &&
-    Date.parse(actual.end?.dateTime ?? '') === Date.parse(desired.end!.dateTime!) &&
-    actual.reminders?.useDefault === false && actual.reminders.overrides?.length === 1 &&
-    actual.reminders.overrides[0].method === 'popup' && actual.reminders.overrides[0].minutes === 0;
+    timeMatches(actual.start, desired.start) && timeMatches(actual.end, desired.end) &&
+    actual.reminders?.useDefault === false && reminderKey(actual) === reminderKey(desired);
 }
 
 export class GoogleApi {

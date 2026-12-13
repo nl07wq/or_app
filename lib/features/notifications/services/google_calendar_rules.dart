@@ -33,26 +33,25 @@ Map<String, Object?> googleCalendarRules({
   };
   String key(DateTime date) => date.toIso8601String().split('T').first;
   final anchor = key(through);
+  final today = key(through.subtract(const Duration(days: 120)));
   String clock(String value) => value.padLeft(5, '0');
   List<int> ordinal(List<int> values, int? fallback) =>
       values.isNotEmpty ? values : [?fallback];
 
   return {
-    'v': 1,
+    'v': 2,
     'through': anchor,
     'privacy': privacy.name,
     'schedules': [
       for (final s in schedules)
         if ((s.isRecurringSeries && series.contains(s.effectiveSeriesId)) ||
             (s.isOccurrenceOverride &&
-                series.contains(s.effectiveSeriesId) &&
-                (s.occurrenceDate!.compareTo(anchor) > 0 ||
-                    s.localDate.compareTo(anchor) > 0)) ||
+                series.contains(s.effectiveSeriesId)) ||
             (!s.isRecurringSeries &&
                 !s.isOccurrenceOverride &&
                 !s.completed &&
                 s.notificationOffsetsMinutes.isNotEmpty &&
-                s.localDate.compareTo(anchor) > 0))
+                s.localDate.compareTo(today) >= 0))
           {
             'id': s.id,
             'date': s.localDate,
@@ -82,7 +81,7 @@ Map<String, Object?> googleCalendarRules({
       for (final r in reminders)
         if (reminderIds.contains(r.id) &&
             (r.recurrence != ReminderRecurrence.none ||
-                r.startDate.compareTo(anchor) > 0))
+                r.startDate.compareTo(today) >= 0))
           {
             'id': r.id,
             'date': r.startDate,
@@ -116,7 +115,7 @@ Map<String, Object?> googleCalendarRules({
     'blocked': [
       for (final state in states)
         if (reminderIds.contains(state.definitionId) &&
-            state.localDate.compareTo(anchor) > 0 &&
+            state.localDate.compareTo(today) >= 0 &&
             state.status != ReminderOccurrenceStatus.pending)
           state.id,
     ],

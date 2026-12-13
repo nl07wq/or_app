@@ -607,8 +607,10 @@ class NotificationProfileController
       final google = status['google'];
       if (google is Map<String, dynamic> && !_disposed) {
         final needsRules =
-            googleCalendar.value['mode'] != 'google' &&
-            google['mode'] == 'google';
+            google['mode'] == 'google' &&
+            (googleCalendar.value['mode'] != 'google' ||
+                (google['projectionVersion'] == 1 &&
+                    googleCalendar.value['projectionVersion'] != 1));
         googleCalendar.value = google;
         if (needsRules) unawaited(reconcileFromRepositories());
       }

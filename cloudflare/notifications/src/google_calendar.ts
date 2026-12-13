@@ -5,10 +5,12 @@ import {
   googleEventId, googleRedirect, googleTimeZone, nextGoogleRetry, nonce, openCredentials,
   renewGoogleToken, revokeGoogleToken, sealCredentials, type GoogleConfig,
 } from './google_api';
+import { googleOccurrenceKey, googleProjectionExpiry, googleProjections, type GoogleProjection } from './google_projection';
 import { extendGoogleProjections, googleHorizon, type GoogleRules } from './google_rules';
 
 const day = 86_400_000;
 const lead = 30_000;
+const migrationSafetyWindow = 15 * 60_000;
 const oauthTtl = 600_000;
 const maxAttempts = 12;
 type State = 'PENDING' | 'SYNCING' | 'SYNCED' | 'FAILED' | 'AUTH_REQUIRED';
@@ -16,12 +18,13 @@ type Mode = 'push' | 'google' | 'draining';
 type Link = {
   mode: Mode; cipher: string | null; calendar: string | null; provisioning: number;
   error: string | null; last_success: number | null; roll_at: number | null;
-  revision: number; rules: string | null; rolled_through: string | null; retry_at: number | null; retry_count: number;
+  revision: number; rules: string | null; rolled_through: string | null; retry_at: number | null; retry_count: number; projection_version: number;
 };
 type Job = {
   id: string; event_id: string; revision: string; confirmed: string | null; attempted: number;
   due_at: number; previous_due: number | null; payload: string; deleted: number; diagnostic: number; state: State;
   attempts: number; next_at: number | null; incarnation: number;
+  staged_revision: string | null; verified_native: string | null;
 };
 type OAuth = { stage: string; hash: string; verifier: string; browser: string; expires: number; config_binding: string | null };
 
@@ -54,6 +57,9 @@ export class GoogleCalendarLink {
       cipher TEXT, calendar TEXT, provisioning INTEGER NOT NULL DEFAULT 0, error TEXT,
       last_success INTEGER, roll_at INTEGER, revision INTEGER NOT NULL DEFAULT 0, rules TEXT,
       retry_at INTEGER, retry_count INTEGER NOT NULL DEFAULT 0, rolled_through TEXT)`);
+    if (![...this.sql.exec('PRAGMA table_info(google_link)')].some(row => row.name === 'projection_version')) {
+      this.sql.exec('ALTER TABLE google_link ADD COLUMN projection_version INTEGER NOT NULL DEFAULT 1');
+    }
     this.sql.exec(`CREATE TABLE IF NOT EXISTS google_oauth (
       singleton INTEGER PRIMARY KEY CHECK(singleton=1), stage TEXT NOT NULL, hash TEXT NOT NULL,
       verifier TEXT NOT NULL, browser TEXT NOT NULL, expires INTEGER NOT NULL)`);
@@ -70,6 +76,10 @@ export class GoogleCalendarLink {
       attempted INTEGER NOT NULL DEFAULT 0, due_at INTEGER NOT NULL, payload TEXT NOT NULL,
       deleted INTEGER NOT NULL DEFAULT 0, diagnostic INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL,
       attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER, incarnation INTEGER NOT NULL DEFAULT 0, previous_due INTEGER)`);
+    const jobColumns = [...this.sql.exec('PRAGMA table_info(google_jobs)')];
+    for (const column of ['staged_revision', 'verified_native']) {
+      if (!jobColumns.some(row => row.name === column)) this.sql.exec('ALTER TABLE google_jobs ADD COLUMN ' + column + ' TEXT');
+    }
     this.sql.exec('CREATE INDEX IF NOT EXISTS google_job_due ON google_jobs(next_at)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS google_event_tombstones (id TEXT PRIMARY KEY, incarnation INTEGER NOT NULL, expires_at INTEGER NOT NULL)');
     this.sql.exec('CREATE INDEX IF NOT EXISTS google_event_tombstones_due ON google_event_tombstones(expires_at)');
@@ -134,21 +144,33 @@ export class GoogleCalendarLink {
       SELECT COUNT(CASE WHEN state IN ('PENDING', 'SYNCING') THEN 1 END) AS pending,
         COUNT(CASE WHEN state='FAILED' THEN 1 END) AS failures,
         COUNT(CASE WHEN state='AUTH_REQUIRED' THEN 1 END) AS auth FROM google_jobs`))!;
+    const deliveries = first<{ original: number; native: number; supplemental: number; legacy: number }>(
+      this.sql.exec(`SELECT
+        COUNT(CASE WHEN json_extract(payload,'$.googleKind')='original_schedule_v2' THEN 1 END) AS original,
+        COALESCE(SUM(CASE WHEN deleted=0 THEN json_array_length(verified_native) END),0) AS native,
+        COUNT(CASE WHEN json_extract(payload,'$.googleKind')='supplemental_notification_v2' THEN 1 END) AS supplemental,
+        COUNT(CASE WHEN json_extract(payload,'$.googleKind') IS NULL THEN 1 END) AS legacy
+        FROM google_jobs WHERE diagnostic=0 AND deleted=0`))!;
     const error = link?.error ?? null;
     const diagnostic = error ? first<{data: string}>(this.sql.exec('SELECT data FROM google_failure_diagnostic')) : undefined;
     const test = first<Job>(this.sql.exec('SELECT * FROM google_jobs WHERE diagnostic=1 ORDER BY due_at DESC LIMIT 1'));
     return {
-      configuration, workerVersion, configured: true, connected: Boolean(link?.cipher), calendarReady: Boolean(link?.calendar && link.cipher && link.provisioning === 0),
+      configuration, workerVersion, configured: true, connected: Boolean(link?.cipher), calendarReady: Boolean(link?.calendar && link.cipher && link.provisioning === 0), projectionVersion: this.projectionVersion(),
       mode: link?.mode ?? 'push', pending: jobs.pending, failed: jobs.failures, lastSuccess: link?.mode === 'google' ? link.last_success : null,
       state: error === 'auth_required' || jobs.auth ? 'AUTH_REQUIRED'
         : jobs.failures ? 'FAILED' : jobs.pending || link?.retry_at != null ? 'PENDING' : error ? 'FAILED' : link?.mode === 'draining' ? 'PENDING'
         : link?.last_success ? 'SYNCED' : 'PENDING',
-      error, conflictRisk: this.conflictRisk(),
+      error, conflictRisk: this.conflictRisk(), deliveries,
       test: test ? { dueAt: new Date(test.due_at).toISOString(), state: test.state,
         verified: test.state === 'SYNCED' && test.confirmed === test.revision } : null,
       through: link?.rolled_through ?? null, authorization: this.oauthProgress(), failure: diagnostic ? JSON.parse(diagnostic.data) : null,
     };
   }
+  private projectionVersion(): number | null {
+    const snapshot = this.link?.rules;
+    return snapshot ? (JSON.parse(snapshot) as GoogleRules).v : null;
+  }
+
   private conflictRisk() {
     return Boolean(first(this.sql.exec(`SELECT 1 FROM google_jobs
       WHERE attempted=1 AND COALESCE(previous_due,due_at)>? AND (deleted=1 OR revision IS NOT confirmed)
@@ -449,26 +471,53 @@ export class GoogleCalendarLink {
     const additional = extendGoogleProjections(rules, now);
     for (const item of additional) if (!desired.has(item.id)) desired.set(item.id, item);
     if (desired.size > 2000) throw new GoogleFailure('google_projection_limit');
-    const prepared = await this.prepare([...desired.values()]);
+    const version = Math.max(rules.v, this.link!.projection_version);
+    const grouped = version === 2 ? googleProjections([...desired.values()]) : [...desired.values()] as GoogleProjection[];
+    const desiredJobs = new Map(grouped.map(item => [item.id, item]));
+    const nativeIds = this.nativeProjectionIds(grouped);
+    const prepared = await this.prepare(grouped);
     this.storage.transactionSync(() => {
-      for (const job of this.sql.exec('SELECT id FROM google_jobs WHERE diagnostic=0 AND deleted=0')) {
-        if (!desired.has(String(job.id))) {
+      for (const job of this.sql.exec('SELECT * FROM google_jobs WHERE diagnostic=0 AND deleted=0') as Iterable<unknown> as Iterable<Job>) {
+        if (nativeIds.has(job.id)) continue;
+        // Retain a verified original event through its interval if its last
+        // reminder just passed and the source itself is still eligible.
+        if (!desiredJobs.has(job.id) && rules.v === 2 && job.state === 'SYNCED' &&
+            this.retainsOriginal(JSON.parse(job.payload) as GoogleProjection, rules, now)) continue;
+        if (!desiredJobs.has(job.id)) {
           this.sql.exec(`UPDATE google_jobs SET deleted=1, state='PENDING', next_at=?, attempts=0 WHERE id=?`,
             Date.now(), job.id);
         }
       }
       this.writeJobs(prepared, false);
       // Keep an already scheduled rollover even while the PWA sends updates.
-      this.sql.exec(`UPDATE google_link SET rules=?, revision=?, rolled_through=?, roll_at=COALESCE(roll_at,?),
+      this.sql.exec(`UPDATE google_link SET rules=?, revision=?, projection_version=?, rolled_through=?, roll_at=COALESCE(roll_at,?),
         last_success=CASE WHEN ?=0 THEN COALESCE(last_success, ?) ELSE last_success END,
         error=CASE WHEN error='awaiting_initial_sync' THEN NULL ELSE error END`,
-        JSON.stringify(rules), revision, googleHorizon(now), now + day, desired.size, now);
+        JSON.stringify(rules), revision, version, googleHorizon(now), now + day, desired.size, now);
     });
     return additional;
   }
 
-  private async prepare(items: ProjectionInput[]) {
-    const previous = new Map([...this.sql.exec('SELECT id,event_id,payload,deleted FROM google_jobs')]
+  private nativeProjectionIds(items: GoogleProjection[]): Set<string> {
+    return new Set(items.flatMap(item => item.original?.reminders.map(r => r.projection.id) ?? []));
+  }
+
+  private retainsOriginal(p: GoogleProjection, rules: GoogleRules, now: number): boolean {
+    if (!p.original || googleProjectionExpiry(p) <= now || rules.privacy !== 'titleVisible') return false;
+    const direct = rules.schedules.find(rule => rule.id === p.entityId);
+    if (direct) return !direct.excluded && direct.offsets.length > 0 &&
+      direct.date === p.occurrenceLocalDate && direct.time === p.startTime &&
+      direct.endTime === p.endTime && (direct.endDate ?? null) === (p.endDate ?? null) && direct.title === p.title;
+    // A recurring occurrence can disappear via either a parent edit or an
+    // exception. Keep it only when the current resolver returns that identity.
+    return extendGoogleProjections(rules, now, undefined, p.occurrenceLocalDate)
+      .some(row => row.entityType === 'schedule' && row.entityId === p.entityId &&
+        row.occurrenceLocalDate === p.occurrenceLocalDate && row.title === p.title &&
+        row.startTime === p.startTime && row.endTime === p.endTime && row.endDate === p.endDate);
+  }
+
+  private async prepare(items: GoogleProjection[]) {
+    const previous = new Map([...this.sql.exec('SELECT id,event_id,payload,deleted,incarnation FROM google_jobs')]
       .map(row => [String(row.id), row]));
     const tombstones = new Map([...this.sql.exec('SELECT id,incarnation FROM google_event_tombstones')]
       .map(row => [String(row.id), Number(row.incarnation)]));
@@ -477,7 +526,7 @@ export class GoogleCalendarLink {
       const payload = JSON.stringify(item);
       const old = previous.get(item.id);
       if (old?.payload === payload && !old.deleted) return [];
-      const incarnation = tombstones.get(item.id) ?? 0;
+      const incarnation = old ? Number(old.incarnation) : (tombstones.get(item.id) ?? 0);
       return [(async () => ({
         item, payload, incarnation,
         eventId: old?.event_id ? String(old.event_id) : await googleEventId(profile, item.id, incarnation),
@@ -491,7 +540,7 @@ export class GoogleCalendarLink {
       this.sql.exec(`INSERT INTO google_jobs(id,event_id,revision,payload,due_at,diagnostic,state,next_at,incarnation)
         VALUES(?,?,?,?,?,?,'PENDING',?,?)
         ON CONFLICT(id) DO UPDATE SET previous_due=CASE WHEN attempted=1 THEN COALESCE(previous_due,due_at) END,
-        revision=excluded.revision, payload=excluded.payload, due_at=excluded.due_at,
+        revision=excluded.revision, payload=excluded.payload, due_at=excluded.due_at, staged_revision=NULL,
         deleted=0, state='PENDING', next_at=excluded.next_at, attempts=0`,
         item.id, eventId, revision, payload, Date.parse(item.triggerAt), diagnostic ? 1 : 0, Date.now(), incarnation);
     }
@@ -508,16 +557,25 @@ export class GoogleCalendarLink {
       AND diagnostic=0 AND (deleted=0 AND state='SYNCED' OR
       deleted=1 AND (SELECT mode FROM google_link WHERE singleton=1)='draining' AND state <> 'AUTH_REQUIRED')`,
       projection.id, Date.parse(projection.triggerAt)));
-    if (!job) return false;
-    const saved = JSON.parse(job.payload) as ProjectionInput;
-    return saved.entityId === projection.entityId && saved.entityType === projection.entityType &&
+    if (job && this.sameDelivery(JSON.parse(job.payload), projection)) return true;
+    if (projection.entityType !== 'schedule') return false;
+    const original = first<Job>(this.sql.exec(`SELECT * FROM google_jobs WHERE id=? AND
+      (deleted=0 OR (SELECT mode FROM google_link WHERE singleton=1)='draining')
+      AND state <> 'AUTH_REQUIRED'`, googleOccurrenceKey(projection)));
+    if (!original?.verified_native) return false;
+    return (JSON.parse(original.verified_native) as ProjectionInput[])
+      .some(saved => this.sameDelivery(saved, projection));
+  }
+
+  private sameDelivery(saved: ProjectionInput, projection: ProjectionInput) {
+    return saved.id === projection.id && Date.parse(saved.triggerAt) === Date.parse(projection.triggerAt) &&
+      saved.entityId === projection.entityId && saved.entityType === projection.entityType &&
       saved.occurrenceLocalDate === projection.occurrenceLocalDate && saved.timeZone === projection.timeZone &&
       saved.privacyMode === projection.privacyMode && (saved.title ?? null) === (projection.title ?? null) &&
       Boolean(saved.allDay) === Boolean(projection.allDay) &&
       (saved.startTime ?? null) === (projection.startTime ?? null) &&
       (saved.endTime ?? null) === (projection.endTime ?? null) &&
       (saved.endDate ?? null) === (projection.endDate ?? null);
-
   }
 
   alarmDue(): number | null {
@@ -553,8 +611,12 @@ export class GoogleCalendarLink {
         const now = Date.now();
         const items = extendGoogleProjections(snapshot, now, link.rolled_through ?? undefined);
         await extendPush(items);
-        this.writeJobs(await this.prepare(items), false);
-        this.sql.exec('UPDATE google_link SET roll_at=?, rolled_through=?', now + day, googleHorizon(now));
+        const grouped = snapshot.v === 2 ? googleProjections(items) : items;
+        const prepared = await this.prepare(grouped);
+        this.storage.transactionSync(() => {
+          this.writeJobs(prepared, false);
+          this.sql.exec('UPDATE google_link SET roll_at=?, rolled_through=?', now + day, googleHorizon(now));
+        });
       }
       await this.processOne();
       if (link.mode === 'draining' &&
@@ -585,9 +647,11 @@ export class GoogleCalendarLink {
       AND state IN ('PENDING','SYNCING','SYNCED') AND (? IS NULL OR id=?)
       ORDER BY deleted DESC, due_at, id LIMIT 1`, now, only ?? null, only ?? null));
     if (!job) return false;
-    const p = JSON.parse(job.payload) as ProjectionInput;
-    const desired = eventBody(p, job.event_id, await this.namespace(), job.revision, Boolean(job.diagnostic));
-    const remove = Boolean(job.deleted) || job.state === 'SYNCED' || job.due_at < now + lead;
+    const p = JSON.parse(job.payload) as GoogleProjection;
+    const namespace = await this.namespace();
+    const desired = eventBody(p, job.event_id, namespace, job.revision, Boolean(job.diagnostic));
+    const remove = Boolean(job.deleted) || job.state === 'SYNCED' ||
+      (p.original ? googleProjectionExpiry(p) <= now : job.due_at < now + lead);
     try {
       this.sql.exec(`UPDATE google_jobs SET state='SYNCING', deleted=? WHERE id=?`, remove ? 1 : 0, job.id);
       if (remove) {
@@ -595,14 +659,25 @@ export class GoogleCalendarLink {
         this.storage.transactionSync(() => {
           // Google may retain a deleted event ID. Preserve the next
           // incarnation while this occurrence can still be rescheduled.
-          if (job.attempted && !job.diagnostic && job.due_at > now) {
+          if (job.attempted && !job.diagnostic && (p.original || job.due_at > now)) {
             this.sql.exec('INSERT OR REPLACE INTO google_event_tombstones VALUES(?,?,?)',
-              job.id, job.incarnation + 1, job.due_at + day);
+              job.id, job.incarnation + 1, Math.max(now + day, googleProjectionExpiry(p)));
           }
           this.sql.exec('DELETE FROM google_jobs WHERE id=?', job.id);
         });
         if (!job.deleted && job.state !== 'SYNCED') this.sql.exec('UPDATE google_link SET error=?', 'notification_deadline_too_close');
       } else {
+        if (p.original) {
+          await this.syncOriginal(link.calendar, job, p, namespace, now);
+          return true;
+        }
+        if (p.entityType === 'schedule') {
+          const old = first<Job>(this.sql.exec('SELECT * FROM google_jobs WHERE id=?', googleOccurrenceKey(p)));
+          const native = old?.verified_native ? JSON.parse(old.verified_native) as ProjectionInput[] : [];
+          if (native.some(item => Date.parse(item.triggerAt) === job.due_at)) {
+            throw new GoogleFailure('superseded_event_cleanup_pending', true);
+          }
+        }
         const pendingRemoval = first(this.sql.exec(`SELECT 1 FROM google_jobs WHERE deleted=1 AND attempted=1
           AND json_extract(payload,'$.entityId')=? AND json_extract(payload,'$.entityType')=? LIMIT 1`,
           p.entityId, p.entityType));
@@ -610,14 +685,14 @@ export class GoogleCalendarLink {
         this.sql.exec('UPDATE google_jobs SET attempted=1 WHERE id=?', job.id);
         await this.api().upsert(link.calendar, desired);
         this.sql.exec(`UPDATE google_jobs SET state='SYNCED', confirmed=revision, previous_due=NULL, next_at=? WHERE id=?`,
-          job.due_at + (job.diagnostic ? 300_000 : day), job.id);
+          job.diagnostic ? job.due_at + 300_000 : googleProjectionExpiry(p), job.id);
         this.sql.exec(`UPDATE google_link SET last_success=?, error=CASE WHEN error='notification_deadline_too_close' THEN error ELSE NULL END`, Date.now());
       }
     } catch (error) {
       const failure = error instanceof GoogleFailure ? error : new GoogleFailure('sync_failed');
       if (!remove && failure.reason === 'event_id_tombstone' && job.attempts < 3) {
         const incarnation = job.incarnation + 1;
-        this.sql.exec(`UPDATE google_jobs SET incarnation=?, event_id=?, confirmed=NULL, attempted=0, attempts=attempts+1, state='PENDING', next_at=? WHERE id=?`,
+        this.sql.exec(`UPDATE google_jobs SET incarnation=?, event_id=?, confirmed=NULL, staged_revision=NULL, verified_native=NULL, attempted=0, attempts=attempts+1, state='PENDING', next_at=? WHERE id=?`,
           incarnation, await googleEventId(this.profile, job.id, incarnation), Date.now() + 1000, job.id);
         return true;
       }
@@ -632,4 +707,55 @@ export class GoogleCalendarLink {
     }
     return true;
   }
+  private async syncOriginal(calendar: string, job: Job, p: GoogleProjection, namespace: string, now: number) {
+    const original = p.original!;
+    const api = this.api();
+    const candidates = original.reminders.filter(({ projection }) =>
+      Date.parse(projection.triggerAt) >= now + lead);
+    const obsolete = first(this.sql.exec(`SELECT 1 FROM google_jobs WHERE deleted=1 AND
+      attempted=1 AND id<>? AND json_extract(payload,'$.entityType')='schedule'
+      AND json_extract(payload,'$.entityId')=? LIMIT 1`, job.id, p.entityId));
+    if (obsolete) throw new GoogleFailure('superseded_event_cleanup_pending', true);
+    const remnants = candidates.flatMap(({ projection }) => {
+      const prior = first<Job>(this.sql.exec('SELECT * FROM google_jobs WHERE id=?', projection.id));
+      return prior ? [prior] : [];
+    });
+    // Delay switching the complete reminder set where Google or an already
+    // synchronized carrier may be about to deliver. Push remains eligible for
+    // reminders without a confirmed carrier.
+    if (remnants.some(old => old.attempted && old.due_at <= now + migrationSafetyWindow)) {
+      const resume = Math.min(...remnants.filter(old => old.attempted && old.due_at <= now + migrationSafetyWindow).map(old => Math.max(now, old.due_at))) + lead;
+      this.sql.exec("UPDATE google_jobs SET state='PENDING',next_at=? WHERE id=?", resume, job.id);
+      this.sql.exec("UPDATE google_link SET error='migration_deferred'");
+      return;
+    }
+    this.sql.exec('UPDATE google_jobs SET attempted=1 WHERE id=?', job.id);
+    if (remnants.length && job.staged_revision !== job.revision) {
+      // Verify the original interval with reminders disabled before retiring
+      // the old carriers. Persist this phase before issuing a separate delete.
+      await api.upsert(calendar, eventBody(p, job.event_id, namespace, job.revision + '-stage', false, true));
+      this.sql.exec('UPDATE google_jobs SET staged_revision=?, verified_native=NULL WHERE id=?', job.revision, job.id);
+    }
+    // A restart after an ambiguous delete must re-read the carrier before
+    // activation. GoogleApi.remove verifies identity and treats absence as success.
+    for (const old of remnants) {
+      if (old.attempted) {
+        const payload = JSON.parse(old.payload) as GoogleProjection;
+        await api.remove(calendar, eventBody(payload, old.event_id, namespace, old.revision));
+      }
+      this.storage.transactionSync(() => {
+        if (old.attempted) this.sql.exec('INSERT OR REPLACE INTO google_event_tombstones VALUES(?,?,?)',
+          old.id, old.incarnation + 1, googleProjectionExpiry(p));
+        this.sql.exec('DELETE FROM google_jobs WHERE id=?', old.id);
+      });
+    }
+    const ready = candidates.filter(({ projection }) => Date.parse(projection.triggerAt) >= Date.now() + lead);
+    await api.upsert(calendar, eventBody({ ...p, original: { ...original, reminders: ready } },
+      job.event_id, namespace, job.revision));
+    this.sql.exec(`UPDATE google_jobs SET state='SYNCED', confirmed=revision, previous_due=NULL,
+      verified_native=?, next_at=? WHERE id=?`,
+      JSON.stringify(ready.map(row => row.projection)), googleProjectionExpiry(p), job.id);
+    this.sql.exec("UPDATE google_link SET last_success=?, error=NULL", Date.now());
+  }
+
 }

@@ -44,6 +44,7 @@ function database() {
 
 function googleStub() {
   const events = new Map(), calendar = new Map(), calls = [];
+  let lostDeleteResponse = false;
   let fail = 0, refresh = 0, revoke = 0, inserts = 0, tombstones = new Set(), expired = false, refreshError = null;
   vi.stubGlobal('fetch', vi.fn(async (input, options) => {
     const url = new URL(input), method = options.method;
@@ -89,6 +90,7 @@ function googleStub() {
     if (method === 'DELETE') {
       events.delete(id);
       tombstones.add(id);
+      if (lostDeleteResponse) { lostDeleteResponse = false; throw new TypeError('fixture connection interrupted'); }
       return new Response(null, { status: 204 });
     }
     if (method === 'PUT') {
@@ -97,7 +99,7 @@ function googleStub() {
     }
     return Response.json(events.get(id));
   }));
-  return { events, calls, fail: status => fail = status, expire: () => expired = true,
+  return { events, calls, loseDeleteResponse: () => { lostDeleteResponse = true; }, fail: status => fail = status, expire: () => expired = true,
     revokeAccess: () => { expired = true; refreshError = 'invalid_grant'; },
     rejectClient: () => { expired = true; refreshError = 'invalid_client'; }, refresh: () => refresh,
     inserts: () => inserts, revoked: () => revoke };
@@ -356,6 +358,92 @@ describe('Google Calendar SQLite outbox and OAuth', () => {
       failure: { operation: 'token_refresh', category: 'oauth_invalid_client', retryable: false } });
     expect(link.alarmDue()).toBeNull();
     expect(link.suppresses(second)).toBe(false);
+  });
+
+  it('migrates verified legacy carriers after staging an original, then preserves event identity on edits', async () => {
+    const provider = googleStub();
+    const { link, storage } = database();
+    await connect(link);
+    await link.authenticated(request('PUT', { mode: 'google' }), '/google/mode', schedule);
+    await link.reconcile([occurrence], rules, 1);
+    await link.alarm(async () => {});
+    const legacy = await googleEventId(profile, occurrence.id);
+    expect(provider.events.get(legacy).start.dateTime).toBe(occurrence.triggerAt);
+    const next = { ...occurrence, id: 'schedule:work@2026-12-15:420', triggerAt: '2026-12-14T20:00:00Z' };
+    const v2 = { ...rules, v: 2 };
+    await link.reconcile([occurrence, next], v2, 2);
+    expect(link.suppresses(occurrence)).toBe(true);
+    expect(link.suppresses(next)).toBe(false);
+    provider.fail(429);
+    await link.alarm(async () => {});
+    expect(provider.events.has(legacy)).toBe(true);
+    expect(link.suppresses(occurrence)).toBe(true);
+    const restarted = new GoogleCalendarLink(storage, env);
+    Date.now.mockReturnValue(origin + 91_000);
+    provider.fail(0);
+    await restarted.alarm(async () => {});
+    const original = await googleEventId(profile, 'original:work');
+    expect([...provider.events.keys()]).toEqual([original]);
+    expect(provider.events.get(original)).toMatchObject({
+      start: { dateTime: '2026-12-15T03:00:00.000Z' },
+      end: { dateTime: '2026-12-15T09:00:00.000Z' },
+      reminders: { useDefault: false, overrides: [
+        { method: 'popup', minutes: 420 }, { method: 'popup', minutes: 10 },
+      ] },
+    });
+    expect(restarted.suppresses(occurrence)).toBe(true);
+    expect(restarted.suppresses(next)).toBe(true);
+    await restarted.reconcile([{ ...next, title: 'Changed' }], v2, 3);
+    await restarted.alarm(async () => {});
+    expect([...provider.events.keys()]).toEqual([original]);
+    expect(provider.events.get(original).reminders.overrides).toEqual([{ method: 'popup', minutes: 420 }]);
+    await restarted.reconcile([], v2, 4);
+    await restarted.alarm(async () => {});
+    expect(provider.events.size).toBe(0);
+  });
+
+  it('recovers an ambiguous legacy delete without activating both Google paths', async () => {
+    const provider = googleStub();
+    const { link, storage, db } = database();
+    await connect(link);
+    await link.authenticated(request('PUT', { mode: 'google' }), '/google/mode', schedule);
+    await link.reconcile([occurrence], rules, 1);
+    await link.alarm(async () => {});
+    await link.reconcile([occurrence], { ...rules, v: 2 }, 2);
+    provider.loseDeleteResponse();
+    await link.alarm(async () => {});
+    const original = await googleEventId(profile, 'original:work');
+    expect([...provider.events.keys()]).toEqual([original]);
+    expect(provider.events.get(original).reminders.overrides).toEqual([]);
+    expect(db.prepare("SELECT staged_revision FROM google_jobs WHERE id='original:work'").get().staged_revision).toBeTruthy();
+    const restarted = new GoogleCalendarLink(storage, env);
+    Date.now.mockReturnValue(origin + 120_000);
+    await restarted.alarm(async () => {});
+    expect([...provider.events.keys()]).toEqual([original]);
+    expect(provider.events.get(original).reminders.overrides).toEqual([{ method: 'popup', minutes: 10 }]);
+    expect(restarted.suppresses(occurrence)).toBe(true);
+  });
+
+  it('keeps an imminent carrier active and resumes the native transition after its due time', async () => {
+    const provider = googleStub();
+    const { link } = database();
+    await connect(link);
+    await link.authenticated(request('PUT', { mode: 'google' }), '/google/mode', schedule);
+    await link.reconcile([occurrence], rules, 1);
+    await link.alarm(async () => {});
+    const due = Date.parse(occurrence.triggerAt);
+    Date.now.mockReturnValue(due - 2 * 60_000);
+    const future = { ...occurrence, id: 'later', triggerAt: '2026-12-15T03:00:00Z' };
+    await link.reconcile([occurrence, future], { ...rules, v: 2 }, 2);
+    await link.alarm(async () => {});
+    expect(link.status().error).toBe('migration_deferred');
+    expect(provider.events.size).toBe(1);
+    expect(link.suppresses(occurrence)).toBe(true);
+    Date.now.mockReturnValue(due + 31_000);
+    await link.alarm(async () => {});
+    const original = provider.events.get(await googleEventId(profile, 'original:work'));
+    expect(original.reminders.overrides).toEqual([{ method: 'popup', minutes: 0 }]);
+    expect(link.suppresses(future)).toBe(true);
   });
 
   it('automatically extends the horizon after restart and keeps hidden notification content private', async () => {
