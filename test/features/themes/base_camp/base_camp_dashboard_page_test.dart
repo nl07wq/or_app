@@ -866,7 +866,7 @@ void main() {
             .toList();
         expect(compact, hasLength(6));
         expect(compact[4].$1, isTrue);
-        await recordLamps('compact-lamps-');
+        await recordLamps('compact-lamps-$palette');
         await tester.tap(open);
         await tester.pump();
         final enlarged = [
@@ -878,7 +878,7 @@ void main() {
         expect(enlarged.map((lamp) => (lamp.active, lamp.partial)), [
           for (final i in [0, 1, 3, 4, 5, 2]) compact[i],
         ]);
-        await recordLamps('expanded-lamps-');
+        await recordLamps('expanded-lamps-$palette');
         await tester.tap(
           find.byKey(const ValueKey('base-camp-shrink-progress')),
         );
