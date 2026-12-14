@@ -66,12 +66,14 @@ jobs:
           --dart-define="OR_APP_LAST_UPDATED=${{ steps.release_metadata.outputs.last_updated }}"
           --dart-define="OR_APP_RELEASE_TITLE=${{ steps.release_metadata.outputs.title }}"
 
-      - name: Version the Flutter application shell
+      - name: Prepare the Flutter application shell
         env:
           OR_APP_RELEASE: ${{ steps.release_metadata.outputs.commit }}
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import hashlib
+          import json
           import os
 
           release = os.environ['OR_APP_RELEASE']
@@ -81,6 +83,26 @@ jobs:
               index.read_text().replace('__OR_APP_RELEASE__', release),
               encoding='utf-8',
           )
+          # Register the exact CanvasKit fallback as a web-only asset. The
+          # engine awaits this family before Dart main. Keep other glyph
+          # fallbacks on their existing provider.
+          output = Path('build/web')
+          font_asset = 'startup-fonts/roboto-v32-35b02ca2.woff2'
+          font = output / 'assets' / font_asset
+          if hashlib.sha256(font.read_bytes()).hexdigest() != (
+              '35b02ca266b79eb4996590f15817425a1ce9ebf48f84471843233ff614656bf2'
+          ):
+              raise SystemExit('Unexpected bundled CanvasKit Roboto font')
+          engine = (output / 'main.dart.js').read_bytes()
+          if b'roboto/v32/KFOmCnqEu92Fr1Me4GZLCzYlKw.woff2' not in engine:
+              raise SystemExit('Review the bundled Roboto against the current Flutter engine')
+          manifest = output / 'assets' / 'FontManifest.json'
+          families = json.loads(manifest.read_text(encoding='utf-8'))
+          if any(family['family'] == 'Roboto' for family in families):
+              raise SystemExit('Roboto is already registered in FontManifest.json')
+          families.append({'family': 'Roboto', 'fonts': [{'asset': font_asset}]})
+          manifest.write_text(json.dumps(families, separators=(',', ':')), encoding='utf-8')
+
           # Flutter's generated bootstrap owns the main entrypoint request.
           # Version only that request so new HTML and JavaScript are always a
           # matched release on GitHub Pages' short-lived static cache.

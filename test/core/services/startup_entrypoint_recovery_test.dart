@@ -131,6 +131,39 @@ void main() {
     expect(source, contains('await appRunner.runApp()'));
   });
 
+  test(
+    'web release supplies the existing CanvasKit Roboto fallback locally',
+    () {
+      final deploy = File('.github/workflows/deploy.yml').readAsStringSync();
+      final bootstrap = File('web/flutter_bootstrap.js').readAsStringSync();
+      const asset = 'startup-fonts/roboto-v32-35b02ca2.woff2';
+
+      expect(File('web/assets/$asset').readAsBytesSync().take(4), [
+        119,
+        79,
+        70,
+        50,
+      ]);
+      expect(
+        File('web/assets/startup-fonts/Roboto-LICENSE.txt').existsSync(),
+        isTrue,
+      );
+      expect(deploy, contains(asset));
+      expect(
+        deploy,
+        contains("b'roboto/v32/KFOmCnqEu92Fr1Me4GZLCzYlKw.woff2'"),
+      );
+      expect(
+        deploy,
+        contains("'family': 'Roboto', 'fonts': [{'asset': font_asset}]"),
+      );
+      expect(deploy, contains('hashlib.sha256'));
+      expect(bootstrap, contains('FontManifest'));
+      expect(bootstrap, contains('roboto-v32-35b02ca2'));
+      expect(bootstrap, isNot(contains('fontFallbackBaseUrl')));
+    },
+  );
+
   test('completed runApp timing refreshes the existing diagnostic session', () {
     final mainSource = File('lib/main.dart').readAsStringSync();
     final diagnostics = File(

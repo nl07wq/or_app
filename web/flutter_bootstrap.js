@@ -29,7 +29,7 @@ _flutter.loader.load({
     const engineResources = performance.getEntriesByType('resource')
       .filter((entry) => {
         const path = new URL(entry.name).pathname;
-        return /\/(?:canvaskit(?:\.js|\.wasm)|flutter_bootstrap\.js|main\.dart\.js|food_input_bridge\.js|or_app_push_bridge\.js)$/.test(path);
+        return /\/(?:canvaskit(?:\.js|\.wasm)|flutter_bootstrap\.js|main\.dart\.js|food_input_bridge\.js|or_app_push_bridge\.js|FontManifest\.json|roboto-v32-35b02ca2\.woff2|KFOmCnqEu92Fr1Me4GZLCzYlKw\.woff2)$/.test(path);
       })
       .slice(-16)
       .map((entry) => {
