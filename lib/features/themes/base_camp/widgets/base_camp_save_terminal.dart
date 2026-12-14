@@ -8,6 +8,7 @@ import 'package:flutter/scheduler.dart';
 import '../base_camp_presentation.dart';
 import '../base_camp_retro_theme.dart';
 import 'base_camp_crt.dart';
+import '../../../../core/services/device_settings_controller.dart';
 
 enum BaseCampSaveModule {
   status('WRITING STATUS', 'STATUS.DAT'),
@@ -32,6 +33,7 @@ class BaseCampSaveOperation {
   final ModalRoute<dynamic> route;
   BaseCampSavePhase phase = BaseCampSavePhase.writing;
   Timer? _hold;
+  bool _popped = false;
 
   static _SaveSignal _for(BuildContext context, BaseCampSaveModule module) {
     final navigator = Navigator.of(context);
@@ -62,6 +64,9 @@ class BaseCampSaveOperation {
               current.phase != BaseCampSavePhase.restoring) {
             current._hold?.cancel();
             signal.value = null;
+          } else if (current != null && identical(current.route, route)) {
+            current._popped = true;
+            signal.changed();
           }
         }),
       );
@@ -114,53 +119,139 @@ Widget baseCampSaveTitle(
     ? BaseCampSaveTerminal(module: module, title: title)
     : title;
 
-class BaseCampSaveTerminal extends StatelessWidget {
+class BaseCampSaveTerminal extends StatefulWidget {
   const BaseCampSaveTerminal({
     super.key,
     required this.module,
     required this.title,
     this.idleOnly = false,
   });
+
   final BaseCampSaveModule module;
   final Widget title;
+  // Training's centered flexible-space title shares the route with the owner
+  // in AppBar.title, so it must never create a second portal.
   final bool idleOnly;
 
   @override
-  Widget build(BuildContext context) {
-    final current = ModalRoute.isCurrentOf(context) == true;
-    final route = ModalRoute.of(context);
-    Widget terminal(BuildContext context) => ValueListenableBuilder(
-      valueListenable: BaseCampSaveOperation._for(context, module),
-      builder: (context, operation, _) {
-        if (!current ||
-            route?.animation?.status == AnimationStatus.reverse ||
-            operation == null ||
-            (!identical(operation.route, route) &&
-                (operation.route.isActive ||
-                    (operation.phase != BaseCampSavePhase.complete &&
-                        operation.phase != BaseCampSavePhase.restoring)))) {
-          return title;
-        }
-        if (idleOnly && operation.phase != BaseCampSavePhase.restoring) {
-          return const SizedBox.shrink();
-        }
-        return _SavePhaseDisplay(
-          key: ValueKey((operation, operation.phase)),
-          module: module,
-          phase: operation.phase,
-          title: title,
-        );
-      },
-    );
+  State<BaseCampSaveTerminal> createState() => _BaseCampSaveTerminalState();
+}
 
-    if (route?.animation case final Animation<double> animation
-        when animation.isAnimating) {
-      return AnimatedBuilder(
-        animation: animation,
-        builder: (context, _) => terminal(context),
-      );
+class _BaseCampSaveTerminalState extends State<BaseCampSaveTerminal> {
+  final _portal = OverlayPortalController();
+  _SaveSignal? _signal;
+  ModalRoute<dynamic>? _route;
+  Animation<double>? _animation;
+  bool _baseCamp = false;
+  bool _queued = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    ModalRoute.isCurrentOf(context);
+    _baseCamp = BaseCampPresentation.isActive(context);
+    _route = ModalRoute.of(context);
+    // Secondary animation notifies the surviving route when the covering
+    // route finishes its outgoing transition.
+    final animation = _route?.secondaryAnimation;
+    if (!identical(_animation, animation)) {
+      _animation?.removeStatusListener(_statusChanged);
+      _animation = animation;
+      _animation?.addStatusListener(_statusChanged);
     }
-    return terminal(context);
+    _bind();
+  }
+
+  @override
+  void didUpdateWidget(BaseCampSaveTerminal oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _bind();
+  }
+
+  void _bind() {
+    final signal = widget.idleOnly
+        ? null
+        : BaseCampSaveOperation._for(context, widget.module);
+    if (!identical(_signal, signal)) {
+      _signal = signal;
+    }
+    _updatePortal();
+  }
+
+  void _statusChanged(AnimationStatus _) {
+    if (mounted) setState(() {});
+  }
+
+  bool _shouldShow(BaseCampSaveOperation? operation) {
+    if (!_baseCamp ||
+        _route?.isCurrent != true ||
+        _route?.animation?.status == AnimationStatus.reverse ||
+        operation == null ||
+        operation.phase == BaseCampSavePhase.restoring) {
+      return false;
+    }
+    return identical(operation.route, _route) ||
+        ((operation._popped ||
+                !operation.route.isActive ||
+                operation.route.animation?.status == AnimationStatus.reverse) &&
+            operation.phase == BaseCampSavePhase.complete);
+  }
+
+  void _updatePortal() {
+    // Navigation and operation notifications can arrive during build.
+    if (_queued) return;
+    _queued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _queued = false;
+      if (!mounted) return;
+      final visible = _signal != null;
+      if (visible == _portal.isShowing) return;
+      if (visible) {
+        _portal.show();
+      } else {
+        _portal.hide();
+      }
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  @override
+  void dispose() {
+    _animation?.removeStatusListener(_statusChanged);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final signal = _signal;
+    if (signal == null) return widget.title;
+    return OverlayPortal(
+      controller: _portal,
+      overlayChildBuilder: (context) => ValueListenableBuilder(
+        valueListenable: signal,
+        builder: (context, operation, _) {
+          if (!_shouldShow(operation)) return const SizedBox.shrink();
+          return IgnorePointer(
+            child: SafeArea(
+              minimum: const EdgeInsets.all(16),
+              child: Align(
+                alignment: const Alignment(0, .36),
+                child: ValueListenableBuilder(
+                  valueListenable: DeviceSettingsController.instance,
+                  builder: (context, settings, _) => _SavePhaseDisplay(
+                    key: ValueKey((operation, operation!.phase)),
+                    module: widget.module,
+                    phase: operation.phase,
+                    negative: settings.baseCampLcdNegative,
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+      child: widget.title,
+    );
   }
 }
 
@@ -169,11 +260,11 @@ class _SavePhaseDisplay extends StatefulWidget {
     super.key,
     required this.module,
     required this.phase,
-    required this.title,
+    required this.negative,
   });
   final BaseCampSaveModule module;
   final BaseCampSavePhase phase;
-  final Widget title;
+  final bool negative;
 
   @override
   State<_SavePhaseDisplay> createState() => _SavePhaseDisplayState();
@@ -197,9 +288,6 @@ class _SavePhaseDisplayState extends State<_SavePhaseDisplay>
     _ticker = createTicker((duration) {
       final time = _offset + duration.inMilliseconds;
       _elapsed.value = time < 100 ? time : time ~/ 10 * 10;
-      if (widget.phase == BaseCampSavePhase.restoring && time >= 100) {
-        _ticker.stop();
-      }
     });
   }
 
@@ -222,7 +310,7 @@ class _SavePhaseDisplayState extends State<_SavePhaseDisplay>
   void _sync() {
     final animated = switch (widget.phase) {
       BaseCampSavePhase.writing || BaseCampSavePhase.verifying => true,
-      BaseCampSavePhase.restoring => _elapsed.value < 100,
+
       _ => false,
     };
     if (!_reduced && _foreground && _tickerEnabled && animated) {
@@ -245,22 +333,14 @@ class _SavePhaseDisplayState extends State<_SavePhaseDisplay>
 
   @override
   Widget build(BuildContext context) {
-    if (widget.phase == BaseCampSavePhase.restoring) {
-      if (_reduced) return widget.title;
-      return ValueListenableBuilder(
-        valueListenable: _elapsed,
-        child: widget.title,
-        builder: (_, elapsed, child) =>
-            ClipRect(clipper: _TitleReveal(elapsed), child: child),
-      );
-    }
     final label = BaseCampSavePainter.label(widget.module, widget.phase);
     return Semantics(
       liveRegion: true,
       label: label,
       child: SizedBox(
-        height: 52,
-        width: double.infinity,
+        height: 96,
+        width: 328,
+        key: const ValueKey('base-camp-save-overlay'),
         child: RepaintBoundary(
           child: CustomPaint(
             painter: BaseCampSavePainter(
@@ -268,6 +348,7 @@ class _SavePhaseDisplayState extends State<_SavePhaseDisplay>
               widget.phase,
               _elapsed,
               reducedMotion: _reduced,
+              negative: widget.negative,
             ),
           ),
         ),
@@ -276,34 +357,19 @@ class _SavePhaseDisplayState extends State<_SavePhaseDisplay>
   }
 }
 
-class _TitleReveal extends CustomClipper<Rect> {
-  const _TitleReveal(this.elapsed);
-  final int elapsed;
-
-  @override
-  Rect getClip(Size size) => Rect.fromLTWH(
-    0,
-    0,
-    size.width,
-    size.height * (elapsed / 100).clamp(0, 1),
-  );
-
-  @override
-  bool shouldReclip(_TitleReveal oldClipper) => elapsed != oldClipper.elapsed;
-}
-
 class BaseCampSavePainter extends CustomPainter {
   BaseCampSavePainter(
     this.module,
     this.phase,
     this.elapsed, {
     this.reducedMotion = false,
+    this.negative = false,
   }) : super(repaint: elapsed);
 
   final BaseCampSaveModule module;
   final BaseCampSavePhase phase;
   final ValueListenable<int> elapsed;
-  final bool reducedMotion;
+  final bool reducedMotion, negative;
 
   static final _floppy = Path()
     ..moveTo(6, 4)
@@ -326,7 +392,7 @@ class BaseCampSavePainter extends CustomPainter {
     ..lineTo(32, 35)
     ..moveTo(16, 40)
     ..lineTo(32, 40);
-  static final _text = <(String, double), TextPainter>{};
+  static final _text = <(String, double, Color), TextPainter>{};
 
   static String label(BaseCampSaveModule module, BaseCampSavePhase phase) =>
       switch (phase) {
@@ -342,23 +408,24 @@ class BaseCampSavePainter extends CustomPainter {
     String value,
     double size,
     double x,
-    double baseline, {
+    double baseline,
+    Color ink, {
     bool right = false,
   }) {
     final text = _text.putIfAbsent(
-      (value, size),
+      (value, size, ink),
       () => TextPainter(
         text: TextSpan(
           text: value,
           style: TextStyle(
             fontFamily: baseCampPixelFontFamily,
-            color: BaseCampCrt.phosphor,
+            color: ink,
             fontSize: size,
           ),
         ),
         textDirection: TextDirection.ltr,
         maxLines: 1,
-      )..layout(maxWidth: 257),
+      )..layout(),
     );
     text.paint(
       canvas,
@@ -370,12 +437,12 @@ class BaseCampSavePainter extends CustomPainter {
     );
   }
 
-  static Rect _block(int j) => Rect.fromLTWH(52.0 + 13 * j, 19, 10, 10);
+  static Rect _block(int j) => Rect.fromLTWH(102.0 + 10 * j, 51, 7, 9);
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
-    const design = Size(320, 52);
+    const design = Size(328, 96);
     final scale = math.min(
       size.width / design.width,
       size.height / design.height,
@@ -386,72 +453,125 @@ class BaseCampSavePainter extends CustomPainter {
         phase == BaseCampSavePhase.verifying;
     final complete = phase == BaseCampSavePhase.complete;
     final failed = phase == BaseCampSavePhase.error;
-    const ink = BaseCampCrt.phosphor;
-    final reveal = phase == BaseCampSavePhase.writing && !reducedMotion
-        ? (time / 100).clamp(0.0, 1.0)
-        : 1.0;
+    final ink = negative ? BaseCampCrt.phosphor : const Color(0xff34452d);
+    final screen = negative ? BaseCampCrt.background : const Color(0xffa4b58c);
+    final pending = negative ? BaseCampCrt.highlight : const Color(0xff466a34);
+    final inert = negative ? BaseCampCrt.inactive : const Color(0xff7c9068);
+    final accent = failed
+        ? (negative ? BaseCampCrt.error : const Color(0xff752e1e))
+        : pending;
     canvas.save();
     canvas.translate(
-      (size.width - 320 * scale) / 2,
-      (size.height - 52 * scale) / 2,
+      (size.width - design.width * scale) / 2,
+      (size.height - design.height * scale) / 2,
     );
     canvas.scale(scale);
-    canvas.clipRect(Rect.fromLTWH(0, 0, 320, 52 * reveal));
-    canvas.drawRect(
-      Offset.zero & design,
-      Paint()..color = BaseCampCrt.background,
+    final body = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(3, 4, 322, 84),
+      const Radius.circular(11),
     );
+    canvas.drawShadow(Path()..addRRect(body), Colors.black, 5, false);
+    canvas.drawRRect(body, Paint()..color = const Color(0xff292f20));
+    canvas.drawRRect(
+      body,
+      Paint()
+        ..color = const Color(0xff858d68)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2,
+    );
+    for (final point in const [
+      Offset(12, 13),
+      Offset(316, 13),
+      Offset(12, 79),
+      Offset(316, 79),
+    ]) {
+      canvas.drawCircle(point, 1.6, Paint()..color = const Color(0xff9ba482));
+    }
+
+    const bay = Rect.fromLTWH(16, 18, 65, 55);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(bay, const Radius.circular(5)),
+      Paint()..color = const Color(0xff111a11),
+    );
+    canvas.drawRect(
+      const Rect.fromLTWH(57, 25, 12, 41),
+      Paint()..color = const Color(0xff36442a),
+    );
+    final slide = reducedMotion || !busy || phase == BaseCampSavePhase.verifying
+        ? 0.0
+        : 9 * (1 - (time / 190).clamp(0.0, 1.0));
+    canvas.save();
+    canvas.clipRect(bay);
+    canvas.translate(31 - slide, 26);
+    canvas.scale(.82);
     canvas.drawPath(
       _floppy,
       Paint()
-        ..color = ink
+        ..color = failed ? BaseCampCrt.error : BaseCampCrt.phosphor
         ..strokeWidth = 2
         ..style = PaintingStyle.stroke
         ..isAntiAlias = false,
     );
+    canvas.restore();
     canvas.drawRect(
-      const Rect.fromLTWH(37, 41, 3, 3),
+      const Rect.fromLTWH(70, 64, 4, 4),
       Paint()
-        ..color = complete || busy && (reducedMotion || time ~/ 90 % 2 == 0)
+        ..color = failed
+            ? BaseCampCrt.error
+            : complete || busy && (reducedMotion || time ~/ 90 % 2 == 0)
             ? BaseCampCrt.highlight
             : BaseCampCrt.inactive,
     );
+
+    const surface = Rect.fromLTWH(95, 19, 214, 54);
+    final bezel = RRect.fromRectAndRadius(
+      surface.inflate(4),
+      const Radius.circular(6),
+    );
+    canvas.drawRRect(bezel, Paint()..color = const Color(0xff0e160c));
+    canvas.save();
+    canvas.clipRRect(
+      RRect.fromRectAndRadius(surface, const Radius.circular(3)),
+    );
+    canvas.drawRect(surface, Paint()..color = screen);
     final position = reducedMotion ? 0 : time ~/ 50 % 20;
     for (var j = 0; j < 20; j++) {
-      final color = complete
+      final color = failed
+          ? accent
+          : complete
           ? ink
-          : failed
-          ? BaseCampCrt.error
           : switch ((position - j + 20) % 20) {
-              0 => BaseCampCrt.highlight,
+              0 => accent,
               1 => ink,
-              2 => ink.withValues(alpha: .55),
-              3 => ink.withValues(alpha: .20),
-              _ => BaseCampCrt.inactive,
+              2 => Color.lerp(inert, ink, .55)!,
+              3 => Color.lerp(inert, ink, .20)!,
+              _ => inert,
             };
       canvas.drawRect(_block(j), Paint()..color = color);
     }
     if (busy && !reducedMotion) {
-      BaseCampCrt.trail(canvas, time, (past) => _block(past ~/ 50 % 20));
-      BaseCampCrt.pixel(canvas, _block(position), core: BaseCampCrt.highlight);
+      final x = surface.left + time % 650 / 650 * surface.width;
+      canvas.drawRect(
+        Rect.fromLTWH(x, surface.top, 2, surface.height),
+        Paint()..color = accent.withValues(alpha: .18),
+      );
     }
-    _line(canvas, label(module, phase), 10, 52, 13);
-    _line(canvas, module.file, 8, 52, 43);
-    _line(
-      canvas,
-      complete
-          ? 'OK'
-          : failed
-          ? 'ERR'
-          : phase == BaseCampSavePhase.verifying
-          ? 'CHECK'
-          : '',
-      8,
-      309,
-      43,
-      right: true,
-    );
-    BaseCampCrt.scanlines(canvas, design);
+    final title = phase == BaseCampSavePhase.writing
+        ? 'SAVING DATA'
+        : label(module, phase);
+    _line(canvas, title, 11, 103, 38, failed ? accent : ink);
+    _line(canvas, module.file, 8, 103, 68, ink);
+    final result = complete
+        ? 'OK'
+        : failed
+        ? 'ERR'
+        : phase == BaseCampSavePhase.verifying
+        ? 'CHECK'
+        : 'WRITE';
+    _line(canvas, result, 8, 301, 68, failed ? accent : ink, right: true);
+    canvas.translate(surface.left, surface.top);
+    BaseCampCrt.scanlines(canvas, surface.size);
+    canvas.restore();
     canvas.restore();
   }
 
@@ -460,5 +580,6 @@ class BaseCampSavePainter extends CustomPainter {
       oldDelegate.phase != phase ||
       oldDelegate.module != module ||
       oldDelegate.elapsed != elapsed ||
-      oldDelegate.reducedMotion != reducedMotion;
+      oldDelegate.reducedMotion != reducedMotion ||
+      oldDelegate.negative != negative;
 }

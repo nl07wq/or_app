@@ -29,6 +29,8 @@ import '../../core/widgets/operation_card.dart';
 import '../../core/widgets/section_header.dart';
 import '../../core/state/app_initialization_state.dart';
 import '../repositories/app_repository_container.dart';
+import '../../core/services/device_settings_controller.dart';
+import '../themes/base_camp/base_camp_presentation.dart';
 import 'food_catalog_page.dart';
 import 'models/daily_meal_v2_models.dart';
 import 'models/food_catalog_models.dart';
@@ -58,6 +60,7 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
   Map<String, FoodRecipeDefinition> _recipeEntries = const {};
   Map<String, String> _catalogRegistrationByItem = const {};
   final Set<String> _registrationInProgress = <String>{};
+  final Set<String> _registeredHere = <String>{};
   Object? _loadError;
 
   @override
@@ -341,22 +344,12 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
                         "  C ${FoodNutritionFormatter.macro(item.totalCarbohydrate)}",
                       ),
                     ),
-                    if (!appInitializationController.value.isReadOnly &&
-                        !_hasActiveCatalogRegistration(registrationKey))
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton.icon(
-                          onPressed:
-                              _registrationInProgress.contains(registrationKey)
-                              ? null
-                              : () => _addLegacyItemToCatalog(
-                                  item,
-                                  registrationKey,
-                                ),
-                          icon: const Icon(Icons.add_business),
-                          label: const Text('ADD TO FOOD DATABASE'),
-                        ).actionableFeedback(),
-                      ),
+                    _catalogAction(
+                      context,
+                      registrationKey,
+                      onPressed: () =>
+                          _addLegacyItemToCatalog(item, registrationKey),
+                    ),
                   ],
                 );
               }),
@@ -379,42 +372,52 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
     FoodItem item,
     String registrationKey,
   ) async {
-    if (!AppRepositoryRegistry.hasContainer) return;
-    setState(() => _registrationInProgress.add(registrationKey));
-    final saved = await Navigator.push<FoodCatalogEntry>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => FoodCatalogEditorPage(
-          repository: AppRepositoryRegistry.container.foodCatalog,
-          draft: FoodCatalogDraft(
-            name: item.name,
-            baseQuantity: FoodQuantityDefinition(
-              value: item.baseAmount ?? 1,
-              unit: item.baseUnit == FoodBaseUnit.ml
-                  ? FoodQuantityUnit.milliliter
-                  : item.baseUnit == FoodBaseUnit.g
-                  ? FoodQuantityUnit.gram
-                  : FoodQuantityUnit.serving,
-            ),
-            nutrition: NutritionSnapshot(
-              calories: item.calories.toDouble(),
-              protein: item.protein,
-              fat: item.fat,
-              carbohydrate: item.carbohydrate,
+    if (!AppRepositoryRegistry.hasContainer ||
+        _hasActiveCatalogRegistration(registrationKey) ||
+        !_registrationInProgress.add(registrationKey)) {
+      return;
+    }
+    setState(() {});
+    try {
+      final saved = await Navigator.push<FoodCatalogEntry>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => FoodCatalogEditorPage(
+            repository: AppRepositoryRegistry.container.foodCatalog,
+            draft: FoodCatalogDraft(
+              name: item.name,
+              baseQuantity: FoodQuantityDefinition(
+                value: item.baseAmount ?? 1,
+                unit: item.baseUnit == FoodBaseUnit.ml
+                    ? FoodQuantityUnit.milliliter
+                    : item.baseUnit == FoodBaseUnit.g
+                    ? FoodQuantityUnit.gram
+                    : FoodQuantityUnit.serving,
+              ),
+              nutrition: NutritionSnapshot(
+                calories: item.calories.toDouble(),
+                protein: item.protein,
+                fat: item.fat,
+                carbohydrate: item.carbohydrate,
+              ),
             ),
           ),
         ),
-      ),
-    );
-    if (saved != null) {
-      await FoodHistoryCatalogRegistrationStore.link(
-        recordItemKey: registrationKey,
-        catalogId: saved.foodId,
       );
-      await _loadRecords(showLoading: false);
-    }
-    if (mounted) {
-      setState(() => _registrationInProgress.remove(registrationKey));
+      if (saved != null) {
+        await FoodHistoryCatalogRegistrationStore.link(
+          recordItemKey: registrationKey,
+          catalogId: saved.foodId,
+        );
+        if (mounted) {
+          _registeredHere.add(registrationKey);
+          await _loadRecords(showLoading: false);
+        }
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _registrationInProgress.remove(registrationKey));
+      }
     }
   }
 
@@ -516,35 +519,107 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
                 ),
                 isThreeLine: true,
               ),
-              if (!appInitializationController.value.isReadOnly &&
-                  !_hasActiveMasterReference(item) &&
-                  !_hasActiveCatalogRegistration(
-                    FoodHistoryCatalogRegistrationStore.v2ItemKey(
-                      meal.mealId,
-                      item.mealItemId,
-                    ),
-                  ))
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton.icon(
-                    onPressed:
-                        _registrationInProgress.contains(
-                          FoodHistoryCatalogRegistrationStore.v2ItemKey(
-                            meal.mealId,
-                            item.mealItemId,
-                          ),
-                        )
-                        ? null
-                        : () => _addV2ItemToCatalog(meal.mealId, item),
-                    icon: const Icon(Icons.add_business),
-                    label: const Text('ADD TO FOOD DATABASE'),
-                  ).actionableFeedback(),
+              _catalogAction(
+                context,
+                FoodHistoryCatalogRegistrationStore.v2ItemKey(
+                  meal.mealId,
+                  item.mealItemId,
                 ),
+                hasMaster: _hasActiveMasterReference(item),
+                onPressed: () => _addV2ItemToCatalog(meal.mealId, item),
+              ),
             ],
           ],
         ),
       ),
     ).actionableFeedback();
+  }
+
+  Widget _catalogAction(
+    BuildContext context,
+    String registrationKey, {
+    bool hasMaster = false,
+    required VoidCallback onPressed,
+  }) {
+    final baseCamp = BaseCampPresentation.isActive(context);
+    final linked = _hasActiveCatalogRegistration(registrationKey);
+    final justRegistered =
+        baseCamp && linked && _registeredHere.contains(registrationKey);
+    if (appInitializationController.value.isReadOnly ||
+        hasMaster ||
+        linked && !justRegistered) {
+      return const SizedBox.shrink();
+    }
+    final pending = _registrationInProgress.contains(registrationKey);
+    if (!baseCamp) {
+      return Align(
+        alignment: Alignment.centerRight,
+        child: TextButton.icon(
+          onPressed: pending ? null : onPressed,
+          icon: const Icon(Icons.add_business),
+          label: const Text('ADD TO FOOD DATABASE'),
+        ).actionableFeedback(),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 6, bottom: 10),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: ValueListenableBuilder(
+          valueListenable: DeviceSettingsController.instance,
+          builder: (context, settings, _) {
+            final inverted = settings.baseCampLcdNegative;
+            final ink = inverted || justRegistered
+                ? const Color(0xffd0e4ba)
+                : const Color(0xfff0f4df);
+            final background = justRegistered
+                ? (inverted ? const Color(0xff35492b) : const Color(0xff425638))
+                : (inverted
+                      ? const Color(0xff202b1b)
+                      : const Color(0xff5b6d4a));
+            final border = inverted
+                ? const Color(0xff80956c)
+                : const Color(0xff344729);
+            final label = justRegistered
+                ? 'REGISTERED'
+                : 'ADD TO FOOD DATABASE';
+            return OutlinedButton.icon(
+              key: ValueKey('food-catalog-registration-$registrationKey'),
+              onPressed: pending || justRegistered ? null : onPressed,
+              icon: Icon(justRegistered ? Icons.check : Icons.add, size: 16),
+              label: Text(
+                label,
+                textAlign: TextAlign.center,
+                style: Theme.of(
+                  context,
+                ).textTheme.labelSmall?.copyWith(fontSize: 10, height: 1.45),
+              ),
+              style: ButtonStyle(
+                minimumSize: const WidgetStatePropertyAll(Size(208, 44)),
+                padding: const WidgetStatePropertyAll(
+                  EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                ),
+                foregroundColor: WidgetStatePropertyAll(ink),
+                iconColor: WidgetStatePropertyAll(ink),
+                backgroundColor: WidgetStateProperty.resolveWith(
+                  (states) => states.contains(WidgetState.pressed)
+                      ? Color.lerp(background, Colors.black, .18)
+                      : background,
+                ),
+                side: WidgetStatePropertyAll(
+                  BorderSide(color: border, width: 1.5),
+                ),
+                shape: WidgetStatePropertyAll(
+                  RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                ),
+              ),
+            ).actionableFeedback();
+          },
+        ),
+      ),
+    );
   }
 
   bool _hasActiveMasterReference(DailyMealItemSnapshot item) {
@@ -577,31 +652,41 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
       mealId,
       item.mealItemId,
     );
-    setState(() => _registrationInProgress.add(registrationKey));
-    final saved = await Navigator.push<FoodCatalogEntry>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => FoodCatalogEditorPage(
-          repository: AppRepositoryRegistry.container.foodCatalog,
-          draft: FoodCatalogDraft(
-            name: item.nameSnapshot,
-            category: item.category ?? FoodCatalogCategory.preparedFood,
-            baseQuantity: item.quantity,
-            nutrition: item.nutritionPerBase,
-            memo: item.memo,
+    if (_hasActiveCatalogRegistration(registrationKey) ||
+        !_registrationInProgress.add(registrationKey)) {
+      return;
+    }
+    setState(() {});
+    try {
+      final saved = await Navigator.push<FoodCatalogEntry>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => FoodCatalogEditorPage(
+            repository: AppRepositoryRegistry.container.foodCatalog,
+            draft: FoodCatalogDraft(
+              name: item.nameSnapshot,
+              category: item.category ?? FoodCatalogCategory.preparedFood,
+              baseQuantity: item.quantity,
+              nutrition: item.nutritionPerBase,
+              memo: item.memo,
+            ),
           ),
         ),
-      ),
-    );
-    if (saved != null) {
-      await FoodHistoryCatalogRegistrationStore.link(
-        recordItemKey: registrationKey,
-        catalogId: saved.foodId,
       );
-      await _loadRecords(showLoading: false);
-    }
-    if (mounted) {
-      setState(() => _registrationInProgress.remove(registrationKey));
+      if (saved != null) {
+        await FoodHistoryCatalogRegistrationStore.link(
+          recordItemKey: registrationKey,
+          catalogId: saved.foodId,
+        );
+        if (mounted) {
+          _registeredHere.add(registrationKey);
+          await _loadRecords(showLoading: false);
+        }
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _registrationInProgress.remove(registrationKey));
+      }
     }
   }
 

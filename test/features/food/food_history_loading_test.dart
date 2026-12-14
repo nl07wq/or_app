@@ -1,3 +1,7 @@
+import 'package:or_app/features/themes/base_camp/base_camp_retro_theme.dart';
+import 'package:or_app/core/services/device_settings_controller.dart';
+import 'package:or_app/features/food/food_catalog_page.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -27,6 +31,7 @@ void main() {
   late AppInitializationController controller;
 
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     database = FakeIndexedDbDatabase();
     controller = AppInitializationController()..markReady();
     AppRepositoryRegistry.beginStartup(controller: controller);
@@ -52,11 +57,7 @@ void main() {
         home: Scaffold(
           body: SizedBox(
             width: 68,
-            child: Center(
-              child: NutritionStatusBadge(
-                status: 'ON TRACK',
-              ),
-            ),
+            child: Center(child: NutritionStatusBadge(status: 'ON TRACK')),
           ),
         ),
       ),
@@ -114,6 +115,8 @@ void main() {
   testWidgets('mixed v1 and v2 history is grouped by operation date', (
     tester,
   ) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1200));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     _seed(
       database,
       _meal(id: 'current-water', date: '2026-09-01', waterMl: 500),
@@ -352,6 +355,80 @@ void main() {
       isNotNull,
     );
   });
+
+  testWidgets(
+    'BASE CAMP catalog CTA registers once and shows a disabled result',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final settings = DeviceSettingsController.instance;
+      final old = settings.value;
+      addTearDown(() => settings.update(old));
+      final linked = _catalog(FoodVisualKey.meat);
+      database.seed(
+        IndexedDbStoreNames.foodCatalogRecords,
+        linked.foodId,
+        linked.toJson(),
+      );
+      _seedV2(
+        database,
+        foodReferenceId: linked.foodId,
+        name: 'Already registered',
+      );
+      _seed(database, _meal(id: 'legacy-cta', date: '2026-07-25'));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: BaseCampRetroTheme.apply(ThemeData.dark()),
+          home: const FoodHistoryPage(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final action = find.widgetWithText(
+        OutlinedButton,
+        'ADD TO FOOD DATABASE',
+      );
+      await tester.ensureVisible(action);
+      expect(action, findsOneWidget);
+      final original = tester.getSize(action);
+      expect(original.height, greaterThanOrEqualTo(44));
+      settings.update(
+        old.copyWith(baseCampLcdNegative: !old.baseCampLcdNegative),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getSize(action), original);
+      final pressed = tester.widget<OutlinedButton>(action).onPressed!;
+      pressed();
+      pressed();
+      await tester.pumpAndSettle();
+      expect(find.byType(FoodCatalogEditorPage), findsOneWidget);
+      final save = find.text('SAVE');
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(find.byType(FoodCatalogEditorPage), findsNothing);
+      expect(find.text('ADD TO FOOD DATABASE'), findsNothing);
+      final registered = find.widgetWithText(OutlinedButton, 'REGISTERED');
+      expect(registered, findsOneWidget);
+      expect(tester.widget<OutlinedButton>(registered).onPressed, isNull);
+      expect(
+        await AppRepositoryRegistry.container.foodCatalog.list(),
+        hasLength(2),
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: BaseCampRetroTheme.apply(ThemeData.dark()),
+          home: const FoodHistoryPage(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('ADD TO FOOD DATABASE'), findsNothing);
+      expect(find.text('REGISTERED'), findsNothing);
+    },
+  );
 
   testWidgets('archived Food Master linkage exposes add action', (
     tester,

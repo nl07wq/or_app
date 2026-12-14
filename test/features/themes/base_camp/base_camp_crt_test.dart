@@ -12,6 +12,7 @@ import 'package:or_app/features/themes/base_camp/widgets/base_camp_communication
 import 'package:or_app/features/themes/base_camp/widgets/base_camp_crt.dart';
 import 'package:or_app/features/themes/base_camp/widgets/base_camp_save_terminal.dart';
 import 'package:or_app/core/state/app_initialization_state.dart';
+import 'package:or_app/core/services/device_settings_controller.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -53,9 +54,12 @@ void main() {
         addTearDown(tester.view.resetDevicePixelRatio);
         late BuildContext route;
         final key = GlobalKey();
+        final boundary = GlobalKey();
         await tester.pumpWidget(
           MaterialApp(
             theme: BaseCampRetroTheme.apply(ThemeData.dark()),
+            builder: (context, child) =>
+                RepaintBoundary(key: boundary, child: child),
             home: BaseCampPresentation(
               screen: BaseCampScreen.food,
               child: Builder(
@@ -83,34 +87,51 @@ void main() {
         final second = BaseCampSaveOperation.begin(route, module)!;
         first.complete();
         await tester.pump();
+        await tester.pump();
         expect(find.bySemanticsLabel(module.writing), findsOneWidget);
+        expect(find.text('EXISTING TITLE'), findsOneWidget);
+        final panel = find.byKey(const ValueKey('base-camp-save-overlay'));
+        final rect = tester.getRect(panel);
+        expect(rect.center.dy, greaterThan(320));
+        expect(rect.center.dy, lessThan(512));
+        expect(rect.left, greaterThanOrEqualTo(16));
+        expect(rect.right, lessThanOrEqualTo(304));
+        expect(
+          find.ancestor(of: panel, matching: find.byType(IgnorePointer)),
+          findsWidgets,
+        );
         var prior = 0;
         for (final time in [100, 250, 500]) {
           await tester.pump(Duration(milliseconds: time - prior));
-          await _capture(tester, key, '${module.name}-writing-$time');
+          await _capture(tester, boundary, '${module.name}-writing-$time');
           prior = time;
         }
         second.verifying();
         await tester.pump();
         expect(find.bySemanticsLabel('VERIFYING DATA'), findsOneWidget);
-        await _capture(tester, key, '${module.name}-verifying');
+        await _capture(tester, boundary, '${module.name}-verifying');
         second.complete();
         await tester.pump();
         expect(find.bySemanticsLabel('WRITE COMPLETE'), findsOneWidget);
-        await _capture(tester, key, '${module.name}-complete-0');
+        await _capture(tester, boundary, '${module.name}-complete-0');
         await tester.pump(const Duration(milliseconds: 325));
-        await _capture(tester, key, '${module.name}-complete-325');
+        await _capture(tester, boundary, '${module.name}-complete-325');
         await tester.pump(const Duration(milliseconds: 324));
-        await _capture(tester, key, '${module.name}-complete-650-boundary');
+        await _capture(
+          tester,
+          boundary,
+          '${module.name}-complete-650-boundary',
+        );
         await tester.pump(const Duration(milliseconds: 1));
         await tester.pump(const Duration(milliseconds: 100));
         expect(find.text('EXISTING TITLE'), findsOneWidget);
-        await _capture(tester, key, '${module.name}-idle');
+        await _capture(tester, boundary, '${module.name}-idle');
         final third = BaseCampSaveOperation.begin(route, module)!..fail();
+        await tester.pump();
         await tester.pump();
         expect(third.phase, BaseCampSavePhase.error);
         expect(find.bySemanticsLabel('WRITE ERROR'), findsOneWidget);
-        await _capture(tester, key, '${module.name}-error');
+        await _capture(tester, boundary, '${module.name}-error');
         await tester.pump(const Duration(milliseconds: 1000));
         expect(find.text('EXISTING TITLE'), findsOneWidget);
         expect(tester.takeException(), isNull);
@@ -134,8 +155,12 @@ void main() {
                 ),
                 body: TextButton(
                   onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => BaseCampPresentation(
+                    PageRouteBuilder<void>(
+                      transitionDuration: const Duration(milliseconds: 220),
+                      reverseTransitionDuration: const Duration(
+                        milliseconds: 220,
+                      ),
+                      pageBuilder: (_, _, _) => BaseCampPresentation(
                         screen: BaseCampScreen.food,
                         child: Builder(
                           builder: (context) {
@@ -167,12 +192,79 @@ void main() {
       write.complete();
       Navigator.pop(editor);
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 310));
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pump();
+      expect(find.text('EDIT FOOD'), findsNothing);
       expect(find.bySemanticsLabel('WRITE COMPLETE'), findsOneWidget);
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.text('FOOD'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'reduced motion keeps one static overlay and recolors it under INV',
+    (tester) async {
+      late BuildContext route;
+      final old = DeviceSettingsController.instance.value;
+      addTearDown(() => DeviceSettingsController.instance.update(old));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: BaseCampRetroTheme.apply(ThemeData.dark()),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: true),
+            child: child!,
+          ),
+          home: Builder(
+            builder: (context) {
+              route = context;
+              return Scaffold(
+                appBar: AppBar(
+                  title: baseCampSaveTitle(
+                    context,
+                    BaseCampSaveModule.training,
+                    const Text('TRAINING'),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      final operation = BaseCampSaveOperation.begin(
+        route,
+        BaseCampSaveModule.training,
+      )!;
+      await tester.pump();
+      await tester.pump();
+      final panel = find.byKey(const ValueKey('base-camp-save-overlay'));
+      BaseCampSavePainter painter() =>
+          tester
+                  .widget<CustomPaint>(
+                    find.descendant(
+                      of: panel,
+                      matching: find.byType(CustomPaint),
+                    ),
+                  )
+                  .painter!
+              as BaseCampSavePainter;
+      expect(panel, findsOneWidget);
+      expect(painter().reducedMotion, isTrue);
+      final before = tester.getRect(panel);
+      DeviceSettingsController.instance.update(
+        old.copyWith(baseCampLcdNegative: !old.baseCampLcdNegative),
+      );
+      await tester.pump();
+      expect(painter().negative, !old.baseCampLcdNegative);
+      expect(tester.getRect(panel), before);
+      operation.fail();
+      await tester.pump();
+      expect(find.bySemanticsLabel('WRITE ERROR'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 1000));
+      await tester.pump();
+      expect(panel, findsNothing);
+      expect(tester.binding.transientCallbackCount, 0);
     },
   );
 
