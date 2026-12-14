@@ -91,11 +91,7 @@ void main() {
         expect(find.bySemanticsLabel(module.writing), findsOneWidget);
         expect(find.text('EXISTING TITLE'), findsOneWidget);
         final panel = find.byKey(const ValueKey('base-camp-save-overlay'));
-        final rect = tester.getRect(panel);
-        expect(rect.center.dy, greaterThan(320));
-        expect(rect.center.dy, lessThan(512));
-        expect(rect.left, greaterThanOrEqualTo(16));
-        expect(rect.right, lessThanOrEqualTo(304));
+        expect(tester.getRect(panel), const Rect.fromLTWH(12, 532, 296, 96));
         expect(
           find.ancestor(of: panel, matching: find.byType(IgnorePointer)),
           findsWidgets,
@@ -109,10 +105,12 @@ void main() {
         second.verifying();
         await tester.pump();
         expect(find.bySemanticsLabel('VERIFYING DATA'), findsOneWidget);
+        expect(tester.getRect(panel).bottom, 628);
         await _capture(tester, boundary, '${module.name}-verifying');
         second.complete();
         await tester.pump();
         expect(find.bySemanticsLabel('WRITE COMPLETE'), findsOneWidget);
+        expect(tester.getRect(panel).bottom, 628);
         await _capture(tester, boundary, '${module.name}-complete-0');
         await tester.pump(const Duration(milliseconds: 325));
         await _capture(tester, boundary, '${module.name}-complete-325');
@@ -131,6 +129,7 @@ void main() {
         await tester.pump();
         expect(third.phase, BaseCampSavePhase.error);
         expect(find.bySemanticsLabel('WRITE ERROR'), findsOneWidget);
+        expect(tester.getRect(panel).bottom, 628);
         await _capture(tester, boundary, '${module.name}-error');
         await tester.pump(const Duration(milliseconds: 1000));
         expect(find.text('EXISTING TITLE'), findsOneWidget);
@@ -196,6 +195,12 @@ void main() {
       await tester.pump();
       expect(find.text('EDIT FOOD'), findsNothing);
       expect(find.bySemanticsLabel('WRITE COMPLETE'), findsOneWidget);
+      expect(
+        tester
+            .getRect(find.byKey(const ValueKey('base-camp-save-overlay')))
+            .bottom,
+        588,
+      );
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.text('FOOD'), findsOneWidget);
@@ -265,6 +270,95 @@ void main() {
       await tester.pump();
       expect(panel, findsNothing);
       expect(tester.binding.transientCallbackCount, 0);
+    },
+  );
+
+  testWidgets(
+    'short viewport keeps the overlay centered above safe area and keyboard',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 420);
+      tester.view.devicePixelRatio = 1;
+      tester.view.viewPadding = const FakeViewPadding(
+        left: 6,
+        right: 20,
+        bottom: 34,
+      );
+      addTearDown(tester.view.reset);
+      final old = DeviceSettingsController.instance.value;
+      addTearDown(() => DeviceSettingsController.instance.update(old));
+      final boundary = GlobalKey();
+      final field = GlobalKey();
+      late BuildContext route;
+      var taps = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: BaseCampRetroTheme.apply(ThemeData.dark()),
+          builder: (context, child) =>
+              RepaintBoundary(key: boundary, child: child),
+          home: BaseCampPresentation(
+            screen: BaseCampScreen.food,
+            child: Builder(
+              builder: (context) {
+                route = context;
+                return Scaffold(
+                  appBar: AppBar(
+                    title: baseCampSaveTitle(
+                      context,
+                      BaseCampSaveModule.food,
+                      const Text('FOOD'),
+                    ),
+                  ),
+                  body: Column(
+                    children: [
+                      TextField(key: field),
+                      const Spacer(),
+                      TextButton(
+                        onPressed: () => taps++,
+                        child: const Text('UNDER OVERLAY'),
+                      ),
+                      const SizedBox(height: 44),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      final originalField = tester.getRect(find.byKey(field));
+      final action = find.text('UNDER OVERLAY');
+      final originalAction = tester.getRect(action);
+      final panel = find.byKey(const ValueKey('base-camp-save-overlay'));
+      final operation = BaseCampSaveOperation.begin(
+        route,
+        BaseCampSaveModule.food,
+      )!;
+      operation.verifying();
+      await tester.pump();
+      await tester.pump();
+      expect(tester.getRect(panel), const Rect.fromLTWH(32, 278, 256, 96));
+      expect(tester.getRect(action), originalAction);
+      expect(tester.getRect(panel).contains(originalAction.center), isTrue);
+      await tester.tap(action);
+      expect(taps, 1);
+      expect(tester.getRect(find.byKey(field)), originalField);
+      await _capture(tester, boundary, 'bottom-safe-area');
+      await tester.tap(find.byKey(field));
+      tester.view.viewInsets = const FakeViewPadding(bottom: 224);
+      tester.view.padding = const FakeViewPadding(left: 6, right: 20);
+      await tester.pump();
+      expect(tester.getRect(panel), const Rect.fromLTWH(32, 88, 256, 96));
+      DeviceSettingsController.instance.update(
+        old.copyWith(baseCampLcdNegative: true),
+      );
+      await tester.pump();
+      expect(tester.getRect(panel), const Rect.fromLTWH(32, 88, 256, 96));
+      await _capture(tester, boundary, 'bottom-keyboard-inv');
+      operation.complete();
+      await tester.pump();
+      expect(tester.getRect(panel).bottom, 184);
+      await tester.pump(const Duration(milliseconds: 750));
+      expect(panel, findsNothing);
     },
   );
 
