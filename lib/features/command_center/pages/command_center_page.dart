@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'package:or_app/core/widgets/global_touch_ripple.dart';
@@ -20,6 +22,9 @@ import '../../../core/widgets/dashboard_glass_card.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../activity/models/activity_summary_state.dart';
 import '../../dashboard/widgets/daily_log_card.dart';
+import '../../dashboard/services/dynamic_daily_target_service.dart';
+import '../../dashboard/models/dynamic_daily_target.dart';
+import '../widgets/daily_command_console.dart';
 import '../../food/models/food_summary_state.dart';
 import '../../morning/models/morning_fact_state.dart';
 import '../../morning/models/morning_fact.dart';
@@ -239,6 +244,11 @@ class _CommandCenterPageState extends State<CommandCenterPage> {
                       ),
                       _DailyCommandPage(
                         refreshToken: _refreshToken,
+                        console: isBaseCamp,
+                        selected:
+                            _currentPage ==
+                            CommandCenterSection.dailyCommand.index,
+                        onOpenReport: _openDailyLogReport,
                         onRefresh: _refresh,
                       ),
                       const DataCenterPage(),
@@ -248,6 +258,21 @@ class _CommandCenterPageState extends State<CommandCenterPage> {
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  void _openDailyLogReport(BriefDebriefTab tab) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => BaseCampScreenEntry(
+          screen: BaseCampScreen.commandCenter,
+          child: CommandCenterPage(
+            initialSection: CommandCenterSection.briefDebrief,
+            initialBriefDebriefTab: tab,
+            showBaseCampEntry: false,
+          ),
         ),
       ),
     );
@@ -321,13 +346,27 @@ class _CommandCenterPageState extends State<CommandCenterPage> {
   }
 }
 
+typedef _DailyCommandResult = ({
+  DailyCommandReadModel model,
+  DailyAssessment assessment,
+  bool debriefRecorded,
+  bool savedFinalization,
+  DynamicDailyTargetResult? targets,
+});
+
 class _DailyCommandPage extends StatefulWidget {
   const _DailyCommandPage({
     required this.refreshToken,
+    required this.console,
+    required this.selected,
+    required this.onOpenReport,
     required this.onRefresh,
   });
 
   final int refreshToken;
+  final bool console;
+  final bool selected;
+  final ValueChanged<BriefDebriefTab> onOpenReport;
   final VoidCallback onRefresh;
 
   @override
@@ -343,7 +382,7 @@ class _DailyCommandPresentation {
     required this.trainingSummary,
   });
 
-  final ({DailyCommandReadModel model, DailyAssessment assessment}) result;
+  final _DailyCommandResult result;
   final MorningFact? morningFact;
   final FoodSummary? foodSummary;
   final ActivitySummary activitySummary;
@@ -353,8 +392,7 @@ class _DailyCommandPresentation {
 class _DailyCommandPageState extends State<_DailyCommandPage> {
   late final Future<OperationLocalDate> _operationDateFuture =
       const OperationDateService().current();
-  late Future<({DailyCommandReadModel model, DailyAssessment assessment})>
-  _modelFuture = _loadModel();
+  late Future<_DailyCommandResult> _modelFuture = _loadModel();
   _DailyCommandPresentation? _visiblePresentation;
   var _freezeFinalizeViewport = false;
   late final List<Listenable> _modelSources = [
@@ -394,52 +432,75 @@ class _DailyCommandPageState extends State<_DailyCommandPage> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      FutureBuilder<
-        ({DailyCommandReadModel model, DailyAssessment assessment})
-      >(
-        future: _modelFuture,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.done &&
-              (snapshot.hasError || !snapshot.hasData)) {
-            return _ErrorContent(onRetry: widget.onRefresh);
-          }
-          if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          // DailyStateRestore refreshes these facts after FINALIZE. Keep the
-          // existing ListView mounted while that replacement future resolves:
-          // the Backup modal can then close over the same operating viewport
-          // instead of exposing a loading frame followed by PageStorage's
-          // scroll restoration.
-          final loadedPresentation = _DailyCommandPresentation(
-            result: snapshot.requireData,
-            morningFact: morningFactNotifier.value,
-            foodSummary: foodSummaryNotifier.value,
-            activitySummary: activitySummaryNotifier.value,
-            trainingSummary: trainingSummaryNotifier.value,
-          );
-          if (!_freezeFinalizeViewport) {
-            _visiblePresentation = loadedPresentation;
-          }
-          final presentation = _freezeFinalizeViewport
-              ? _visiblePresentation ?? loadedPresentation
-              : loadedPresentation;
-          return _DailyCommandContent(
-            model: presentation.result.model,
-            assessment: presentation.result.assessment,
-            operationDateFuture: _operationDateFuture,
-            scrollController: _scrollController,
+  Widget build(BuildContext context) => FutureBuilder<_DailyCommandResult>(
+    future: _modelFuture,
+    builder: (context, snapshot) {
+      if (snapshot.connectionState == ConnectionState.done &&
+          (snapshot.hasError || !snapshot.hasData)) {
+        return _ErrorContent(onRetry: widget.onRefresh);
+      }
+      if (!snapshot.hasData) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      // DailyStateRestore refreshes these facts after FINALIZE. Keep the
+      // existing ListView mounted while that replacement future resolves:
+      // the Backup modal can then close over the same operating viewport
+      // instead of exposing a loading frame followed by PageStorage's
+      // scroll restoration.
+      final loadedPresentation = _DailyCommandPresentation(
+        result: snapshot.requireData,
+        morningFact: morningFactNotifier.value,
+        foodSummary: foodSummaryNotifier.value,
+        activitySummary: activitySummaryNotifier.value,
+        trainingSummary: trainingSummaryNotifier.value,
+      );
+      if (!_freezeFinalizeViewport) {
+        _visiblePresentation = loadedPresentation;
+      }
+      final presentation = _freezeFinalizeViewport
+          ? _visiblePresentation ?? loadedPresentation
+          : loadedPresentation;
+      if (widget.console) {
+        final result = presentation.result;
+        return DailyCommandConsole(
+          model: result.model,
+          assessment: result.assessment,
+          targets: result.targets,
+          debriefRecorded: result.debriefRecorded,
+          savedFinalization: result.savedFinalization,
+          selected: widget.selected,
+          scrollController: _scrollController,
+          onOpenReport: widget.onOpenReport,
+          cycleLabel: cycleStateShortLabelFor(result.model.cycleState),
+          cycleHelp: cycleStateHelp(result.model.cycleState),
+          buildLog: (builder) => DailyLogSection(
             morningFact: presentation.morningFact,
             foodSummary: presentation.foodSummary,
             activitySummary: presentation.activitySummary,
             trainingSummary: presentation.trainingSummary,
+            estimatedTotalBurn: result.model.estimatedTotalBurnKcal,
             onFinalizeStarted: _freezeViewportForFinalize,
             onFinalizePresentationReleased: _releaseFinalizeViewport,
             onReviewCompleted: _handoffFinalizeDateTransition,
-          );
-        },
+            presentationBuilder: builder,
+          ),
+        );
+      }
+      return _DailyCommandContent(
+        model: presentation.result.model,
+        assessment: presentation.result.assessment,
+        operationDateFuture: _operationDateFuture,
+        scrollController: _scrollController,
+        morningFact: presentation.morningFact,
+        foodSummary: presentation.foodSummary,
+        activitySummary: presentation.activitySummary,
+        trainingSummary: presentation.trainingSummary,
+        onFinalizeStarted: _freezeViewportForFinalize,
+        onFinalizePresentationReleased: _releaseFinalizeViewport,
+        onReviewCompleted: _handoffFinalizeDateTransition,
       );
+    },
+  );
 
   void _reloadModel() {
     if (!mounted || !AppRepositoryRegistry.hasContainer) return;
@@ -469,25 +530,47 @@ class _DailyCommandPageState extends State<_DailyCommandPage> {
     setState(() => _freezeFinalizeViewport = false);
   }
 
-  Future<({DailyCommandReadModel model, DailyAssessment assessment})>
-  _loadModel() async {
+  Future<_DailyCommandResult> _loadModel() async {
     final state = await AppRepositoryRegistry.container.operationState
         .requireCurrent();
-    final morningBrief = await AppRepositoryRegistry.container.morningBriefs
-        .readByLocalDate(state.operationDate.value);
-    final status = morningFactNotifier.value;
     final repositories = AppRepositoryRegistry.container;
-    final expenditure = await DailyEstimatedTotalBurnService(
-      statusRepository: repositories.status,
-      trainingRepository: repositories.training,
-    ).calculate(state.operationDate.value);
-    final dailyDebriefFinalizeReady = await _dailyDebriefFinalizeReady(state);
+    final date = state.operationDate.value;
+    final status = morningFactNotifier.value;
+    final food = foodSummaryNotifier.value;
+    final activity = activitySummaryNotifier.value;
+    final training = trainingSummaryNotifier.value;
+    final (morningBrief, debrief, expenditure, targets) = await (
+      repositories.morningBriefs.readByLocalDate(date),
+      widget.console || state.phase == OperationPhase.awaitingDebrief
+          ? repositories.dailyDebriefs.readByLocalDate(date)
+          : Future<DailyDebriefRecord?>.value(),
+      DailyEstimatedTotalBurnService(
+        statusRepository: repositories.status,
+        trainingRepository: repositories.training,
+      ).calculate(date),
+      widget.console
+          ? DynamicDailyTargetService(
+              statusRepository: repositories.status,
+              trainingRepository: repositories.training,
+            ).loadForOperationDate(
+              operationDate: date,
+              food: food,
+              activity: activity,
+              training: training,
+              trigger: 'base_camp_daily_command',
+            )
+          : Future<DynamicDailyTargetResult?>.value(),
+    ).wait;
+    final dailyDebriefFinalizeReady = await _dailyDebriefFinalizeReady(
+      state,
+      debrief,
+    );
     final model = DailyCommandReadModelBuilder.build(
       operationState: state,
       status: status,
-      food: foodSummaryNotifier.value,
-      training: trainingSummaryNotifier.value,
-      activity: activitySummaryNotifier.value,
+      food: food,
+      training: training,
+      activity: activity,
       morningBrief: morningBrief,
       estimatedTotalBurnKcal: expenditure,
       dailyDebriefFinalizeReady: dailyDebriefFinalizeReady,
@@ -498,15 +581,18 @@ class _DailyCommandPageState extends State<_DailyCommandPage> {
     return (
       model: model,
       assessment: const DailyAssessmentRuleEngine().evaluate(facts),
+      debriefRecorded: debrief != null,
+      savedFinalization: state.lastFinalizedDate == state.operationDate,
+      targets: targets,
     );
   }
 
-  Future<bool> _dailyDebriefFinalizeReady(OperationState state) async {
+  Future<bool> _dailyDebriefFinalizeReady(
+    OperationState state,
+    DailyDebriefRecord? debrief,
+  ) async {
     if (state.phase != OperationPhase.awaitingDebrief) return false;
     final container = AppRepositoryRegistry.container;
-    final debrief = await container.dailyDebriefs.readByLocalDate(
-      state.operationDate.value,
-    );
     if (debrief == null ||
         await container.dailyDebriefSources.projectLifecycle(debrief) !=
             DailyDebriefLifecycleStatus.active) {
@@ -675,17 +761,14 @@ class _CurrentOperationCard extends StatelessWidget {
                   key: const ValueKey('current-operation-date-bounds'),
                   width: _datePresentationWidth,
                   height: _datePresentationHeight,
-                  child: _BaseCampInstrumentFrame(
-                    child: OperationDatePresentationSwitcher(
-                      operationDateFuture: operationDateFuture,
-                      transitionToken: 0,
-                      finalizeTransition: null,
-                      contentMode:
-                          OperationDatePresentationContentMode.dateOnly,
-                      dateTileWidth: _dateTileWidth,
-                      dateTileGap: _dateTileGap,
-                      dateVerticalPadding: EdgeInsets.zero,
-                    ),
+                  child: OperationDatePresentationSwitcher(
+                    operationDateFuture: operationDateFuture,
+                    transitionToken: 0,
+                    finalizeTransition: null,
+                    contentMode: OperationDatePresentationContentMode.dateOnly,
+                    dateTileWidth: _dateTileWidth,
+                    dateTileGap: _dateTileGap,
+                    dateVerticalPadding: EdgeInsets.zero,
                   ),
                 ),
               ],
@@ -718,38 +801,36 @@ class _CurrentOperationCard extends StatelessWidget {
               ),
             ),
             AppSpacing.gapXS,
-            _BaseCampCycleLcd(
-              child: SemanticHelpPopover(
-                id: 'cycle-${cycleState.name}',
-                title: cycleStateShortLabelFor(cycleState),
-                description: cycleStateHelp(cycleState),
-                visibleAnchorKey: _visibleAnchorKey,
-                child: Semantics(
-                  button: true,
-                  label: 'CYCLE STATE ${cycleStateShortLabelFor(cycleState)}',
-                  child: FittedBox(
-                    key: const ValueKey('current-operation-cycle-value'),
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        KeyedSubtree(
-                          key: _visibleAnchorKey,
-                          child: Icon(
-                            cycleStateIconFor(cycleState),
-                            key: const ValueKey('current-operation-cycle-icon'),
-                          ),
+            SemanticHelpPopover(
+              id: 'cycle-${cycleState.name}',
+              title: cycleStateShortLabelFor(cycleState),
+              description: cycleStateHelp(cycleState),
+              visibleAnchorKey: _visibleAnchorKey,
+              child: Semantics(
+                button: true,
+                label: 'CYCLE STATE ${cycleStateShortLabelFor(cycleState)}',
+                child: FittedBox(
+                  key: const ValueKey('current-operation-cycle-value'),
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      KeyedSubtree(
+                        key: _visibleAnchorKey,
+                        child: Icon(
+                          cycleStateIconFor(cycleState),
+                          key: const ValueKey('current-operation-cycle-icon'),
                         ),
-                        const SizedBox(width: AppSpacing.sm),
-                        Text(
-                          cycleStateShortLabelFor(cycleState),
-                          key: const ValueKey('current-operation-cycle-label'),
-                          maxLines: 1,
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Text(
+                        cycleStateShortLabelFor(cycleState),
+                        key: const ValueKey('current-operation-cycle-label'),
+                        maxLines: 1,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -860,6 +941,15 @@ class _WorkspaceHeaderState extends State<_WorkspaceHeader> {
     );
   }
 
+  void _activate(int index) {
+    if ((index == CommandCenterSection.periodicReport.index ||
+            index == CommandCenterSection.briefDebrief.index) &&
+        widget.currentPage != index) {
+      GlobalTouchRipple.previewFeedback(TouchFeedbackSound.pageFlip);
+    }
+    widget.onSelectPage(index);
+  }
+
   @override
   Widget build(BuildContext context) {
     const labels = [
@@ -868,6 +958,26 @@ class _WorkspaceHeaderState extends State<_WorkspaceHeader> {
       'DAILY COMMAND',
       'DATA CENTER',
     ];
+    if (BaseCampTerminalPaletteScope.maybeOf(context) != null) {
+      return SingleChildScrollView(
+        key: const ValueKey('command-center-tab-scroll'),
+        controller: widget.scrollController,
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            for (var index = 0; index < labels.length; index++)
+              DailyCommandIndexTab(
+                key: ValueKey('command-center-tab-$index'),
+                label: labels[index],
+                selected: index == widget.currentPage,
+                onPressed: () => _activate(index),
+              ),
+          ],
+        ),
+      );
+    }
     return SingleChildScrollView(
       key: const ValueKey('command-center-tab-scroll'),
       controller: widget.scrollController,
@@ -887,33 +997,11 @@ class _WorkspaceHeaderState extends State<_WorkspaceHeader> {
               key: ValueKey('command-center-tab-$index'),
               duration: const Duration(milliseconds: 160),
               decoration: BoxDecoration(
-                color: BaseCampTerminalPaletteScope.maybeOf(context) == null
-                    ? null
-                    : index == widget.currentPage
-                    ? BaseCampTerminalPaletteScope.of(context).background
-                    : BaseCampTerminalPalette.housing,
                 border: Border(
-                  top: BorderSide(
-                    color: BaseCampTerminalPaletteScope.maybeOf(context) == null
-                        ? Colors.transparent
-                        : BaseCampTerminalPalette.housingEdge,
-                  ),
-                  left: BorderSide(
-                    color: BaseCampTerminalPaletteScope.maybeOf(context) == null
-                        ? Colors.transparent
-                        : BaseCampTerminalPalette.housingEdge,
-                  ),
-                  right: BorderSide(
-                    color: BaseCampTerminalPaletteScope.maybeOf(context) == null
-                        ? Colors.transparent
-                        : BaseCampTerminalPalette.housingEdge,
-                  ),
                   bottom: BorderSide(
                     color: index == widget.currentPage
                         ? Theme.of(context).colorScheme.primary
-                        : BaseCampTerminalPaletteScope.maybeOf(context) == null
-                        ? Colors.transparent
-                        : BaseCampTerminalPalette.housingEdge,
+                        : Colors.transparent,
                     width: 3,
                   ),
                 ),
@@ -921,23 +1009,8 @@ class _WorkspaceHeaderState extends State<_WorkspaceHeader> {
               child: TextButton(
                 style: TextButton.styleFrom(
                   padding: const EdgeInsets.symmetric(horizontal: 4),
-                  foregroundColor:
-                      BaseCampTerminalPaletteScope.maybeOf(context) == null
-                      ? null
-                      : index == widget.currentPage
-                      ? BaseCampTerminalPaletteScope.of(context).primaryText
-                      : BaseCampTerminalPalette.housingForeground,
                 ),
-                onPressed: () {
-                  if ((index == CommandCenterSection.periodicReport.index ||
-                          index == CommandCenterSection.briefDebrief.index) &&
-                      widget.currentPage != index) {
-                    GlobalTouchRipple.previewFeedback(
-                      TouchFeedbackSound.pageFlip,
-                    );
-                  }
-                  widget.onSelectPage(index);
-                },
+                onPressed: () => _activate(index),
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Text(
@@ -952,64 +1025,6 @@ class _WorkspaceHeaderState extends State<_WorkspaceHeader> {
                 ),
               ).actionableFeedback(role: ActionableFeedbackRole.silent),
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _BaseCampInstrumentFrame extends StatelessWidget {
-  const _BaseCampInstrumentFrame({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    if (BaseCampTerminalPaletteScope.maybeOf(context) == null) return child;
-    return DecoratedBox(
-      position: DecorationPosition.foreground,
-      decoration: BoxDecoration(
-        border: Border.all(color: BaseCampTerminalPalette.housingEdge),
-        borderRadius: BorderRadius.circular(5),
-      ),
-      child: child,
-    );
-  }
-}
-
-class _BaseCampCycleLcd extends StatelessWidget {
-  const _BaseCampCycleLcd({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = BaseCampTerminalPaletteScope.maybeOf(context);
-    if (palette == null) return child;
-    final surface = palette.negative
-        ? palette.background
-        : BaseCampInstrumentLcd.lightSurface;
-    final grid = BaseCampInstrumentLcd.secondaryFor(context);
-    return SizedBox(
-      key: const ValueKey('current-operation-cycle-lcd'),
-      width: double.infinity,
-      height: 36,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: surface,
-          border: Border.all(
-            color: palette.negative
-                ? palette.primaryText
-                : BaseCampInstrumentLcd.lightOuterBorder,
-          ),
-          borderRadius: BorderRadius.circular(3),
-        ),
-        child: CustomPaint(
-          foregroundPainter: BaseCampInstrumentGridPainter(color: grid),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-            child: Align(alignment: Alignment.centerLeft, child: child),
           ),
         ),
       ),

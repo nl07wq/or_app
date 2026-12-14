@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:or_app/core/engine/activity_summary.dart';
@@ -18,6 +19,7 @@ import 'package:or_app/features/activity/models/activity_summary_state.dart';
 import 'package:or_app/features/command_center/pages/command_center_page.dart';
 import 'package:or_app/features/command_center/models/daily_command_read_model.dart';
 import 'package:or_app/features/command_center/widgets/semantic_help_popover.dart';
+import 'package:or_app/features/command_center/widgets/daily_command_console.dart';
 import 'package:or_app/features/command_center/widgets/brief_debrief_page.dart';
 import 'package:or_app/features/command_center/widgets/command_center_hud_sign.dart';
 import 'package:or_app/features/command_center/widgets/command_center_ambient_processing.dart';
@@ -1243,6 +1245,18 @@ void main() {
     _expectBalancedBriefDebriefTabs(tester);
   });
 
+  test('cycle colors follow the entire existing cycle-state model', () {
+    expect(dailyCommandCycleColor(null), const Color(0xff193a20));
+    for (final state in DailyCommandCycleState.values) {
+      expect(dailyCommandCycleColor(state), switch (state) {
+        DailyCommandCycleState.standby ||
+        DailyCommandCycleState.awaitingDebrief => const Color(0xff539dff),
+        DailyCommandCycleState.recoveryRequired => const Color(0xffff554d),
+        _ => const Color(0xff80ef70),
+      }, reason: state.name);
+    }
+  });
+
   for (final width in <double>[320, 375, 390, 430]) {
     for (final negative in <bool>[false, true]) {
       testWidgets(
@@ -1262,76 +1276,57 @@ void main() {
             ),
             findsNothing,
           );
-          final selectedTab = tester.widget<AnimatedContainer>(
-            find.byKey(const ValueKey('command-center-tab-2')),
+          final selectedFinder = find.byKey(
+            const ValueKey('command-center-tab-2'),
           );
-          final unselectedTab = tester.widget<AnimatedContainer>(
-            find.byKey(const ValueKey('command-center-tab-1')),
+          final unselectedFinder = find.byKey(
+            const ValueKey('command-center-tab-1'),
           );
-          final selectedSurface =
-              (selectedTab.decoration! as BoxDecoration).color!;
-          final unselectedSurface =
-              (unselectedTab.decoration! as BoxDecoration).color!;
+          BoxDecoration tabDecoration(Finder finder) =>
+              tester
+                      .widget<DecoratedBox>(
+                        find
+                            .descendant(
+                              of: finder,
+                              matching: find.byType(DecoratedBox),
+                            )
+                            .first,
+                      )
+                      .decoration
+                  as BoxDecoration;
+          final selectedBox = tester.getRect(selectedFinder);
+          final unselectedBox = tester.getRect(unselectedFinder);
+          expect(selectedBox.bottom, unselectedBox.bottom);
+          expect(unselectedBox.top - selectedBox.top, 10);
+          expect(unselectedBox.height, greaterThanOrEqualTo(44));
+          expect(tabDecoration(selectedFinder).color, dailyCommandHousing);
           expect(
-            selectedSurface.computeLuminance(),
-            greaterThan(unselectedSurface.computeLuminance()),
-          );
-          final selectedTextButton = tester.widget<TextButton>(
-            find.descendant(
-              of: find.byKey(const ValueKey('command-center-tab-2')),
-              matching: find.byType(TextButton),
-            ),
-          );
-          final unselectedTextButton = tester.widget<TextButton>(
-            find.descendant(
-              of: find.byKey(const ValueKey('command-center-tab-1')),
-              matching: find.byType(TextButton),
-            ),
-          );
-          expect(
-            _contrastRatio(
-              selectedTextButton.style!.foregroundColor!.resolve({})!,
-              selectedSurface,
-            ),
-            greaterThanOrEqualTo(4.5),
+            (tabDecoration(selectedFinder).border! as Border).bottom,
+            BorderSide.none,
           );
           expect(
-            _contrastRatio(
-              unselectedTextButton.style!.foregroundColor!.resolve({})!,
-              unselectedSurface,
-            ),
-            greaterThanOrEqualTo(4.5),
+            (tabDecoration(unselectedFinder).border! as Border).bottom.width,
+            1.2,
+          );
+          final console = find.byKey(const ValueKey('daily-command-console'));
+          expect(tester.getRect(console).top, selectedBox.bottom);
+          expect(find.byType(DailyCommandConsole), findsOneWidget);
+          expect(find.text('OR-APP // COMMAND'), findsOneWidget);
+          expect(find.byType(BaseCampInstrumentLcd), findsNothing);
+          await tester.scrollUntilVisible(
+            find.text('FINALIZE DAY'),
+            180,
+            scrollable: _dailyCommandScrollable(),
           );
           expect(
-            find.byKey(const ValueKey('current-operation-cycle-value')),
-            findsOneWidget,
+            tester
+                .widget<TextButton>(
+                  find.widgetWithText(TextButton, 'FINALIZE DAY'),
+                )
+                .onPressed,
+            isNull,
           );
-          final cycleLcd = find.byKey(
-            const ValueKey('current-operation-cycle-lcd'),
-          );
-          expect(tester.getSize(cycleLcd).height, 36);
-          expect(tester.getSize(cycleLcd).width, greaterThan(70));
-          await _scrollDailyCommand(tester, -500);
-          expect(
-            find.byKey(const ValueKey('daily-log-grid-two-column')),
-            findsOneWidget,
-          );
-          for (final module in const [
-            'status',
-            'food',
-            'training',
-            'activity',
-          ]) {
-            final state = find.byKey(ValueKey('daily-log-state-$module'));
-            expect(
-              find.descendant(
-                of: state,
-                matching: find.byType(BaseCampInstrumentLcd),
-              ),
-              findsOneWidget,
-            );
-            expect(tester.getSize(state), const Size(32, 28));
-          }
+          expect(find.text('FINALIZE BLOCKED'), findsOneWidget);
 
           await _tapCommandCenterTab(tester, 'BRIEF / DEBRIEF');
           final tabBar = tester.widget<TabBar>(
@@ -1425,6 +1420,87 @@ void main() {
     );
     expect(food.left - status.right, greaterThanOrEqualTo(16));
     expect(debrief.left - activity.right, greaterThanOrEqualTo(16));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('captures Daily Command console entry and scroll content', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      for (final (family, asset) in [
+        ('PressStart2P', 'PressStart2P-Regular.ttf'),
+        ('MPlus1Code', 'MPLUS1Code-wght.ttf'),
+      ]) {
+        await (FontLoader(
+          family,
+        )..addFont(rootBundle.load('assets/fonts/$asset'))).load();
+      }
+    });
+    final settings = DeviceSettingsController.instance;
+    final original = settings.value;
+    addTearDown(() => settings.resetForTesting(original));
+    settings.resetForTesting(
+      const DeviceSettings(
+        ambientProcessingEnabled: false,
+        reducedMotion: ReducedMotionPreference.off,
+      ),
+    );
+    final captureKey = GlobalKey();
+    await _pump(
+      tester,
+      width: 390,
+      height: 844,
+      baseCamp: true,
+      captureKey: captureKey,
+      settle: false,
+    );
+    final console = find.byType(DailyCommandConsole);
+    for (var frame = 0; frame < 12 && console.evaluate().isEmpty; frame++) {
+      await tester.pump();
+    }
+    expect(console, findsOneWidget);
+    await tester.pump();
+    for (var step = 0; step <= 4; step++) {
+      if (step != 0) await tester.pump(const Duration(milliseconds: 100));
+      await expectLater(
+        find.byKey(captureKey),
+        matchesGoldenFile(
+          'goldens/daily_command_console/entry_${step * 100}.png',
+        ),
+      );
+    }
+
+    await tester.scrollUntilVisible(
+      find.text('FINALIZE DAY'),
+      200,
+      scrollable: _dailyCommandScrollable(),
+    );
+    expect(find.text('FINALIZE BLOCKED'), findsOneWidget);
+    await expectLater(
+      find.byKey(captureKey),
+      matchesGoldenFile('goldens/daily_command_console/finalize.png'),
+    );
+
+    await tester.scrollUntilVisible(
+      find.text('BODY CONDITION'),
+      220,
+      scrollable: _dailyCommandScrollable(),
+    );
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byKey(captureKey),
+      matchesGoldenFile('goldens/daily_command_console/assessment.png'),
+    );
+
+    final position = tester
+        .state<ScrollableState>(_dailyCommandScrollable())
+        .position;
+    position.jumpTo(position.maxScrollExtent);
+    await tester.pump();
+    await expectLater(
+      find.byKey(captureKey),
+      matchesGoldenFile('goldens/daily_command_console/readiness.png'),
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -3150,6 +3226,7 @@ Future<void> _pump(
   required double width,
   double height = 900,
   bool baseCamp = false,
+  bool settle = true,
   GlobalKey? captureKey,
   ThemeData? theme,
   WidgetBuilder? reviewPageBuilder,
@@ -3210,7 +3287,7 @@ Future<void> _pump(
       },
     ),
   );
-  await _settleDashboard(tester);
+  if (settle) await _settleDashboard(tester);
 }
 
 class _RecordingTouchRippleAudio implements TouchRippleAudio {

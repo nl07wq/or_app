@@ -125,6 +125,16 @@ Future<void> executeDailyLogFinalize({
   await onReviewCompleted?.call(previousOperationDate);
 }
 
+typedef DailyLogPresentationBuilder =
+    Widget Function(
+      BuildContext context,
+      OperationPhase? phase,
+      bool finalizeReady,
+      bool isFinalizing,
+      bool isReadOnly,
+      VoidCallback? onFinalize,
+    );
+
 class DailyLogSection extends StatefulWidget {
   const DailyLogSection({
     super.key,
@@ -137,6 +147,7 @@ class DailyLogSection extends StatefulWidget {
     this.onFinalizePresentationReleased,
     this.onReviewCompleted,
     this.backupExportService,
+    this.presentationBuilder,
   });
 
   final MorningFact? morningFact;
@@ -148,6 +159,7 @@ class DailyLogSection extends StatefulWidget {
   final VoidCallback? onFinalizePresentationReleased;
   final DailyLogReviewCompleted? onReviewCompleted;
   final BackupFileExportService? backupExportService;
+  final DailyLogPresentationBuilder? presentationBuilder;
 
   @override
   State<DailyLogSection> createState() => _DailyLogSectionState();
@@ -172,6 +184,55 @@ class _DailyLogSectionState extends State<DailyLogSection> {
   @override
   Widget build(BuildContext context) {
     final isReadOnly = appInitializationController.value.isReadOnly;
+    final content = FutureBuilder<_DailyCloseUiState>(
+      future: _closeState,
+      builder: (context, closeSnapshot) {
+        final closeState = closeSnapshot.data;
+        final locked =
+            closeState?.phase != OperationPhase.open &&
+            closeState?.phase != OperationPhase.awaitingDebrief;
+        final onFinalize =
+            !isReadOnly &&
+                !_isFinalizing &&
+                closeState?.phase == OperationPhase.awaitingDebrief &&
+                closeState!.finalizeReady
+            ? _finalize
+            : null;
+        final presentation = widget.presentationBuilder;
+        if (presentation != null) {
+          return presentation(
+            context,
+            closeState?.phase,
+            closeState?.finalizeReady ?? false,
+            _isFinalizing,
+            isReadOnly,
+            onFinalize,
+          );
+        }
+        return DailyLogCard(
+          morningFact: widget.morningFact,
+          foodSummary: widget.foodSummary,
+          activitySummary: widget.activitySummary,
+          trainingSummary: widget.trainingSummary,
+          phase: closeState?.phase ?? OperationPhase.finalizing,
+          finalizeReady: closeState?.finalizeReady ?? false,
+          onStatusTap: isReadOnly || locked
+              ? null
+              : () => Navigator.pushNamed(context, AppRoutes.morning),
+          onFoodTap: isReadOnly || locked
+              ? null
+              : () => Navigator.pushNamed(context, AppRoutes.food),
+          onTrainingTap: isReadOnly || locked
+              ? null
+              : () => Navigator.pushNamed(context, AppRoutes.training),
+          onActivityTap: isReadOnly || locked
+              ? null
+              : () => Navigator.pushNamed(context, AppRoutes.activity),
+          onPrimaryAction: onFinalize,
+        );
+      },
+    );
+    if (widget.presentationBuilder != null) return content;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -180,41 +241,7 @@ class _DailyLogSectionState extends State<DailyLogSection> {
           title: 'DAILY LOG',
         ),
         AppSpacing.gapXS,
-        FutureBuilder<_DailyCloseUiState>(
-          future: _closeState,
-          builder: (context, closeSnapshot) {
-            final closeState = closeSnapshot.data;
-            final locked =
-                closeState?.phase != OperationPhase.open &&
-                closeState?.phase != OperationPhase.awaitingDebrief;
-            return DailyLogCard(
-              morningFact: widget.morningFact,
-              foodSummary: widget.foodSummary,
-              activitySummary: widget.activitySummary,
-              trainingSummary: widget.trainingSummary,
-              phase: closeState?.phase ?? OperationPhase.finalizing,
-              finalizeReady: closeState?.finalizeReady ?? false,
-              onStatusTap: isReadOnly || locked
-                  ? null
-                  : () => Navigator.pushNamed(context, AppRoutes.morning),
-              onFoodTap: isReadOnly || locked
-                  ? null
-                  : () => Navigator.pushNamed(context, AppRoutes.food),
-              onTrainingTap: isReadOnly || locked
-                  ? null
-                  : () => Navigator.pushNamed(context, AppRoutes.training),
-              onActivityTap: isReadOnly || locked
-                  ? null
-                  : () => Navigator.pushNamed(context, AppRoutes.activity),
-              onPrimaryAction: isReadOnly || closeState == null || _isFinalizing
-                  ? null
-                  : closeState.phase == OperationPhase.awaitingDebrief &&
-                        closeState.finalizeReady
-                  ? _finalize
-                  : null,
-            );
-          },
-        ),
+        content,
       ],
     );
   }
