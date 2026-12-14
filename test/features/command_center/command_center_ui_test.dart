@@ -2853,6 +2853,52 @@ void main() {
     },
   );
 
+  testWidgets('current operation blends actual state colors over 200ms', (
+    tester,
+  ) async {
+    final settings = DeviceSettingsController.instance;
+    final original = settings.value;
+    addTearDown(() => settings.resetForTesting(original));
+    for (final reduced in [false, true]) {
+      morningFactNotifier.value = null;
+      settings.resetForTesting(
+        DeviceSettings(
+          reducedMotion: reduced
+              ? ReducedMotionPreference.on
+              : ReducedMotionPreference.off,
+          ambientProcessingEnabled: false,
+        ),
+      );
+      await _pump(tester, width: 390, baseCamp: true);
+      final finder = find.byWidgetPredicate(
+        (widget) =>
+            widget is TweenAnimationBuilder &&
+            widget.tween.end is Record &&
+            widget.tween.end.toString().contains('ambient:'),
+      );
+      final state = tester.state(finder);
+      expect(
+        tester.widget<TweenAnimationBuilder>(finder).duration,
+        reduced ? Duration.zero : const Duration(milliseconds: 200),
+      );
+      morningFactNotifier.value = _status();
+      await tester.pump();
+      await tester.pump();
+      expect(
+        find.bySemanticsLabel(
+          RegExp('OPERATION DATE 2026-08-01. CYCLE STATE RUN'),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.state(finder), same(state));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    }
+  });
+
   testWidgets('captures Daily Command console entry and scroll content', (
     tester,
   ) async {
@@ -2866,6 +2912,32 @@ void main() {
         )..addFont(rootBundle.load('assets/fonts/$asset'))).load();
       }
     });
+    for (final label in [
+      'CYCLE STATE',
+      ...DailyCommandCycleState.values.map(cycleStateShortLabelFor),
+      'WAITING FOR OPERATION',
+    ]) {
+      final heading = label == 'CYCLE STATE';
+      final fit = dailyCommandCycleTextFit(label, heading: heading);
+      expect(fit.fontSize, lessThanOrEqualTo(heading ? 7.8 : 19));
+      expect(fit.bounds.center.dx, closeTo(160, .001));
+      expect(fit.bounds.center.dy, closeTo(heading ? 84 : 107, .001));
+      for (final corner in [
+        fit.bounds.topLeft,
+        fit.bounds.topRight,
+        fit.bounds.bottomLeft,
+        fit.bounds.bottomRight,
+      ]) {
+        expect(
+          (corner - const Offset(160, 102)).distance,
+          lessThanOrEqualTo(37.001),
+          reason: label,
+        );
+      }
+      debugPrint(
+        '$label: ${fit.fontSize.toStringAsFixed(3)} px, ${fit.bounds}',
+      );
+    }
     final settings = DeviceSettingsController.instance;
     final original = settings.value;
     addTearDown(() => settings.resetForTesting(original));

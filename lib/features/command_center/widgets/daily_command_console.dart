@@ -1,3 +1,4 @@
+import 'dart:ui' as ui;
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -27,7 +28,6 @@ const _divider = Color(0xff357230);
 const _blue = Color(0xff539dff);
 const _red = Color(0xffff554d);
 const _amber = Color(0xffd4b65d);
-const _frame = Color(0xff657251);
 
 TextStyle _pixel(double size, [Color color = _green]) => TextStyle(
   fontFamily: 'PressStart2P',
@@ -253,9 +253,13 @@ class _DailyCommandConsoleState extends State<DailyCommandConsole>
                             ),
                           ],
                         ),
-                        const IgnorePointer(
+                        IgnorePointer(
                           child: RepaintBoundary(
-                            child: CustomPaint(painter: BaseCampCrtScanlines()),
+                            child: CustomPaint(
+                              painter: _ConsoleScanlines(
+                                widget.scrollController,
+                              ),
+                            ),
                           ),
                         ),
                       ],
@@ -725,7 +729,7 @@ class _Instrument extends StatelessWidget {
   );
 }
 
-class _CurrentOperation extends StatelessWidget {
+class _CurrentOperation extends StatefulWidget {
   const _CurrentOperation({
     required this.date,
     required this.entry,
@@ -739,38 +743,138 @@ class _CurrentOperation extends StatelessWidget {
   final String label, help;
 
   @override
+  State<_CurrentOperation> createState() => _CurrentOperationState();
+}
+
+class _CurrentOperationState extends State<_CurrentOperation> {
+  final _text = _CycleTextCache();
+
+  @override
+  void didUpdateWidget(_CurrentOperation oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.date != widget.date || oldWidget.label != widget.label) {
+      _text.dispose();
+    }
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => Semantics(
     label:
-        'CURRENT OPERATION. OPERATION DATE ${date.toIso8601String().split('T').first}. CYCLE STATE $label',
+        'CURRENT OPERATION. OPERATION DATE ${widget.date.toIso8601String().split('T').first}. CYCLE STATE ${widget.label}',
     child: Tooltip(
-      message: help,
+      message: widget.help,
       excludeFromSemantics: false,
       child: AspectRatio(
         aspectRatio: 340 / 218,
-        child: TweenAnimationBuilder<Color?>(
-          tween: ColorTween(end: color),
+        child: TweenAnimationBuilder<_CycleLights>(
+          tween: _CycleLightTween(_cycleLights(widget.color)),
           duration:
               DeviceSettingsController.instance.value.resolvesReducedMotion(
                 MediaQuery.disableAnimationsOf(context),
               )
               ? Duration.zero
               : const Duration(milliseconds: 200),
-          builder: (context, color, child) =>
-              CustomPaint(painter: _CyclePainter(date, entry, color!, label)),
+          builder: (context, lights, child) => CustomPaint(
+            painter: _CyclePainter(
+              widget.date,
+              widget.entry,
+              lights,
+              widget.label,
+              _text,
+            ),
+          ),
         ),
       ),
     ),
   );
 }
 
+class _CycleLightTween extends Tween<_CycleLights> {
+  _CycleLightTween(_CycleLights end) : super(end: end);
+  @override
+  _CycleLights lerp(double t) => (
+    ambient: Color.lerp(begin!.ambient, end!.ambient, t)!,
+    highlight: Color.lerp(begin!.highlight, end!.highlight, t)!,
+  );
+}
+
+// The scroll content keeps its original 340 × 218 slot. The 320 × 218
+// cluster is centered at the same uniform scale, so the next section stays put.
+const _clusterCenter = Offset(160, 102);
+final _auxiliaryHousing = RRect.fromRectAndRadius(
+  const Rect.fromLTWH(3, 42, 314, 121),
+  const Radius.circular(8),
+);
+final _physicalCluster = Path.combine(
+  PathOperation.union,
+  Path()..addRRect(_auxiliaryHousing),
+  Path()..addOval(Rect.fromCircle(center: _clusterCenter, radius: 81)),
+);
+
+class _ConsoleScanlines extends CustomPainter {
+  _ConsoleScanlines(this.scroll) : super(repaint: scroll);
+  final ScrollController scroll;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final scale = (size.width - 16) / 340;
+    final offset = Offset(
+      8 + 10 * scale,
+      8 - (scroll.hasClients ? scroll.offset : 0),
+    );
+    final exclusion = Matrix4.identity()
+      ..setEntry(0, 0, scale)
+      ..setEntry(1, 1, scale)
+      ..setTranslationRaw(offset.dx, offset.dy, 0);
+    canvas.save();
+    final bounds = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(Offset.zero & size)
+      ..addPath(_physicalCluster.transform(exclusion.storage), Offset.zero);
+    canvas.clipRect(Offset.zero & size);
+    canvas.clipPath(bounds);
+    BaseCampCrt.scanlines(canvas, size);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_ConsoleScanlines oldDelegate) =>
+      scroll != oldDelegate.scroll;
+}
+
+typedef _CycleLights = ({Color ambient, Color highlight});
+
+_CycleLights _cycleLights(Color stateColor) => switch (stateColor) {
+  _blue => (
+    ambient: const Color(0xff246bff),
+    highlight: const Color(0xff78c8ff),
+  ),
+  _green => (
+    ambient: const Color(0xff42d849),
+    highlight: const Color(0xffa6ff9a),
+  ),
+  _red => (
+    ambient: const Color(0xffff3737),
+    highlight: const Color(0xffff9a83),
+  ),
+  _ => (ambient: _inactive, highlight: _muted),
+};
+
 class _CyclePainter extends CustomPainter {
-  _CyclePainter(this.date, this.entry, this.color, this.label)
+  _CyclePainter(this.date, this.entry, this.lights, this.label, this.text)
     : super(repaint: entry);
   final DateTime date;
   final Animation<double> entry;
-  final Color color;
+  final _CycleLights lights;
   final String label;
-  static const _center = Offset(170, 108);
+  final _CycleTextCache text;
+
   static const _months = [
     'JAN',
     'FEB',
@@ -786,183 +890,488 @@ class _CyclePainter extends CustomPainter {
     'DEC',
   ];
   static const _weekdays = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
+  static final _face = Rect.fromCircle(center: _clusterCenter, radius: 70);
+  static final _ring = Rect.fromCircle(center: _clusterCenter, radius: 43);
+
   static final _ticks = List.generate(48, (i) {
     final angle = (-135 + i * 270 / 47) * math.pi / 180;
     final direction = Offset(math.sin(angle), -math.cos(angle));
     return (
-      _center + direction * (i % 6 == 0 ? 45 : 52),
-      _center + direction * 59,
+      _clusterCenter + direction * (i % 6 == 0 ? 53 : 59),
+      _clusterCenter + direction * 65,
     );
   });
   static final _sideLines = Path()
-    ..moveTo(15, 69)
-    ..lineTo(87, 69)
-    ..lineTo(99, 81)
-    ..moveTo(15, 145)
-    ..lineTo(87, 145)
-    ..lineTo(99, 133)
-    ..moveTo(325, 69)
-    ..lineTo(253, 69)
-    ..lineTo(241, 81)
-    ..moveTo(325, 145)
-    ..lineTo(253, 145)
-    ..lineTo(241, 133);
+    ..moveTo(17, 63)
+    ..lineTo(81, 63)
+    ..lineTo(98, 77)
+    ..moveTo(17, 142)
+    ..lineTo(81, 142)
+    ..lineTo(98, 127)
+    ..moveTo(303, 63)
+    ..lineTo(239, 63)
+    ..lineTo(222, 77)
+    ..moveTo(303, 142)
+    ..lineTo(239, 142)
+    ..lineTo(222, 127);
+
+  static final _material = _recordMaterial();
+
+  static final _haloProfile = [
+    for (var i = 0; i <= 112; i++)
+      (29 + i / 4, _haloOpacity((29 + i / 4 - 43).abs())),
+  ];
+
+  static double _haloOpacity(double distance) {
+    var transmission = 1.0;
+    for (final (width, opacity) in [
+      (28.0, .025),
+      (23.0, .035),
+      (18.0, .050),
+      (13.0, .080),
+      (9.0, .140),
+      (5.0, .250),
+    ]) {
+      final edge = ((width / 2 + 1.0 - distance) / 2).clamp(0.0, 1.0);
+      transmission *= 1 - opacity * edge * edge * (3 - 2 * edge);
+    }
+    return 1 - transmission;
+  }
+
+  static final _haloStops = [
+    0.0,
+    for (final (radius, _) in _haloProfile) radius / 57,
+  ];
+
+  static ui.Picture _recordMaterial() {
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    final paint = Paint();
+    canvas.drawRRect(
+      _auxiliaryHousing.shift(const Offset(0, 5)),
+      paint..color = const Color(0x99000000),
+    );
+    canvas.drawRRect(
+      _auxiliaryHousing,
+      paint
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(0xff626d57),
+            Color(0xff354031),
+            Color(0xff222b21),
+            Color(0xff10170f),
+          ],
+          stops: [0, .18, .75, 1],
+        ).createShader(_auxiliaryHousing.outerRect),
+    );
+    paint.shader = null;
+    canvas.drawRRect(
+      _auxiliaryHousing,
+      paint
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.3
+        ..color = const Color(0xff89947a),
+    );
+    final display = RRect.fromLTRBR(10, 50, 310, 154, const Radius.circular(4));
+    canvas.drawRRect(
+      display,
+      paint
+        ..style = PaintingStyle.fill
+        ..color = const Color(0xff040a07),
+    );
+    canvas.drawRRect(
+      display,
+      paint
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..color = const Color(0xff10170f),
+    );
+    for (final (width, opacity) in [(6.0, .05), (3.0, .16), (1.3, .95)]) {
+      canvas.drawPath(
+        _sideLines,
+        paint
+          ..strokeWidth = width
+          ..color = _green.withValues(alpha: opacity),
+      );
+    }
+    canvas.drawCircle(
+      _clusterCenter + const Offset(0, 5),
+      81,
+      paint
+        ..style = PaintingStyle.fill
+        ..color = const Color(0x80000000),
+    );
+    canvas.drawCircle(
+      _clusterCenter,
+      81,
+      paint
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(0xffa5ae94),
+            Color(0xff505b49),
+            Color(0xff1a2118),
+            Color(0xff747f66),
+          ],
+          stops: [0, .25, .65, 1],
+        ).createShader(Rect.fromCircle(center: _clusterCenter, radius: 81)),
+    );
+    paint.shader = null;
+    canvas.drawCircle(
+      _clusterCenter,
+      81,
+      paint
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = const Color(0xffa0a990),
+    );
+    canvas.drawCircle(
+      _clusterCenter,
+      75,
+      paint
+        ..style = PaintingStyle.fill
+        ..color = const Color(0xff101711),
+    );
+    canvas.drawCircle(
+      _clusterCenter,
+      75,
+      paint
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3
+        ..color = const Color(0xff080d09),
+    );
+    canvas.drawCircle(
+      _clusterCenter,
+      70,
+      paint
+        ..style = PaintingStyle.fill
+        ..color = const Color(0xff040908),
+    );
+    return recorder.endRecording();
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
-    canvas.scale(size.width / 340);
+    final scale = size.width / 340;
+    canvas.scale(scale);
+    canvas.translate(10, 0);
+    canvas.drawPicture(_material);
+    final t = entry.value;
+    final intensity = t * t * (3 - 2 * t);
     final paint = Paint();
-    void box(Rect r, double radius, Color color) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(r, Radius.circular(radius)),
-        paint..color = color,
-      );
-    }
+    final ambient = lights.ambient;
+    final highlight = lights.highlight;
+    canvas.drawCircle(
+      _clusterCenter,
+      70,
+      paint
+        ..shader = RadialGradient(
+          colors: [
+            for (final alpha in [.04, .18, .70, .30, .08])
+              ambient.withValues(alpha: alpha * intensity),
+          ],
+          stops: const [0, .48, .73, .90, 1],
+        ).createShader(_face),
+    );
+    paint.shader = null;
 
-    void circle(double r, Color color) {
-      canvas.drawCircle(
-        _center,
-        r,
+    for (var i = 0; i < _ticks.length; i++) {
+      final (start, end) = _ticks[i];
+      final major = i % 6 == 0;
+      final lit = i / 48 < t;
+      if (lit) {
+        canvas.drawLine(
+          start,
+          end,
+          paint
+            ..strokeWidth = major ? 5 : 3
+            ..color = ambient.withValues(alpha: .18 * intensity),
+        );
+      }
+      canvas.drawLine(
+        start,
+        end,
         paint
-          ..color = color
-          ..style = PaintingStyle.fill,
+          ..strokeWidth = major ? 2.3 : 1
+          ..color = lit
+              ? highlight.withValues(alpha: major ? .95 : .60)
+              : _inactive,
       );
     }
-
-    void ring(
-      double r,
-      double width,
-      Color color, [
-      double sweep = 2 * math.pi,
-    ]) {
+    canvas.drawCircle(
+      _clusterCenter,
+      43,
+      paint..color = const Color(0xff030706),
+    );
+    if (t > 0) {
+      final sweep = 2 * math.pi * t;
+      // Interpolate the specified concentric halo layers into a single smooth
+      // falloff. Clip only the angular extent while the core is sweeping.
+      canvas.save();
+      if (t < 1) {
+        canvas.clipPath(
+          Path()
+            ..moveTo(_clusterCenter.dx, _clusterCenter.dy)
+            ..arcTo(_face, -math.pi / 2, sweep, false)
+            ..close(),
+        );
+      }
+      canvas.drawCircle(
+        _clusterCenter,
+        57,
+        paint
+          ..shader = ui.Gradient.radial(_clusterCenter, 57, [
+            ambient.withValues(alpha: 0),
+            for (final (_, opacity) in _haloProfile)
+              ambient.withValues(alpha: opacity * intensity),
+          ], _haloStops),
+      );
+      canvas.restore();
+      paint.shader = null;
+      paint.style = PaintingStyle.stroke;
       canvas.drawArc(
-        Rect.fromCircle(center: _center, radius: r),
+        _ring,
         -math.pi / 2,
         sweep,
         false,
         paint
-          ..color = color
-          ..strokeWidth = width
-          ..style = PaintingStyle.stroke,
+          ..strokeWidth = 3
+          ..color = ambient,
       );
-    }
-
-    box(const Rect.fromLTWH(1, 1, 338, 216), 6, _frame);
-    box(const Rect.fromLTWH(2, 2, 336, 214), 5, const Color(0xff191f15));
-    const screen = Rect.fromLTWH(9, 9, 322, 200);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(screen, const Radius.circular(4)),
-      paint
-        ..shader = const RadialGradient(
-          colors: [Color(0xff14281b), Color(0xff030906)],
-        ).createShader(screen),
-    );
-    paint.shader = null;
-    circle(71.25, _frame);
-    circle(68.75, const Color(0xff101c12));
-    circle(65, const Color(0xff050c08));
-    ring(62, 5, color.withValues(alpha: .08));
-    ring(62, 1, color.withValues(alpha: .55));
-    for (var i = 0; i < _ticks.length; i++) {
-      final active = i / 48 < entry.value;
-      canvas.drawLine(
-        _ticks[i].$1,
-        _ticks[i].$2,
+      canvas.drawArc(
+        _ring,
+        -math.pi / 2,
+        sweep,
+        false,
         paint
-          ..color = active
-              ? color.withValues(alpha: i % 6 == 0 ? .95 : .5)
-              : _inactive
-          ..strokeWidth = i % 6 == 0 ? 2.6 : 1.2,
+          ..strokeWidth = .9
+          ..color = highlight,
       );
     }
-    circle(42, const Color(0xff040b07));
-    final sweep = 2 * math.pi * entry.value;
-    for (final (width, opacity) in [(12.0, .04), (8.0, .08), (5.0, .18)]) {
-      ring(42, width, color.withValues(alpha: opacity), sweep);
-    }
-    ring(42, 2.4, color, sweep);
-    ring(39, .6, color.withValues(alpha: .50 * entry.value), sweep);
     canvas.drawCircle(
-      const Offset(170, 133),
+      const Offset(160, 129),
       2.5,
       paint
         ..style = PaintingStyle.fill
-        ..color = color.withValues(alpha: entry.value),
+        ..color = highlight.withValues(alpha: t),
     );
-    canvas.drawPath(
-      _sideLines,
-      paint
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3.5
-        ..color = _green.withValues(alpha: .08),
-    );
-    canvas.drawPath(
-      _sideLines,
-      paint
-        ..strokeWidth = 1.3
-        ..color = _green,
-    );
-    _centerText(canvas, 'CURRENT OPERATION', 170, 29, 11, _green, 320);
-    _centerText(canvas, 'CYCLE STATE', 170, 94, 8, color, 76);
-    _centerText(
-      canvas,
-      label,
-      170,
-      118,
-      21,
-      color.withValues(alpha: entry.value),
-      72,
-    );
-    _centerText(canvas, _months[date.month - 1], 51, 91, 12, _green, 72);
-    _paintDigital(
-      canvas,
-      date.day.toString().padLeft(2, '0'),
-      const Offset(51, 94),
-      .76,
-      _peak,
-    );
-    _centerText(canvas, _weekdays[date.weekday - 1], 289, 96, 16, _peak, 72);
-    _centerText(canvas, '${date.year}', 289, 121, 14, _green, 72);
-    _centerText(canvas, 'OPERATION CYCLE MONITOR', 170, 194, 9, _muted, 318);
+
+    text.circular('CYCLE STATE', nominal: 7.8, y: 84).paint(canvas, highlight);
+    text
+        .circular(label, nominal: 19, y: 107)
+        .paint(canvas, highlight.withValues(alpha: t));
+    text.baseline('CURRENT OPERATION', 160, 15, 11, 320).paint(canvas, _green);
+    text
+        .baseline(_months[date.month - 1], 45, 86, 12, 63)
+        .paint(canvas, _green);
+    final day = date.day.toString().padLeft(2, '0');
+    for (var i = 0; i < 2; i++) {
+      canvas.save();
+      canvas.translate(i == 0 ? 18 : 47, 93);
+      canvas.scale(1.03);
+      final skew = Matrix4.identity()..setEntry(0, 1, -math.tan(math.pi / 30));
+      canvas.transform(skew.storage);
+      paintInstrumentDigit(
+        canvas,
+        int.parse(day[i]),
+        Paint()..color = _peak,
+        Paint()..color = _inactive,
+      );
+      canvas.restore();
+    }
+    text
+        .baseline(_weekdays[date.weekday - 1], 273, 95, 19, 68)
+        .paint(canvas, _peak);
+    text.baseline('${date.year}', 273, 122, 15, 68).paint(canvas, _green);
+    text
+        .baseline('OPERATION CYCLE MONITOR', 160, 207, 9, 320)
+        .paint(canvas, _muted);
     canvas.restore();
   }
 
   @override
   bool shouldRepaint(_CyclePainter oldDelegate) =>
       date != oldDelegate.date ||
-      color != oldDelegate.color ||
+      lights != oldDelegate.lights ||
       label != oldDelegate.label ||
-      entry != oldDelegate.entry;
+      entry != oldDelegate.entry ||
+      text != oldDelegate.text;
 }
 
-void _centerText(
-  Canvas canvas,
-  String text,
-  double x,
-  double baseline,
-  double size,
-  Color color,
-  double width,
-) {
-  final textPainter = TextPainter(
-    text: TextSpan(text: text, style: _pixel(size, color)),
-    maxLines: 1,
-    textDirection: TextDirection.ltr,
-  )..layout();
-  final scale = math.min(1.0, width / textPainter.width);
-  final ascent = textPainter.computeDistanceToActualBaseline(
-    TextBaseline.alphabetic,
+/// PressStart2P Regular's ASCII outlines for this instrument have a measured
+/// yMin of 125, yMax of 1000, and xMax of 875 in its 1000-unit em. A, C, etc.
+/// start at 0; the narrower glyphs below start at 125 units. TextPainter
+/// supplies the actual laid out advances and baseline for the bundled face.
+Rect _cycleInkBounds(TextPainter painter, String text, double size) {
+  final lines = painter.computeLineMetrics();
+  final rows = text.split('\n');
+  var bounds = Rect.zero;
+  for (var i = 0; i < rows.length; i++) {
+    final row = rows[i];
+    final inkText = row.trim();
+    if (inkText.isEmpty) continue;
+    final metric = lines[i];
+    final leftBearing = 'ILTY1'.contains(inkText[0]) ? .125 : 0.0;
+    final left = metric.left + (row.indexOf(inkText) + leftBearing) * size;
+    final right =
+        metric.left + (row.lastIndexOf(inkText) + inkText.length - .125) * size;
+    final ink = Rect.fromLTRB(
+      left,
+      metric.baseline - size,
+      right,
+      metric.baseline - .125 * size,
+    );
+    bounds = bounds.isEmpty ? ink : bounds.expandToInclude(ink);
+  }
+  return bounds;
+}
+
+class _CycleTextCache {
+  final _labels =
+      <(String, double, double, double, double, bool), _CycleText>{};
+
+  _CycleText circular(
+    String value, {
+    required double nominal,
+    required double y,
+  }) {
+    final one = _layout(value, 160, y, nominal, 74, circular: true);
+    if (nominal < 10 || one.size >= 8) return one;
+    final words = value.split(' ');
+    var split = -1;
+    var smallest = value.length;
+    for (var i = 1; i < words.length; i++) {
+      final width = math.max(
+        words.take(i).join(' ').length,
+        words.skip(i).join(' ').length,
+      );
+      if (width < smallest) {
+        smallest = width;
+        split = i;
+      }
+    }
+    if (split < 0) return one;
+    final adapted = _layout(
+      '${words.take(split).join(' ')}\n${words.skip(split).join(' ')}',
+      160,
+      y,
+      nominal,
+      74,
+      circular: true,
+    );
+    return adapted.size > one.size ? adapted : one;
+  }
+
+  _CycleText baseline(
+    String value,
+    double x,
+    double y,
+    double nominal,
+    double width,
+  ) => _layout(value, x, y, nominal, width);
+
+  _CycleText _layout(
+    String value,
+    double x,
+    double y,
+    double nominal,
+    double width, {
+    bool circular = false,
+  }) {
+    return _labels.putIfAbsent((value, x, y, nominal, width, circular), () {
+      final painter = TextPainter(
+        textDirection: TextDirection.ltr,
+        textAlign: TextAlign.center,
+      );
+      Rect measure(double size) {
+        painter.text = TextSpan(text: value, style: _pixel(size, Colors.white));
+        painter.layout();
+        return _cycleInkBounds(painter, value, size);
+      }
+
+      bool fits(Rect ink) {
+        if (!circular) return ink.width <= width;
+        final dy = (y - 102).abs() + ink.height / 2;
+        final available = 2 * math.sqrt(math.max(0.0, 37 * 37 - dy * dy));
+        return dy <= 37 &&
+            ink.width <= available &&
+            (nominal < 10 || y + ink.height / 2 <= 125);
+      }
+
+      var fontSize = nominal;
+      var ink = measure(fontSize);
+      if (!fits(ink)) {
+        var lower = 0.0;
+        var upper = nominal;
+        for (var i = 0; i < 18; i++) {
+          final middle = (lower + upper) / 2;
+          if (fits(measure(middle))) {
+            lower = middle;
+          } else {
+            upper = middle;
+          }
+        }
+        fontSize = lower;
+        ink = measure(fontSize);
+      }
+      final origin = Offset(
+        x - ink.center.dx,
+        y -
+            (circular
+                ? ink.center.dy
+                : painter.computeDistanceToActualBaseline(
+                    TextBaseline.alphabetic,
+                  )),
+      );
+      return _CycleText(painter, value, origin, ink.shift(origin), fontSize);
+    });
+  }
+
+  void dispose() {
+    for (final text in _labels.values) {
+      text.painter.dispose();
+    }
+    _labels.clear();
+  }
+}
+
+class _CycleText {
+  _CycleText(this.painter, this.value, this.origin, this.bounds, this.size);
+  final TextPainter painter;
+  final String value;
+  final Offset origin;
+  final Rect bounds;
+  final double size;
+  Color? _color;
+
+  void paint(Canvas canvas, Color color) {
+    if (color != _color) {
+      painter.text = TextSpan(text: value, style: _pixel(size, color));
+      _color = color;
+    }
+    painter.layout();
+    painter.paint(canvas, origin);
+  }
+}
+
+@visibleForTesting
+({Rect bounds, double fontSize}) dailyCommandCycleTextFit(
+  String value, {
+  bool heading = false,
+}) {
+  final cache = _CycleTextCache();
+  final text = cache.circular(
+    value,
+    nominal: heading ? 7.8 : 19,
+    y: heading ? 84 : 107,
   );
-  canvas.save();
-  canvas.translate(
-    x - textPainter.width * scale / 2,
-    baseline - ascent * scale,
-  );
-  canvas.scale(scale);
-  textPainter.paint(canvas, Offset.zero);
-  canvas.restore();
-  textPainter.dispose();
+  final result = (bounds: text.bounds, fontSize: text.size);
+  cache.dispose();
+  return result;
 }
 
 const _digitShear = -.12;
