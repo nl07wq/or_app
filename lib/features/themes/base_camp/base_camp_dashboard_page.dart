@@ -42,6 +42,7 @@ import 'package:or_app/features/themes/base_camp/widgets/base_camp_map.dart';
 import 'widgets/base_camp_expanded_progress.dart';
 import 'widgets/base_camp_expanded_terminal.dart';
 import 'widgets/base_camp_expanded_status.dart';
+import 'widgets/base_camp_expanded_sustainment.dart';
 import 'package:or_app/features/training/models/training_summary_state.dart';
 
 export 'base_camp_soldier_motion.dart';
@@ -354,14 +355,23 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
         ),
       );
 
-  void _openDetail(
-    _TerminalPage page,
-    _TerminalSnapshot snapshot,
-    FoodSummary? food,
-    TrainingSummary? training,
-    ActivitySummary activity,
-  ) {
-    if (page == _TerminalPage.progress || page == _TerminalPage.morning) {
+  Widget _expandedSustainment(_TerminalSnapshot snapshot) =>
+      BaseCampSustainmentSource(
+        key: const ValueKey('base-camp-expanded-sustainment'),
+        date: snapshot.date,
+        revision: snapshot,
+        targets: snapshot.targets,
+        loadFood: (date) => AppRepositoryRegistry.container.foodMixedRead
+            .readForLocalDate(date),
+        loadTraining: (date) => loadTrainingSummary(localDate: date),
+        loadActivity: (date) => loadActivitySummary(localDate: date),
+        onShrink: () => _expandedHistory?.remove(),
+        onQuickWater: () => showDashboardQuickWaterInput(context),
+        onModule: (index) => _openProgressRecord(const [1, 5, 2][index]),
+      );
+
+  void _openDetail(_TerminalPage page, _TerminalSnapshot snapshot) {
+    if (page != _TerminalPage.command) {
       _openExpanded(page);
       return;
     }
@@ -372,9 +382,6 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
       builder: (sheetContext) => _TerminalDetailSheet(
         page: page,
         snapshot: snapshot,
-        food: food,
-        training: training,
-        activity: activity,
         openRoute: (route) {
           Navigator.of(sheetContext).pop();
           Navigator.of(context).pushNamed(route);
@@ -383,7 +390,6 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
           Navigator.of(sheetContext).pop();
           _openCalendar(snapshot.date);
         },
-        openWater: () => showDashboardQuickWaterInput(context),
       ),
     );
   }
@@ -477,13 +483,7 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
                                                       () => _page = value,
                                                     ),
                                                 onOpenDetail: (page) =>
-                                                    _openDetail(
-                                                      page,
-                                                      snapshot,
-                                                      food,
-                                                      training,
-                                                      activity,
-                                                    ),
+                                                    _openDetail(page, snapshot),
                                               ),
                                             ),
                                       ),
@@ -525,6 +525,8 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
                             ),
                           if (_expandedPage == _TerminalPage.morning)
                             _expandedStatus(snapshot),
+                          if (_expandedPage == _TerminalPage.sustainment)
+                            _expandedSustainment(snapshot),
                         ],
                       );
                     },
@@ -3089,21 +3091,13 @@ class _TerminalDetailSheet extends StatelessWidget {
   const _TerminalDetailSheet({
     required this.page,
     required this.snapshot,
-    required this.food,
-    required this.training,
-    required this.activity,
     required this.openRoute,
     required this.openCalendar,
-    required this.openWater,
   });
   final _TerminalPage page;
   final _TerminalSnapshot snapshot;
-  final FoodSummary? food;
-  final TrainingSummary? training;
-  final ActivitySummary activity;
   final ValueChanged<String> openRoute;
   final VoidCallback openCalendar;
-  final VoidCallback openWater;
   @override
   Widget build(BuildContext context) => DraggableScrollableSheet(
     initialChildSize: .72,
@@ -3144,52 +3138,9 @@ class _TerminalDetailSheet extends StatelessWidget {
   );
 
   List<Widget> _content() => switch (page) {
-    _TerminalPage.progress || _TerminalPage.morning => const [],
-    _TerminalPage.sustainment => [
-      _DetailRows(
-        rows: [
-          _row('MEALS', '${food?.mealCount ?? 0} / 3'),
-          _row(
-            'CALORIES',
-            _rangeText(food?.calories, snapshot.targets?.calories),
-          ),
-          _row(
-            'PROTEIN',
-            _rangeText(food?.protein, snapshot.targets?.protein, suffix: ' g'),
-          ),
-          _row(
-            'FAT',
-            _rangeText(food?.fat, snapshot.targets?.fat, suffix: ' g'),
-          ),
-          _row(
-            'CARBOHYDRATE',
-            _rangeText(
-              food?.carbohydrates,
-              snapshot.targets?.carbohydrate,
-              suffix: ' g',
-            ),
-          ),
-          _row('WATER', _waterText(food, snapshot.targets)),
-          _row(
-            'TRAINING',
-            training?.completed == true ? 'COMPLETE' : 'NO DATA',
-          ),
-          _row(
-            'ACTIVITY',
-            activity.isRecorded ? '${activity.steps} steps' : 'NO DATA',
-          ),
-        ],
-      ),
-      const SizedBox(height: 14),
-      _ActionRow(
-        actions: [
-          _action('QUICK WATER', openWater),
-          _action('FOOD', () => openRoute(AppRoutes.food)),
-          _action('TRAINING', () => openRoute(AppRoutes.training)),
-          _action('ACTIVITY', () => openRoute(AppRoutes.activity)),
-        ],
-      ),
-    ],
+    _TerminalPage.progress ||
+    _TerminalPage.morning ||
+    _TerminalPage.sustainment => const [],
     _TerminalPage.command => [
       Text(
         snapshot.command?.commanderIntent ?? 'COMMANDER INTENT UNAVAILABLE',

@@ -1,3 +1,6 @@
+import 'package:or_app/core/state/app_initialization_state.dart';
+import 'package:or_app/core/models/meal_data.dart';
+import 'package:or_app/features/food/models/food_summary_state.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
@@ -691,6 +694,114 @@ void main() {
     );
     expect(terminal.bottom - indicator.bottom, closeTo(9.4, .2));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('SUSTAINMENT reads and adds water without leaving the terminal', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final database = FakeIndexedDbDatabase();
+    seedOperationState(database, '2026-11-01');
+    AppRepositoryRegistry.beginStartup(
+      controller: AppInitializationController()..markReady(),
+    );
+    final repositories = AppRepositoryContainer.indexedDb(database);
+    AppRepositoryRegistry.install(repositories);
+    final oldFood = foodSummaryNotifier.value;
+    addTearDown(() => foodSummaryNotifier.value = oldFood);
+    await repositories.food.save(
+      const MealData(
+        id: 'sustain-water-initial',
+        date: '2026-11-01',
+        mealType: 'Water',
+        items: [],
+        memo: '',
+        waterMl: 2700,
+      ),
+    );
+    await refreshFoodSummary(localDate: '2026-11-01');
+    await tester.pumpWidget(const MaterialApp(home: BaseCampDashboardPage()));
+    await tester.pump(const Duration(milliseconds: 350));
+    final map = tester.state(find.byType(BaseCampMap));
+    for (var i = 0; i < 2; i++) {
+      await tester.drag(
+        find.byKey(const ValueKey('base-camp-terminal-pages')),
+        const Offset(-320, 0),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 550));
+    }
+    final panel = find.byKey(
+      const ValueKey('base-camp-terminal-page-sustainment'),
+    );
+    await tester.ensureVisible(panel);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(
+      find.descendant(of: panel, matching: find.byIcon(Icons.open_in_full)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    final expanded = find.byKey(
+      const ValueKey('base-camp-expanded-sustainment'),
+    );
+    expect(expanded, findsOneWidget);
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.bySemanticsLabel(RegExp('WATER 2700')), findsOneWidget);
+    final quick = find.byKey(
+      const ValueKey('base-camp-sustainment-quick-water'),
+    );
+    for (final total in [2950, 3200]) {
+      await tester.tap(quick);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.widgetWithText(OutlinedButton, '+250 ml'));
+      final save = tester.widget<ButtonStyleButton>(
+        find
+            .ancestor(
+              of: find.text('Save Water'),
+              matching: find.bySubtype<ButtonStyleButton>(),
+            )
+            .first,
+      );
+      save.onPressed!();
+      save.onPressed!();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 450));
+      expect(foodSummaryNotifier.value?.hydrationMl, total);
+      expect(find.text('QUICK WATER LOG'), findsNothing);
+      for (var tick = 0; tick < 5; tick++) {
+        await tester.pump(const Duration(milliseconds: 120));
+      }
+      expect(expanded, findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('WATER $total')), findsOneWidget);
+    }
+    var records = await repositories.food.findAll();
+    expect(records.map((record) => record.waterMl), [2700, 250, 250]);
+    expect(records.every((record) => record.date == '2026-11-01'), isTrue);
+
+    await tester.tap(quick);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.widgetWithText(OutlinedButton, '+250 ml'));
+    database.failNextTransactionWith = StateError('fixture save failed');
+    await tester.tap(find.text('Save Water'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(find.text('QUICK WATER LOG'), findsOneWidget);
+    records = await repositories.food.findAll();
+    expect(records.map((record) => record.waterMl), [2700, 250, 250]);
+    expect(foodSummaryNotifier.value?.hydrationMl, 3200);
+
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(expanded, findsNothing);
+    expect(tester.state(find.byType(BaseCampMap)), same(map));
+    expect(panel, findsOneWidget);
   });
 
   testWidgets('STATUS DATA uses date-bound records and restores dashboard', (
