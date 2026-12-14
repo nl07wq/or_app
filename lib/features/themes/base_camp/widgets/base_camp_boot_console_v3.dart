@@ -334,26 +334,28 @@ class _BootPainter extends CustomPainter {
 
     // Punch apertures in the temporary layer. The already-laid-out navigator
     // underneath supplies every visible Dashboard pixel at its final position.
-    final openings = Path();
+    final cover = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(Offset.zero & size);
     void open(Rect bounds, {Rect? moving, double radius = 0}) {
-      final visible = Rect.fromLTWH(
+      var visible = Rect.fromLTWH(
         bounds.left,
         bounds.top,
         bounds.width,
         bounds.height * reveal,
       );
+      if (moving != null) visible = visible.intersect(moving);
+      visible = visible.intersect(Offset.zero & size);
       if (!visible.isEmpty) {
-        final aperture = Path()..addRRect(_rounded(bounds, radius));
-        final mask = Path()..addRect(visible);
-        var clip = Path.combine(PathOperation.intersect, aperture, mask);
-        if (moving != null) {
-          clip = Path.combine(
-            PathOperation.intersect,
-            clip,
-            Path()..addRRect(_rounded(moving, radius)),
-          );
-        }
-        openings.addPath(clip, Offset.zero);
+        cover.addRRect(
+          RRect.fromRectAndCorners(
+            visible,
+            topLeft: Radius.circular(radius),
+            topRight: Radius.circular(radius),
+            bottomLeft: Radius.circular(reveal == 1 ? radius : 0),
+            bottomRight: Radius.circular(reveal == 1 ? radius : 0),
+          ),
+        );
       }
     }
 
@@ -361,13 +363,7 @@ class _BootPainter extends CustomPainter {
     open(target.terminal, moving: upper, radius: 14);
     open(target.map, moving: lower, radius: 12);
     canvas.save();
-    canvas.clipPath(
-      Path.combine(
-        PathOperation.difference,
-        Path()..addRect(Offset.zero & size),
-        openings,
-      ),
-    );
+    canvas.clipPath(cover);
     canvas.drawRect(
       Offset.zero & size,
       _paint(Color.lerp(_surround, const Color(0xff11150f), e)!),
