@@ -459,6 +459,7 @@ class BaseCampSavePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
     const design = Size(328, 96);
+    const housingBounds = Rect.fromLTWH(3, 4, 322, 84);
     final scale = math.min(
       size.width / design.width,
       size.height / design.height,
@@ -479,11 +480,12 @@ class BaseCampSavePainter extends CustomPainter {
     canvas.save();
     canvas.translate(
       (size.width - design.width * scale) / 2,
-      (size.height - design.height * scale) / 2,
+      // Anchor the painted border, including the outer half of its stroke.
+      size.height - (housingBounds.bottom + 1) * scale,
     );
     canvas.scale(scale);
     final body = RRect.fromRectAndRadius(
-      const Rect.fromLTWH(3, 4, 322, 84),
+      housingBounds,
       const Radius.circular(11),
     );
     canvas.drawShadow(Path()..addRRect(body), Colors.black, 5, false);

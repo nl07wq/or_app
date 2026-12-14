@@ -337,6 +337,7 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(tester.getRect(panel), const Rect.fromLTWH(32, 278, 256, 96));
+      await _expectPaintedHousingBottom(tester, panel, 374);
       expect(tester.getRect(action), originalAction);
       expect(tester.getRect(panel).contains(originalAction.center), isTrue);
       await tester.tap(action);
@@ -348,6 +349,7 @@ void main() {
       tester.view.padding = const FakeViewPadding(left: 6, right: 20);
       await tester.pump();
       expect(tester.getRect(panel), const Rect.fromLTWH(32, 88, 256, 96));
+      await _expectPaintedHousingBottom(tester, panel, 184);
       DeviceSettingsController.instance.update(
         old.copyWith(baseCampLcdNegative: true),
       );
@@ -459,6 +461,32 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     }
   });
+}
+
+Future<void> _expectPaintedHousingBottom(
+  WidgetTester tester,
+  Finder panel,
+  double expected,
+) async {
+  final bounds = tester.getRect(panel);
+  final boundary = tester.renderObject<RenderRepaintBoundary>(
+    find.descendant(of: panel, matching: find.byType(RepaintBoundary)),
+  );
+  final lastBorderPixel = await tester.runAsync(() async {
+    final image = await boundary.toImage();
+    try {
+      final rgba = (await image.toByteData())!;
+      for (var y = image.height - 1; y >= 0; y--) {
+        final offset = (y * image.width + image.width ~/ 2) * 4;
+        if (rgba.getUint32(offset) == 0x858d68ff) return y;
+      }
+      return -1;
+    } finally {
+      image.dispose();
+    }
+  });
+  expect(lastBorderPixel, greaterThan(0));
+  expect(bounds.top + lastBorderPixel! + 1, closeTo(expected, 1));
 }
 
 Future<void> _capture(WidgetTester tester, GlobalKey key, String name) async {
