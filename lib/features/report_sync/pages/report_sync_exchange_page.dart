@@ -507,19 +507,22 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
       final dates = _request?.eligibleDates ?? const <String>[];
       final selected = await showDialog<String>(
         context: context,
-        builder: (context) => SimpleDialog(
-          title: const Text('ELIGIBLE DATE'),
-          children: [
-            for (final date in dates)
+        builder: (context) => _dateDialogTheme(
+          context,
+          SimpleDialog(
+            title: const Text('ELIGIBLE DATE'),
+            children: [
+              for (final date in dates)
+                SimpleDialogOption(
+                  onPressed: () => Navigator.pop(context, date),
+                  child: Text(date),
+                ),
               SimpleDialogOption(
-                onPressed: () => Navigator.pop(context, date),
-                child: Text(date),
+                onPressed: () => Navigator.pop(context, '__select_date__'),
+                child: const Text('SELECT DATE'),
               ),
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(context, '__select_date__'),
-              child: const Text('SELECT DATE'),
-            ),
-          ],
+            ],
+          ),
         ),
       );
       if (selected == null || !mounted) return;
@@ -575,6 +578,7 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
       initialDate: current ?? DateTime.now(),
       firstDate: DateTime(2000),
       lastDate: DateTime(2100),
+      builder: _dateDialogTheme,
     );
     if (selected == null || !mounted) return;
     setState(() {
@@ -605,8 +609,36 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
       initialDate: current ?? DateTime.now(),
       firstDate: DateTime(2000),
       lastDate: DateTime(2100),
+      builder: _dateDialogTheme,
     );
     return selected == null ? null : _formatLocalDate(selected);
+  }
+
+  Widget _dateDialogTheme(BuildContext dialogContext, Widget? child) {
+    if (!_usesDataLink(context)) return child!;
+    final theme = Theme.of(dialogContext);
+    return Theme(
+      data: _reportSyncCrtTheme(
+        theme.copyWith(
+          colorScheme: theme.colorScheme.copyWith(
+            primary: consoleGreen,
+            onPrimary: consolePanel,
+            surface: consolePanel,
+            surfaceContainerHigh: consolePanel,
+            onSurface: consolePeak,
+            onSurfaceVariant: const Color(0xffa2c5a0),
+            outline: consoleDivider,
+          ),
+          datePickerTheme: const DatePickerThemeData(
+            backgroundColor: consolePanel,
+            headerBackgroundColor: consolePanel,
+            headerForegroundColor: consolePeak,
+          ),
+          dialogTheme: const DialogThemeData(backgroundColor: consolePanel),
+        ),
+      ),
+      child: child!,
+    );
   }
 
   Future<void> _selectResponseFile() async {

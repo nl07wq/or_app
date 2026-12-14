@@ -314,15 +314,27 @@ void main() {
       await tester.pump();
       tester.view.resetViewInsets();
       await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(key, -180, scrollable: scroll);
+      await Scrollable.ensureVisible(tester.element(key), alignment: .4);
+      await tester.pumpAndSettle();
+      await tester.tap(key);
+      await tester.pumpAndSettle();
       if (type == ReportSyncExchangeType.dailyDebrief) {
-        await tester.scrollUntilVisible(key, -180, scrollable: scroll);
-        await Scrollable.ensureVisible(tester.element(key), alignment: .4);
-        await tester.pumpAndSettle();
-        await tester.tap(key);
-        await tester.pumpAndSettle();
+        expect(
+          Theme.of(
+            tester.element(find.byType(SimpleDialog)),
+          ).colorScheme.surface,
+          consolePanel,
+        );
         await tester.tap(find.text('2026-08-01'));
         await tester.pumpAndSettle();
         expect(tester.widget<Text>(date).data, '2026-08-01');
+      } else {
+        final dialog = tester.element(find.byType(DatePickerDialog));
+        expect(DatePickerTheme.of(dialog).backgroundColor, consolePanel);
+        expect(Theme.of(dialog).colorScheme.onPrimary, consolePanel);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
       }
       await tester.scrollUntilVisible(input, 180, scrollable: scroll);
       expect(
