@@ -590,9 +590,11 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
               label: Text(
                 label,
                 textAlign: TextAlign.center,
-                style: Theme.of(
-                  context,
-                ).textTheme.labelSmall?.copyWith(fontSize: 10, height: 1.45),
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  fontSize: 10,
+                  height: 1.45,
+                  color: ink,
+                ),
               ),
               style: ButtonStyle(
                 minimumSize: const WidgetStatePropertyAll(Size(208, 44)),
