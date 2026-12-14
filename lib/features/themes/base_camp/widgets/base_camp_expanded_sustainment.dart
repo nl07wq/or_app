@@ -8,6 +8,7 @@ import '../../../../core/services/device_settings_controller.dart';
 import '../../../dashboard/models/dynamic_daily_target.dart';
 import '../../../food/models/food_nutrition_aggregate.dart';
 import '../../../food/models/food_unified_read_model.dart';
+import 'base_camp_access_key.dart';
 import 'base_camp_expanded_terminal.dart';
 
 const _duration = Duration(milliseconds: 400);
@@ -520,18 +521,9 @@ class _BaseCampExpandedSustainmentState
                   for (var i = 0; i < 3; i++) ...[
                     if (i > 0) SizedBox(width: 9 * scale),
                     Expanded(
-                      child: OutlinedButton(
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          minimumSize: const Size(0, 44),
-                        ),
+                      child: BaseCampAccessKey(
+                        label: const ['FOOD', 'TRAINING', 'ACTIVITY'][i],
                         onPressed: () => widget.onModule(i),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            const ['FOOD', 'TRAINING', 'ACTIVITY'][i],
-                          ),
-                        ),
                       ),
                     ),
                   ],

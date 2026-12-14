@@ -11,6 +11,7 @@ import '../../../schedule/models/schedule_plan_revision.dart';
 import '../../../schedule/repository/schedule_repository.dart';
 import '../base_camp_retro_theme.dart';
 import 'base_camp_command_events.dart';
+import 'base_camp_access_key.dart';
 import 'base_camp_expanded_terminal.dart';
 
 const _panel = Color(0xff191f15);
@@ -429,9 +430,19 @@ class _BaseCampExpandedCommandState extends State<BaseCampExpandedCommand>
             padding: EdgeInsets.fromLTRB(12 * scale, 4 * scale, 12 * scale, 10),
             child: Row(
               children: [
-                Expanded(child: _action('CALENDAR', widget.onCalendar)),
+                Expanded(
+                  child: BaseCampAccessKey(
+                    label: 'CALENDAR',
+                    onPressed: widget.onCalendar,
+                  ),
+                ),
                 SizedBox(width: 8 * scale),
-                Expanded(child: _action('COMMAND CENTER', widget.onCommand)),
+                Expanded(
+                  child: BaseCampAccessKey(
+                    label: 'COMMAND CENTER',
+                    onPressed: widget.onCommand,
+                  ),
+                ),
               ],
             ),
           ),
@@ -439,15 +450,6 @@ class _BaseCampExpandedCommandState extends State<BaseCampExpandedCommand>
       ),
     );
   }
-
-  Widget _action(String label, VoidCallback action) => OutlinedButton(
-    style: OutlinedButton.styleFrom(
-      minimumSize: const Size(0, 44),
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-    ),
-    onPressed: action,
-    child: FittedBox(fit: BoxFit.scaleDown, child: Text(label)),
-  );
 }
 
 TextStyle _textStyle(

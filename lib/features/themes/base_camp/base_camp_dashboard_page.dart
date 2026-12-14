@@ -30,6 +30,7 @@ import 'package:or_app/features/dashboard/widgets/operation_ambient_animation.da
 import 'package:or_app/features/food/models/food_summary_state.dart';
 import 'package:or_app/features/morning/models/morning_fact.dart';
 import 'package:or_app/features/morning/models/morning_fact_state.dart';
+import 'package:or_app/features/operation_date/services/operation_date_service.dart';
 import 'package:or_app/features/report_sync/models/formal_record_change.dart';
 import 'package:or_app/features/repositories/app_repository_container.dart';
 import 'package:or_app/features/schedule/pages/calendar_page.dart';
@@ -389,7 +390,17 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
         loadTraining: (date) => loadTrainingSummary(localDate: date),
         loadActivity: (date) => loadActivitySummary(localDate: date),
         onShrink: () => _expandedHistory?.remove(),
-        onQuickWater: () => showDashboardQuickWaterInput(context),
+        onQuickWater: () async {
+          final date = snapshot.date.isEmpty
+              ? (await const OperationDateService().current()).value
+              : snapshot.date;
+          if (!mounted) return;
+          showDashboardQuickWaterInput(
+            context,
+            baseCampDate: date,
+            waterTarget: snapshot.targets?.water.finalTargetMl,
+          );
+        },
         onModule: (index) => _openProgressRecord(const [1, 5, 2][index]),
       );
 

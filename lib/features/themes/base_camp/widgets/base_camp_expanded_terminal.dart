@@ -163,6 +163,8 @@ void paintInstrumentLcd(
   required double strokeWidth,
   double radius = 2,
   Rect? gridInset,
+  double gridOpacity = .13,
+  double gridStrokeWidth = .35,
 }) {
   final shape = instrumentRounded(rect, radius);
   final gridBounds = gridInset ?? rect;
@@ -190,7 +192,10 @@ void paintInstrumentLcd(
   canvas.translate(gridBounds.left, gridBounds.top);
   canvas.drawPath(
     path,
-    instrumentStroke(palette.ink.withValues(alpha: .13), .35),
+    instrumentStroke(
+      palette.ink.withValues(alpha: gridOpacity),
+      gridStrokeWidth,
+    ),
   );
   canvas.restore();
   canvas.drawRRect(shape, instrumentStroke(border, strokeWidth));

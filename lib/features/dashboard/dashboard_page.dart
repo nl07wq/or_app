@@ -78,6 +78,7 @@ import 'widgets/operation_ambient_animation.dart';
 import 'widgets/dashboard_ambient_wildlife_stage.dart';
 import '../system/pages/ambient_wildlife_v2.dart';
 import '../themes/base_camp/widgets/base_camp_map.dart';
+import '../themes/base_camp/widgets/base_camp_hydration_unit.dart';
 import 'dashboard_startup_trace.dart';
 
 /// A presentation-only switch. Dashboard state, data loading, navigation, and
@@ -1343,12 +1344,27 @@ class _DashboardPageState extends State<DashboardPage> {
 
 /// Opens the shared quick-water flow without duplicating its mutation and
 /// validation contract in theme-specific Dashboard presentations.
-void showDashboardQuickWaterInput(BuildContext context) {
+void showDashboardQuickWaterInput(
+  BuildContext context, {
+  String? baseCampDate,
+  double? waterTarget,
+}) {
   GlobalTouchRipple.previewFeedback(TouchFeedbackSound.cursor);
   showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    builder: (_) => _QuickWaterSheet(dashboardContext: context),
+    useSafeArea: baseCampDate != null,
+    backgroundColor: baseCampDate != null ? Colors.transparent : null,
+    sheetAnimationStyle: baseCampDate == null
+        ? null
+        : MediaQuery.disableAnimationsOf(context)
+        ? AnimationStyle.noAnimation
+        : const AnimationStyle(reverseDuration: Duration(milliseconds: 400)),
+    builder: (_) => _QuickWaterSheet(
+      dashboardContext: context,
+      baseCampDate: baseCampDate,
+      waterTarget: waterTarget,
+    ),
   );
 }
 
@@ -3998,7 +4014,14 @@ class _CompletionHelpButton extends StatelessWidget {
 class _QuickWaterSheet extends StatefulWidget {
   final BuildContext dashboardContext;
 
-  const _QuickWaterSheet({required this.dashboardContext});
+  const _QuickWaterSheet({
+    required this.dashboardContext,
+    this.baseCampDate,
+    this.waterTarget,
+  });
+
+  final String? baseCampDate;
+  final double? waterTarget;
 
   @override
   State<_QuickWaterSheet> createState() => _QuickWaterSheetState();
@@ -4009,6 +4032,29 @@ class _QuickWaterSheetState extends State<_QuickWaterSheet> {
   bool _isSaving = false;
   int _recordSequence = 0;
   String? _validationMessage;
+  double? _water;
+  bool _saved = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final date = widget.baseCampDate;
+    if (date != null) _loadWater(date);
+  }
+
+  Future<void> _loadWater(String date) async {
+    try {
+      final summary = await loadFoodSummary(localDate: date);
+      if (mounted && !_saved) {
+        setState(() => _water = _recordedWater(summary));
+      }
+    } catch (_) {
+      // A failed read leaves the amount unavailable; saving uses its own guard.
+    }
+  }
+
+  double? _recordedWater(FoodSummary? summary) =>
+      summary?.waterRecorded == true ? summary!.hydrationMl : null;
 
   @override
   void dispose() {
@@ -4057,17 +4103,19 @@ class _QuickWaterSheetState extends State<_QuickWaterSheet> {
     });
 
     try {
-      final operationDate = await const OperationDateService().current();
+      final localDate =
+          widget.baseCampDate ??
+          (await const OperationDateService().current()).value;
       await FoodSubmitService.save(
         MealData(
           id: '${DateTime.now().microsecondsSinceEpoch}-${_recordSequence++}',
-          date: operationDate.value,
+          date: localDate,
           mealType: 'Water',
           items: const [],
           memo: '',
           waterMl: amountMl.toDouble(),
         ),
-        operationLocalDate: operationDate.value,
+        operationLocalDate: localDate,
       );
 
       if (!mounted || !widget.dashboardContext.mounted) return;
@@ -4075,7 +4123,17 @@ class _QuickWaterSheetState extends State<_QuickWaterSheet> {
       ActionableFeedbackRegion.resolveDeferred(
         ActionableFeedbackResult.accepted,
       );
-      Navigator.of(context).pop();
+      if (widget.baseCampDate != null) {
+        if (ModalRoute.isCurrentOf(context) == true) {
+          setState(() {
+            _saved = true;
+            _water = _recordedWater(foodSummaryNotifier.value);
+          });
+          Navigator.of(context).pop();
+        }
+      } else {
+        Navigator.of(context).pop();
+      }
       FoodSavedFloatingHud.showFor(widget.dashboardContext, label: 'WATER');
     } on ConfirmedDailyLogException catch (error) {
       if (!mounted) return;
@@ -4098,6 +4156,26 @@ class _QuickWaterSheetState extends State<_QuickWaterSheet> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.baseCampDate != null) {
+      return BaseCampHydrationUnit(
+        water: _water,
+        target: widget.waterTarget,
+        controller: _customAmountController,
+        saving: _isSaving,
+        validationMessage: _validationMessage,
+        onPreset: _addDraftAmount,
+        onSave: _saveCustomAmount,
+        onChanged: (_) {
+          if (_validationMessage != null) {
+            setState(() => _validationMessage = null);
+          }
+        },
+        onCancel: () {
+          GlobalTouchRipple.previewFeedback(TouchFeedbackSound.cursor);
+          Navigator.of(context).pop();
+        },
+      );
+    }
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
 
     return SafeArea(

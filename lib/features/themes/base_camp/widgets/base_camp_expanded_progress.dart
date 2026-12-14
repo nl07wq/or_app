@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../command_center/models/daily_command_read_model.dart';
+import 'base_camp_access_key.dart';
 import 'base_camp_expanded_terminal.dart';
 
 const _appBar = 47.0;
@@ -209,9 +210,10 @@ class _BaseCampExpandedProgressState extends State<BaseCampExpandedProgress>
           ),
           Padding(
             padding: EdgeInsets.fromLTRB(10 * scale, 0, 10 * scale, 10),
-            child: OutlinedButton(
+            child: BaseCampAccessKey(
+              label: 'COMMAND CENTER',
+              width: 176,
               onPressed: widget.onCommand,
-              child: const Text('COMMAND CENTER'),
             ),
           ),
         ],

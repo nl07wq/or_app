@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../../dashboard/models/dynamic_daily_target.dart';
 import '../base_camp_retro_theme.dart';
+import 'base_camp_access_key.dart';
 import 'base_camp_expanded_terminal.dart';
 
 const _appBar = 47.0;
@@ -309,13 +310,10 @@ class _BaseCampExpandedStatusState extends State<BaseCampExpandedStatus>
           const SizedBox(height: 12),
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(64, 44),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
+            child: BaseCampAccessKey(
+              label: 'OPEN STATUS',
+              width: 144,
               onPressed: widget.onOpenStatus,
-              child: const Text('OPEN STATUS'),
             ),
           ),
         ],

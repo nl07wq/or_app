@@ -331,7 +331,7 @@ void main() {
         final shell = tester.getRect(
           find.byKey(const ValueKey('base-camp-status-housing')),
         );
-        final control = find.widgetWithText(OutlinedButton, 'OPEN STATUS');
+        final control = find.widgetWithText(TextButton, 'OPEN STATUS');
         final button = tester.getRect(control);
         final scroll = tester.state<ScrollableState>(find.byType(Scrollable));
         expect(button.top - shell.bottom, closeTo(12, .001));
@@ -383,7 +383,7 @@ void main() {
         ),
       );
       final button = tester.getRect(
-        find.widgetWithText(OutlinedButton, 'OPEN STATUS'),
+        find.widgetWithText(TextButton, 'OPEN STATUS'),
       );
       final scroll = tester.state<ScrollableState>(find.byType(Scrollable));
       debugPrint(

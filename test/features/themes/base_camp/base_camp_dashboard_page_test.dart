@@ -937,11 +937,11 @@ void main() {
       await tester.tap(quick);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      await tester.tap(find.widgetWithText(OutlinedButton, '+250 ml'));
+      await tester.tap(find.widgetWithText(OutlinedButton, '+250'));
       final save = tester.widget<ButtonStyleButton>(
         find
             .ancestor(
-              of: find.text('Save Water'),
+              of: find.text('SAVE WATER'),
               matching: find.bySubtype<ButtonStyleButton>(),
             )
             .first,
@@ -952,7 +952,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pump(const Duration(milliseconds: 450));
       expect(foodSummaryNotifier.value?.hydrationMl, total);
-      expect(find.text('QUICK WATER LOG'), findsNothing);
+      expect(find.text('HYDRATION UNIT'), findsNothing);
       for (var tick = 0; tick < 5; tick++) {
         await tester.pump(const Duration(milliseconds: 120));
       }
@@ -966,12 +966,12 @@ void main() {
     await tester.tap(quick);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    await tester.tap(find.widgetWithText(OutlinedButton, '+250 ml'));
+    await tester.tap(find.widgetWithText(OutlinedButton, '+250'));
     database.failNextTransactionWith = StateError('fixture save failed');
-    await tester.tap(find.text('Save Water'));
+    await tester.tap(find.text('SAVE WATER'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 450));
-    expect(find.text('QUICK WATER LOG'), findsOneWidget);
+    expect(find.text('HYDRATION UNIT'), findsOneWidget);
     records = await repositories.food.findAll();
     expect(records.map((record) => record.waterMl), [2700, 250, 250]);
     expect(foodSummaryNotifier.value?.hydrationMl, 3200);
