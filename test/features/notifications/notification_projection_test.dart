@@ -50,6 +50,38 @@ void main() {
     ]);
   });
 
+  test('point events keep original time and omit a missing end', () {
+    final values = const NotificationProjectionPlanner(tokyoWallTime).project(
+      [
+        for (final (type, title, offset) in [
+          ('reminder', 'Deposit fixture', 5),
+          ('schedule', 'Collection fixture', 10),
+        ])
+          NotificationSourceOccurrence(
+            entityType: type,
+            entityId: type,
+            localDate: '2026-12-15',
+            allDay: false,
+            startTime: '8:00',
+            timeZone: 'Asia/Tokyo',
+            offsetsMinutes: [offset],
+            title: title,
+          ),
+      ],
+      privacyMode: NotificationPrivacyMode.titleVisible,
+      now: DateTime.utc(2026, 12, 14),
+    );
+    expect(values.map((row) => row.triggerAt), [
+      DateTime.utc(2026, 12, 14, 22, 50),
+      DateTime.utc(2026, 12, 14, 22, 55),
+    ]);
+    for (final row in values) {
+      expect(row.toJson(), containsPair('startTime', '08:00'));
+      expect(row.toJson(), isNot(contains('endTime')));
+      expect(row.toJson(), isNot(contains('endDate')));
+    }
+  });
+
   test('timed projections use start time and deduplicate offsets', () {
     final values = const NotificationProjectionPlanner(tokyoWallTime).project(
       [timed],

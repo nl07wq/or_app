@@ -5,11 +5,12 @@ const day = 1440 * minute;
 export const googleNativeReminderLimit = 5;
 export const googleNativeOffsetLimit = 40320;
 
-export type ProjectionKind = 'original_schedule_v2' | 'supplemental_notification_v2' | 'legacy_notification_v1';
+export type ProjectionKind = 'original_schedule_v2' | 'original_timed_v21' | 'supplemental_notification_v2' | 'legacy_notification_v1';
 export type OriginalSchedule = {
   start: string;
   end: string;
   allDay: boolean;
+  endCompatibility?: 'missing_end' | 'equal_end';
   reminders: Array<{ minutes: number; projection: ProjectionInput }>;
 };
 export type GoogleProjection = ProjectionInput & {
@@ -19,22 +20,41 @@ export type GoogleProjection = ProjectionInput & {
 
 const key = (stamp: number) => new Date(stamp).toISOString().slice(0, 10);
 const tokyo = (date: string, time: string) => Date.parse(date + 'T' + time + ':00+09:00');
-export const googleOccurrenceKey = (p: ProjectionInput) => 'original:' + p.entityId;
+export const googleOccurrenceKey = (p: ProjectionInput) =>
+  (p.entityType === 'schedule' ? 'original:' : 'original-reminder:') + p.entityId;
+
+export function isPointTimeUpgrade(p: GoogleProjection) {
+  const interval = originalInterval(p);
+  return !p.original && interval !== undefined &&
+    (p.entityType === 'reminder' || interval.endCompatibility !== undefined);
+}
 
 function originalInterval(p: ProjectionInput): Omit<OriginalSchedule, 'reminders'> | undefined {
-  if (p.entityType !== 'schedule' || p.privacyMode !== 'titleVisible' ||
+  if (p.privacyMode !== 'titleVisible' ||
       p.timeZone !== 'Asia/Tokyo' || !p.title) return;
   const date = p.occurrenceLocalDate;
   if (p.allDay) {
+    if (p.entityType !== 'schedule') return;
     const end = p.endDate ?? date;
     if (end < date || !Number.isFinite(Date.parse(end))) return;
     return { start: date, end: key(Date.parse(end) + day), allDay: true };
   }
-  if (!p.startTime || !p.endTime) return;
+  if (!p.startTime) return;
   const start = tokyo(date, p.startTime);
+  if (!Number.isFinite(start)) return;
+  // Google requires an end in its timed event payload. Keep compatibility
+  // timestamps here, separate from the source boundaries in ProjectionInput.
+  if (!p.endTime) return {
+    start: new Date(start).toISOString(), end: new Date(start + minute).toISOString(),
+    allDay: false, endCompatibility: 'missing_end',
+  };
   let end = tokyo(p.endDate ?? date, p.endTime);
   if (!p.endDate && end < start) end += day;
-  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return;
+  if (!Number.isFinite(end) || end < start) return;
+  if (end === start) return {
+    start: new Date(start).toISOString(), end: new Date(start + minute).toISOString(),
+    allDay: false, endCompatibility: 'equal_end',
+  };
   return { start: new Date(start).toISOString(), end: new Date(end).toISOString(), allDay: false };
 }
 
@@ -74,7 +94,9 @@ export function googleProjections(rows: ProjectionInput[]): GoogleProjection[] {
         output.push({ ...row, googleKind: 'supplemental_notification_v2' });
       }
     }
-    output.push({ ...first, id, googleKind: 'original_schedule_v2', original: { ...interval, reminders } });
+    const googleKind = first.entityType === 'reminder' || interval.endCompatibility
+      ? 'original_timed_v21' : 'original_schedule_v2';
+    output.push({ ...first, id, googleKind, original: { ...interval, reminders } });
   }
   return output;
 }

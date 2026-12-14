@@ -201,7 +201,8 @@ export function eventBody(p: GoogleProjection, id: string, namespace: string, re
       ? (staged ? [] : original.reminders.map(reminder => ({ method: 'popup', minutes: reminder.minutes })))
       : [{ method: 'popup', minutes: 0 }] },
     extendedProperties: { private: { orApp: namespace, occurrence: id, revision,
-      ...(p.googleKind ? { projection: p.googleKind } : {}) } },
+      ...(p.googleKind ? { projection: p.googleKind } : {}),
+      ...(original?.endCompatibility ? { endCompatibility: original.endCompatibility } : {}) } },
   };
 }
 export function ownsEvent(actual: GoogleEvent, desired: GoogleEvent) {
@@ -218,6 +219,7 @@ export function matchesEvent(actual: GoogleEvent, desired: GoogleEvent): boolean
   return ownsEvent(actual, desired) && actual.status !== 'cancelled' &&
     actual.extendedProperties?.private?.revision === desired.extendedProperties?.private?.revision &&
     actual.extendedProperties?.private?.projection === desired.extendedProperties?.private?.projection &&
+    actual.extendedProperties?.private?.endCompatibility === desired.extendedProperties?.private?.endCompatibility &&
     actual.summary === desired.summary && (actual.description ?? '') === desired.description &&
     timeMatches(actual.start, desired.start) && timeMatches(actual.end, desired.end) &&
     actual.reminders?.useDefault === false && reminderKey(actual) === reminderKey(desired);

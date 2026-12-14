@@ -402,6 +402,58 @@ describe('Google Calendar SQLite outbox and OAuth', () => {
     expect(provider.events.size).toBe(0);
   });
 
+  for (const version of [1, 2]) {
+    it('repairs unchanged point-time carriers from stored rules after an alarm, v' + version, async () => {
+      const provider = googleStub();
+      const { link, storage, db } = database();
+      await connect(link);
+      await link.authenticated(request('PUT', { mode: 'google' }), '/google/mode', schedule);
+      const point = {
+        ...occurrence, entityType: 'reminder', entityId: 'deposit@2026-12-15',
+        id: 'reminder:deposit@2026-12-15@2026-12-15:5', startTime: '08:00',
+        endTime: null, title: 'Deposit', triggerAt: '2026-12-14T22:55:00.000Z',
+      };
+      // Seed through the legacy transport, then persist the V2 rules and
+      // fallback job shape that an already upgraded profile would hold.
+      await link.reconcile([point], rules, 1);
+      await link.alarm(async () => {});
+      const legacy = await googleEventId(profile, point.id);
+      expect(provider.events.get(legacy).start.dateTime).toBe(point.triggerAt);
+      if (version === 2) {
+        const saved = validateGoogleRules({ ...rules, v: 2,
+          reminders: [{ id: 'deposit', date: '2026-12-15', time: '08:00',
+            title: 'Deposit', recurrence: 'daily', until: '2026-12-16', offsets: [5] }],
+        });
+        db.prepare(`UPDATE google_link SET projection_version=2, rules=?`).run(JSON.stringify(saved));
+        db.exec(`UPDATE google_jobs SET payload=json_set(payload, '$.googleKind', 'supplemental_notification_v2')`);
+      }
+      const restarted = new GoogleCalendarLink(storage, env);
+      const wake = origin + (version === 1 ? 86_400_000 : 0) + 1000;
+      Date.now.mockReturnValue(wake);
+      expect(restarted.suppresses(point)).toBe(true);
+      provider.loseDeleteResponse();
+      await restarted.alarm(async () => {});
+      const id = await googleEventId(profile, 'original-reminder:' + point.entityId);
+      expect(provider.events.get(id).reminders.overrides).toEqual([]);
+      expect(provider.events.has(legacy)).toBe(false);
+      Date.now.mockReturnValue(wake + 120_000);
+      const retry = new GoogleCalendarLink(storage, env);
+      await retry.alarm(async () => {});
+      expect(provider.events.get(id)).toMatchObject({
+        start: { dateTime: '2026-12-14T23:00:00.000Z' },
+        end: { dateTime: '2026-12-14T23:01:00.000Z' },
+        reminders: { useDefault: false, overrides: [{ method: 'popup', minutes: 5 }] },
+      });
+      expect(retry.suppresses(point)).toBe(true);
+      await retry.alarm(async () => {});
+      if (version === 2) {
+        const next = await googleEventId(profile, 'original-reminder:deposit@2026-12-16');
+        expect(provider.events.get(next).start.dateTime).toBe('2026-12-15T23:00:00.000Z');
+      }
+      expect(db.prepare('SELECT projection_version FROM google_link').get().projection_version).toBe(3);
+    });
+  }
+
   it('recovers an ambiguous legacy delete without activating both Google paths', async () => {
     const provider = googleStub();
     const { link, storage, db } = database();
@@ -444,6 +496,28 @@ describe('Google Calendar SQLite outbox and OAuth', () => {
     const original = provider.events.get(await googleEventId(profile, 'original:work'));
     expect(original.reminders.overrides).toEqual([{ method: 'popup', minutes: 0 }]);
     expect(link.suppresses(future)).toBe(true);
+  });
+
+  it('keeps a carrier due inside activation lead time and retires it normally', async () => {
+    const provider = googleStub();
+    const { link } = database();
+    await connect(link);
+    await link.authenticated(request('PUT', { mode: 'google' }), '/google/mode', schedule);
+    const startOnly = { ...occurrence, endTime: null };
+    await link.reconcile([startOnly], rules, 1);
+    await link.alarm(async () => {});
+    const due = Date.parse(startOnly.triggerAt);
+    Date.now.mockReturnValue(due - 10_000);
+    await link.reconcile([startOnly], { ...rules, v: 2 }, 2);
+    await link.alarm(async () => {});
+    expect(link.status().error).toBe('migration_deferred');
+    expect(provider.events.size).toBe(1);
+    expect(link.suppresses(startOnly)).toBe(true);
+    Date.now.mockReturnValue(due + 31_000);
+    await link.alarm(async () => {});
+    const migrated = provider.events.get(await googleEventId(profile, 'original:work'));
+    expect(migrated.start.dateTime).toBe('2026-12-15T03:00:00.000Z');
+    expect(migrated.reminders.overrides).toEqual([]);
   });
 
   it('automatically extends the horizon after restart and keeps hidden notification content private', async () => {

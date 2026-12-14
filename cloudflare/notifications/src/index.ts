@@ -99,7 +99,7 @@ export default {
       },
     });
     if (url.pathname === '/health' && request.method === 'GET') {
-      return json({ status: 'ok', service: 'or-app-notifications', planContract: 'free', googleCalendarLink: 2, googleOAuthLifecycle: 2, googleTransport: 2, workerVersion: env.WORKER_VERSION?.id ?? null }, 200, headers);
+      return json({ status: 'ok', service: 'or-app-notifications', planContract: 'free', googleCalendarLink: 2, googlePointTimeProjection: 1, googleOAuthLifecycle: 2, googleTransport: 2, workerVersion: env.WORKER_VERSION?.id ?? null }, 200, headers);
     }
     if (url.pathname === '/v1/vapid-public-key' && request.method === 'GET') {
       return json({ publicKey: env.VAPID_PUBLIC_KEY }, 200, headers);

@@ -2,6 +2,7 @@ import '../../reminders/models/reminder_definition.dart';
 import '../../reminders/models/reminder_occurrence.dart';
 import '../../schedule/models/schedule_record.dart';
 import '../models/notification_configuration.dart';
+import 'notification_projection.dart';
 
 /// Sends only the fields needed to continue the opted-in notification horizon.
 Map<String, Object?> googleCalendarRules({
@@ -34,7 +35,6 @@ Map<String, Object?> googleCalendarRules({
   String key(DateTime date) => date.toIso8601String().split('T').first;
   final anchor = key(through);
   final today = key(through.subtract(const Duration(days: 120)));
-  String clock(String value) => value.padLeft(5, '0');
   List<int> ordinal(List<int> values, int? fallback) =>
       values.isNotEmpty ? values : [?fallback];
 
@@ -45,8 +45,7 @@ Map<String, Object?> googleCalendarRules({
     'schedules': [
       for (final s in schedules)
         if ((s.isRecurringSeries && series.contains(s.effectiveSeriesId)) ||
-            (s.isOccurrenceOverride &&
-                series.contains(s.effectiveSeriesId)) ||
+            (s.isOccurrenceOverride && series.contains(s.effectiveSeriesId)) ||
             (!s.isRecurringSeries &&
                 !s.isOccurrenceOverride &&
                 !s.completed &&
@@ -68,8 +67,11 @@ Map<String, Object?> googleCalendarRules({
             ),
             if (s.recurrenceMonthEnd) 'monthEnd': true,
             if (s.allDay) 'allDay': true,
-            if (s.startTime != null) 'time': clock(s.startTime!),
-            if (visible && s.endTime != null) 'endTime': clock(s.endTime!),
+            if (notificationSourceClock(s.startTime) case final String time)
+              'time': time,
+            if (visible)
+              if (notificationSourceClock(s.endTime) case final String endTime)
+                'endTime': endTime,
             if (visible && s.endDate != null) 'endDate': s.endDate,
             if (visible) 'title': s.title,
             'offsets': s.completed
@@ -92,8 +94,11 @@ Map<String, Object?> googleCalendarRules({
             'monthWeeks': ordinal(r.monthWeeks, r.monthWeek),
             if (r.monthEnd) 'monthEnd': true,
             if (r.allDay) 'allDay': true,
-            if (r.time != null) 'time': clock(r.time!),
-            if (visible && r.endTime != null) 'endTime': clock(r.endTime!),
+            if (notificationSourceClock(r.time) case final String time)
+              'time': time,
+            if (visible)
+              if (notificationSourceClock(r.endTime) case final String endTime)
+                'endTime': endTime,
             if (visible) 'title': r.title,
             if (!r.active) 'inactive': true,
             if (r.effectiveFrom != null)

@@ -205,6 +205,6 @@ function extendByDueDate(snapshot: GoogleRules, now: number, occurrenceDate?: st
     }
   };
   for (const rule of snapshot.schedules) append(rule, 'schedule');
-  if (!occurrenceDate) for (const rule of snapshot.reminders) append(rule, 'reminder');
+  for (const rule of snapshot.reminders) append(rule, 'reminder');
   return output;
 }

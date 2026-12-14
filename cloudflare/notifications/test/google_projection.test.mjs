@@ -48,19 +48,53 @@ describe('original schedule projection', () => {
     expect(projections.filter(p => !p.original)).toHaveLength(4);
   });
 
-  it('uses exclusive all-day ends with supplemental delivery and preserves private and standalone carriers', () => {
+  it('uses exclusive all-day ends and preserves private carriers', () => {
     const allDay = make(0, { allDay: true, endDate: '2026-12-31' });
     const event = eventBody(original([allDay]), 'id', 'owner', 'rev');
     expect(event.start).toEqual({ date: '2026-12-14' });
     expect(event.end).toEqual({ date: '2027-01-01' });
     expect(event.reminders).toEqual({ useDefault: false, overrides: [] });
     expect(googleProjections([allDay])).toHaveLength(2);
-    for (const row of [make(10, { privacyMode: 'contentHidden' }), make(10, { endTime: null }),
-      make(10, { entityType: 'reminder' })]) {
+    for (const row of [make(10, { privacyMode: 'contentHidden' }), make(10, { entityType: 'reminder', allDay: true })]) {
       const [result] = googleProjections([row]);
       expect(result.googleKind).toBe('supplemental_notification_v2');
       expect(eventBody(result, 'id','owner','rev').start.dateTime).toBe(row.triggerAt);
     }
+  });
+
+  for (const [entityType, title, offset, due] of [
+    ['reminder', 'コピー機売上入金', 5, '2026-12-14T22:55:00.000Z'],
+    ['schedule', '可燃ごみ収集日', 10, '2026-12-14T22:50:00.000Z'],
+  ]) {
+    it('keeps the original 08:00 JST point time for ' + entityType, () => {
+      const row = make(offset, { entityType, entityId: 'fixture', title, occurrenceLocalDate: '2026-12-15',
+        triggerAt: due, startTime: '08:00', endTime: null });
+      const [projected] = googleProjections([row]);
+      const event = eventBody(projected, 'id', 'owner', 'revision');
+      expect(projected.googleKind).toBe('original_timed_v21');
+      expect(projected.endTime).toBeNull();
+      expect(projected.original.reminders[0].projection.triggerAt).toBe(due);
+      expect(event.summary).toBe(title);
+      expect(event.start.dateTime).toBe('2026-12-14T23:00:00.000Z');
+      expect(event.end.dateTime).toBe('2026-12-14T23:01:00.000Z');
+      expect(event.description).toContain('08:00');
+      expect(event.description).not.toContain('08:01');
+      expect(event.reminders).toEqual({ useDefault: false, overrides: [{ method: 'popup', minutes: offset }] });
+      expect(event.extendedProperties.private.endCompatibility).toBe('missing_end');
+      expect(matchesEvent(event, event)).toBe(true);
+    });
+  }
+
+  it('partitions point-time reminders without rounding and separates schedule and reminder identity', () => {
+    const input = [0, 17, 420, 660, 720, 1440, 40320, 40321, -1, .5]
+      .map(offset => make(offset, { endTime: '11:00', entityType: 'reminder' }));
+    const [schedule] = googleProjections([make(10, { endTime: null })]);
+    const result = googleProjections(input);
+    const original = result.find(item => item.original);
+    expect(original.id).not.toBe(schedule.id);
+    expect(original.original.endCompatibility).toBe('equal_end');
+    expect(original.original.reminders.map(row => row.minutes)).toEqual([40320, 1440, 720, 660, 420]);
+    expect(result.filter(item => !item.original)).toHaveLength(5);
   });
 
   it('projects a far-away occurrence by due date and preserves exclusions and overrides', () => {

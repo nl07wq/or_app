@@ -1,3 +1,4 @@
+import '../../../core/models/operation_civil_time.dart';
 import '../models/notification_configuration.dart';
 
 class NotificationSourceOccurrence {
@@ -88,7 +89,8 @@ class NotificationProjectionPlanner {
   }) {
     final result = <String, NotificationProjection>{};
     for (final occurrence in occurrences) {
-      final authorityTime = occurrence.allDay ? '00:00' : occurrence.startTime;
+      final startTime = notificationSourceClock(occurrence.startTime);
+      final authorityTime = occurrence.allDay ? '00:00' : startTime;
       if (authorityTime == null || occurrence.offsetsMinutes.isEmpty) continue;
       final authority = DateTime.fromMillisecondsSinceEpoch(
         _wallTimeResolver(
@@ -117,10 +119,10 @@ class NotificationProjectionPlanner {
               : null,
           allDay: occurrence.allDay,
           startTime: privacyMode == NotificationPrivacyMode.titleVisible
-              ? occurrence.startTime
+              ? startTime
               : null,
           endTime: privacyMode == NotificationPrivacyMode.titleVisible
-              ? occurrence.endTime
+              ? notificationSourceClock(occurrence.endTime)
               : null,
           endDate: privacyMode == NotificationPrivacyMode.titleVisible
               ? occurrence.endDate
@@ -133,3 +135,8 @@ class NotificationProjectionPlanner {
     return sorted;
   }
 }
+
+// Normalize clock spelling at the transport boundary. Schedule editors store
+// overnight day offsets in endDate, independently of the clock value.
+String? notificationSourceClock(String? value) =>
+    value == null ? null : OperationCivilTime.tryParse(value)?.clockString;
