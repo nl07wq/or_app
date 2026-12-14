@@ -1,3 +1,5 @@
+import 'package:or_app/features/schedule/models/schedule_plan_revision.dart';
+import 'package:or_app/features/schedule/models/schedule_record.dart';
 import 'package:or_app/core/state/app_initialization_state.dart';
 import 'package:or_app/core/models/meal_data.dart';
 import 'package:or_app/features/food/models/food_summary_state.dart';
@@ -803,6 +805,84 @@ void main() {
     expect(tester.state(find.byType(BaseCampMap)), same(map));
     expect(panel, findsOneWidget);
   });
+
+  testWidgets(
+    'COMMAND expands in place, refreshes plan and restores the dashboard',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final storage = AppRepositoryRegistry.container;
+      await storage.morningBriefs.create(_brief('2026-11-01'));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: const BaseCampDashboardPage(),
+          routes: {
+            AppRoutes.commandCenter: (_) =>
+                const Scaffold(body: Text('COMMAND DESTINATION')),
+          },
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      final map = tester.state(find.byType(BaseCampMap));
+      for (var i = 0; i < 3; i++) {
+        await tester.drag(
+          find.byKey(const ValueKey('base-camp-terminal-pages')),
+          const Offset(-320, 0),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 550));
+      }
+      final compact = find.byKey(
+        const ValueKey('base-camp-terminal-page-command'),
+      );
+      await tester.ensureVisible(compact);
+      await tester.pump(const Duration(milliseconds: 300));
+      final open = find.descendant(
+        of: compact,
+        matching: find.byIcon(Icons.open_in_full),
+      );
+      await tester.tap(open);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 450));
+      final expanded = find.byKey(const ValueKey('base-camp-expanded-command'));
+      expect(expanded, findsOneWidget);
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.text('COMMAND TERMINAL'), findsOneWidget);
+      expect(find.text('NO SCHEDULE'), findsOneWidget);
+      await storage.schedules.save(
+        ScheduleRecord(
+          id: 'selected-day',
+          localDate: '2026-11-01',
+          type: ScheduleType.other,
+          title: '当日の予定',
+          startTime: '08:00',
+          notificationOffsetsMinutes: [10, 30],
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+        ),
+      );
+      notifySchedulePlanChanged();
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('当日の予定'), findsOneWidget);
+      expect(find.text('08:00'), findsOneWidget);
+      final action = find.text('COMMAND CENTER');
+      await tester.ensureVisible(action);
+      await tester.tap(action);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('COMMAND DESTINATION'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(expanded, findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(expanded, findsNothing);
+      expect(compact, findsOneWidget);
+      expect(tester.state(find.byType(BaseCampMap)), same(map));
+    },
+  );
 
   testWidgets('STATUS DATA uses date-bound records and restores dashboard', (
     tester,

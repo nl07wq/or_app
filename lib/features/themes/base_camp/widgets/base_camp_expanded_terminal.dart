@@ -167,6 +167,9 @@ void paintInstrumentLcd(
   final shape = instrumentRounded(rect, radius);
   final gridBounds = gridInset ?? rect;
   canvas.drawRRect(shape, Paint()..color = palette.background);
+  if (_lcdGrids.length >= 64 && !_lcdGrids.containsKey(gridBounds.size)) {
+    _lcdGrids.remove(_lcdGrids.keys.first);
+  }
   final path = _lcdGrids.putIfAbsent(gridBounds.size, () {
     final path = Path();
     for (var x = 4.0; x < gridBounds.width; x += 4) {
@@ -224,4 +227,49 @@ class BaseCampInstrumentPilotLamp extends StatelessWidget {
       ),
     ),
   );
+}
+
+const instrumentDigitSegments = [
+  Rect.fromLTWH(3, 0, 18, 4),
+  Rect.fromLTWH(20, 3, 4, 17),
+  Rect.fromLTWH(20, 23, 4, 17),
+  Rect.fromLTWH(3, 40, 18, 4),
+  Rect.fromLTWH(0, 23, 4, 17),
+  Rect.fromLTWH(0, 3, 4, 17),
+  Rect.fromLTWH(3, 20, 18, 4),
+];
+
+const _masks = [
+  'abcdef',
+  'bc',
+  'abdeg',
+  'abcdg',
+  'bcfg',
+  'acdfg',
+  'acdefg',
+  'abc',
+  'abcdefg',
+  'abcdfg',
+];
+
+final _instrumentDigitShapes = <double, List<RRect>>{};
+
+void paintInstrumentDigit(
+  Canvas canvas,
+  int digit,
+  Paint on,
+  Paint off, {
+  double radius = .65,
+}) {
+  final segments = _instrumentDigitShapes.putIfAbsent(
+    radius,
+    () => [
+      for (final rect in instrumentDigitSegments)
+        instrumentRounded(rect, radius),
+    ],
+  );
+  final mask = _masks[digit];
+  for (var i = 0; i < segments.length; i++) {
+    canvas.drawRRect(segments[i], mask.contains('abcdefg'[i]) ? on : off);
+  }
 }

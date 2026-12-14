@@ -441,38 +441,16 @@ class _TerminalPainter extends CustomPainter {
       !listEquals(states, oldDelegate.states);
 }
 
-final _digitSegments = [
-  const Rect.fromLTWH(3, 0, 18, 4),
-  const Rect.fromLTWH(20, 3, 4, 17),
-  const Rect.fromLTWH(20, 23, 4, 17),
-  const Rect.fromLTWH(3, 40, 18, 4),
-  const Rect.fromLTWH(0, 23, 4, 17),
-  const Rect.fromLTWH(0, 3, 4, 17),
-  const Rect.fromLTWH(3, 20, 18, 4),
-].map((rect) => instrumentRounded(rect, .7)).toList(growable: false);
-
-const _masks = [
-  'abcdef',
-  'bc',
-  'abdeg',
-  'abcdg',
-  'bcfg',
-  'acdfg',
-  'acdefg',
-  'abc',
-  'abcdefg',
-  'abcdfg',
-];
 final _digitShear = math.tan(-7 * math.pi / 180);
 final _skew = Matrix4.identity()..setEntry(0, 1, _digitShear);
 
 double _digitLeft(int length) {
   // The visible group includes lit and unlit segments. Measure the sheared
   // rounded rectangles so centering also accounts for glyph skew.
-  final x1 = _digitSegments
+  final x1 = instrumentDigitSegments
       .map((segment) => segment.left + segment.bottom * _digitShear)
       .reduce(math.min);
-  final x2 = _digitSegments
+  final x2 = instrumentDigitSegments
       .map((segment) => segment.right + segment.top * _digitShear)
       .reduce(math.max);
   // Rounding pulls the two sheared extrema inward by equal amounts.
@@ -530,17 +508,11 @@ class BaseCampMeterPainter extends CustomPainter {
     final on = Paint()..color = _palette.ink;
     final off = Paint()..color = _palette.inactive;
     for (var i = 0; i < digits.length; i++) {
-      final mask = _masks[int.parse(digits[i])];
       canvas.save();
       canvas.translate(base + i * _digitAdvance, 220);
       canvas.scale(_digitScale);
       canvas.transform(_skew.storage);
-      for (var j = 0; j < _digitSegments.length; j++) {
-        canvas.drawRRect(
-          _digitSegments[j],
-          mask.contains('abcdefg'[j]) ? on : off,
-        );
-      }
+      paintInstrumentDigit(canvas, int.parse(digits[i]), on, off, radius: .7);
       canvas.restore();
     }
     canvas.restore();

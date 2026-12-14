@@ -42,6 +42,7 @@ import 'package:or_app/features/themes/base_camp/widgets/base_camp_map.dart';
 import 'widgets/base_camp_expanded_progress.dart';
 import 'widgets/base_camp_expanded_terminal.dart';
 import 'widgets/base_camp_expanded_status.dart';
+import 'widgets/base_camp_expanded_command.dart';
 import 'widgets/base_camp_expanded_sustainment.dart';
 import 'package:or_app/features/training/models/training_summary_state.dart';
 
@@ -370,29 +371,16 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
         onModule: (index) => _openProgressRecord(const [1, 5, 2][index]),
       );
 
-  void _openDetail(_TerminalPage page, _TerminalSnapshot snapshot) {
-    if (page != _TerminalPage.command) {
-      _openExpanded(page);
-      return;
-    }
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (sheetContext) => _TerminalDetailSheet(
-        page: page,
-        snapshot: snapshot,
-        openRoute: (route) {
-          Navigator.of(sheetContext).pop();
-          Navigator.of(context).pushNamed(route);
-        },
-        openCalendar: () {
-          Navigator.of(sheetContext).pop();
-          _openCalendar(snapshot.date);
-        },
-      ),
-    );
-  }
+  Widget _expandedCommand(_TerminalSnapshot snapshot) => BaseCampCommandSource(
+    key: const ValueKey('base-camp-expanded-command'),
+    operationDate: snapshot.date,
+    intent: snapshot.command?.commanderIntent,
+    schedules: AppRepositoryRegistry.container.schedules,
+    reminders: AppRepositoryRegistry.container.reminders,
+    onShrink: () => _expandedHistory?.remove(),
+    onCalendar: () => _openCalendar(snapshot.date),
+    onCommand: () => _openProgressRecord(-1),
+  );
 
   @override
   void didChangeDependencies() {
@@ -483,7 +471,7 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
                                                       () => _page = value,
                                                     ),
                                                 onOpenDetail: (page) =>
-                                                    _openDetail(page, snapshot),
+                                                    _openExpanded(page),
                                               ),
                                             ),
                                       ),
@@ -527,6 +515,8 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
                             _expandedStatus(snapshot),
                           if (_expandedPage == _TerminalPage.sustainment)
                             _expandedSustainment(snapshot),
+                          if (_expandedPage == _TerminalPage.command)
+                            _expandedCommand(snapshot),
                         ],
                       );
                     },
@@ -3087,152 +3077,6 @@ class _TerminalPanel extends StatelessWidget {
   );
 }
 
-class _TerminalDetailSheet extends StatelessWidget {
-  const _TerminalDetailSheet({
-    required this.page,
-    required this.snapshot,
-    required this.openRoute,
-    required this.openCalendar,
-  });
-  final _TerminalPage page;
-  final _TerminalSnapshot snapshot;
-  final ValueChanged<String> openRoute;
-  final VoidCallback openCalendar;
-  @override
-  Widget build(BuildContext context) => DraggableScrollableSheet(
-    initialChildSize: .72,
-    minChildSize: .45,
-    maxChildSize: .92,
-    builder: (context, scrollController) => Container(
-      decoration: const BoxDecoration(
-        color: Color(0xff202619),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      child: ListView(
-        controller: scrollController,
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
-        children: [
-          Center(
-            child: Container(
-              width: 46,
-              height: 4,
-              decoration: BoxDecoration(
-                color: const Color(0xffa9a083),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
-          const SizedBox(height: 18),
-          Text(
-            _detailTitle(page),
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(
-              color: const Color(0xfff0ead2),
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          const SizedBox(height: 14),
-          ..._content(),
-        ],
-      ),
-    ),
-  );
-
-  List<Widget> _content() => switch (page) {
-    _TerminalPage.progress ||
-    _TerminalPage.morning ||
-    _TerminalPage.sustainment => const [],
-    _TerminalPage.command => [
-      Text(
-        snapshot.command?.commanderIntent ?? 'COMMANDER INTENT UNAVAILABLE',
-        style: const TextStyle(color: Color(0xffe8e2c9), fontSize: 16),
-      ),
-      const SizedBox(height: 14),
-      _DetailRows(
-        rows: [
-          _row(
-            'OPERATION DATE',
-            snapshot.date.isEmpty ? 'UNAVAILABLE' : snapshot.date,
-          ),
-          _row('SCHEDULE ITEMS', '${snapshot.plan?.entries.length ?? 0}'),
-          for (final entry
-              in snapshot.plan?.entries ??
-                  const <DashboardPlanInformationEntry>[])
-            _row('PLAN', entry.record.title),
-        ],
-      ),
-      const SizedBox(height: 14),
-      _ActionRow(
-        actions: [
-          _action('OPEN CALENDAR', openCalendar),
-          _action('COMMAND CENTER', () => openRoute(AppRoutes.commandCenter)),
-        ],
-      ),
-    ],
-  };
-}
-
-class _DetailRows extends StatelessWidget {
-  const _DetailRows({required this.rows});
-  final List<_DetailRow> rows;
-  @override
-  Widget build(BuildContext context) => Container(
-    decoration: BoxDecoration(
-      color: const Color(0xff141911),
-      border: Border.all(color: const Color(0xff676b51)),
-    ),
-    child: Column(
-      children: [
-        for (final row in rows)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-            child: Row(
-              children: [
-                Expanded(child: Text(row.label, style: _labelStyle)),
-                Flexible(
-                  child: Text(
-                    row.value,
-                    textAlign: TextAlign.right,
-                    style: const TextStyle(color: Color(0xffe8e2c9)),
-                  ),
-                ),
-              ],
-            ),
-          ),
-      ],
-    ),
-  );
-}
-
-class _ActionRow extends StatelessWidget {
-  const _ActionRow({required this.actions});
-  final List<_DetailAction> actions;
-  @override
-  Widget build(BuildContext context) => Wrap(
-    spacing: 8,
-    runSpacing: 8,
-    children: [
-      for (final action in actions)
-        OutlinedButton(onPressed: action.onPressed, child: Text(action.label)),
-    ],
-  );
-}
-
-class _DetailRow {
-  const _DetailRow(this.label, this.value);
-  final String label;
-  final String value;
-}
-
-class _DetailAction {
-  const _DetailAction(this.label, this.onPressed);
-  final String label;
-  final VoidCallback onPressed;
-}
-
-_DetailRow _row(String label, String value) => _DetailRow(label, value);
-_DetailAction _action(String label, VoidCallback onPressed) =>
-    _DetailAction(label, onPressed);
-
 class _TerminalChassisPainter extends CustomPainter {
   const _TerminalChassisPainter();
   @override
@@ -3304,13 +3148,6 @@ List<double> _progressLampValues(
 ];
 
 enum _TerminalPage { progress, morning, sustainment, command }
-
-const _labelStyle = TextStyle(
-  color: Color(0xffa9a083),
-  fontSize: 9,
-  fontWeight: FontWeight.w700,
-  letterSpacing: .7,
-);
 
 const _lcdLabelStyle = TextStyle(
   color: _LcdPalette.mid,
@@ -3399,10 +3236,3 @@ String _waterText(FoodSummary? food, DynamicDailyTargetResult? targets) {
       ? '${food!.hydrationMl.toStringAsFixed(0)} ml'
       : '${food!.hydrationMl.toStringAsFixed(0)} / $target ml';
 }
-
-String _detailTitle(_TerminalPage page) => switch (page) {
-  _TerminalPage.progress => 'OPERATION PROGRESS',
-  _TerminalPage.morning => 'STATUS DATA',
-  _TerminalPage.sustainment => 'SUSTAINMENT',
-  _TerminalPage.command => 'COMMAND / SCHEDULE',
-};
