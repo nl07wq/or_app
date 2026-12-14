@@ -231,11 +231,27 @@ class _BaseCampSaveTerminalState extends State<BaseCampSaveTerminal> {
         valueListenable: signal,
         builder: (context, operation, _) {
           if (!_shouldShow(operation)) return const SizedBox.shrink();
+          const margin = 12.0;
+          final safe = MediaQuery.viewPaddingOf(context);
+          final obscured = MediaQuery.viewInsetsOf(context);
+          // Keep the display centered even when the viewport has asymmetric
+          // side insets. The keyboard already covers the bottom safe inset.
+          final horizontal =
+              margin +
+              math.max(
+                math.max(safe.left, safe.right),
+                math.max(obscured.left, obscured.right),
+              );
           return IgnorePointer(
-            child: SafeArea(
-              minimum: const EdgeInsets.all(16),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                horizontal,
+                math.max(safe.top, obscured.top),
+                horizontal,
+                math.max(safe.bottom, obscured.bottom) + margin,
+              ),
               child: Align(
-                alignment: const Alignment(0, .36),
+                alignment: Alignment.bottomCenter,
                 child: ValueListenableBuilder(
                   valueListenable: DeviceSettingsController.instance,
                   builder: (context, settings, _) => _SavePhaseDisplay(
@@ -443,6 +459,7 @@ class BaseCampSavePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
     const design = Size(328, 96);
+    const housingBounds = Rect.fromLTWH(3, 4, 322, 84);
     final scale = math.min(
       size.width / design.width,
       size.height / design.height,
@@ -463,11 +480,12 @@ class BaseCampSavePainter extends CustomPainter {
     canvas.save();
     canvas.translate(
       (size.width - design.width * scale) / 2,
-      (size.height - design.height * scale) / 2,
+      // Anchor the painted border, including the outer half of its stroke.
+      size.height - (housingBounds.bottom + 1) * scale,
     );
     canvas.scale(scale);
     final body = RRect.fromRectAndRadius(
-      const Rect.fromLTWH(3, 4, 322, 84),
+      housingBounds,
       const Radius.circular(11),
     );
     canvas.drawShadow(Path()..addRRect(body), Colors.black, 5, false);

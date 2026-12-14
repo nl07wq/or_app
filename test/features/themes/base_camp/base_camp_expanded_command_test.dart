@@ -66,6 +66,7 @@ void main() {
     for (final (name, file) in [
       (baseCampPixelFontFamily, 'PressStart2P-Regular.ttf'),
       (baseCampJapaneseFontFallback, 'DotGothic16-Regular.ttf'),
+      ('MPlus1Code', 'MPLUS1Code-wght.ttf'),
     ]) {
       final data = File('assets/fonts/$file').readAsBytesSync();
       await (FontLoader(
@@ -333,6 +334,68 @@ void main() {
     },
   );
 
+  testWidgets('bold Japanese intent fits in both palettes at 390px', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    const content = '$intent\nOPS 2026：チェックリストを確認する。最終行。';
+    final fixture = Fixture();
+    for (final inverted in [false, true]) {
+      await tester.pumpWidget(
+        fixture.show(negative: inverted, commanderIntent: content),
+      );
+      final finder = find.byKey(
+        const ValueKey('base-camp-commander-intent-body'),
+      );
+      final paragraph = tester.widget<RichText>(finder);
+      final body = paragraph.text as TextSpan;
+      expect(body.toPlainText(), content);
+      expect(body.style!.fontFamily, baseCampPixelFontFamily);
+      final runs = body.children!.cast<TextSpan>();
+      expect(
+        runs.singleWhere((run) => run.text!.contains('OPS 2026')).style,
+        isNull,
+      );
+      for (final value in ['作戦', 'から', 'チェックリスト']) {
+        final style = runs
+            .firstWhere((run) => run.text!.contains(value))
+            .style!;
+        expect(style.fontFamily, 'MPlus1Code');
+        expect(style.fontWeight, FontWeight.w700);
+        expect(style.fontVariations, [const ui.FontVariation('wght', 700)]);
+      }
+      final size = tester.getSize(finder);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(tester.getSize(finder), size);
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.ensureVisible(finder);
+      final rendered = tester.renderObject<RenderParagraph>(finder);
+      final boxes = rendered.getBoxesForSelection(
+        const TextSelection(
+          baseOffset: content.length - 4,
+          extentOffset: content.length,
+        ),
+      );
+      expect(boxes, isNotEmpty);
+      for (final box in boxes) {
+        expect(box.left, greaterThanOrEqualTo(0));
+        expect(box.right, lessThanOrEqualTo(size.width));
+        expect(box.bottom, lessThanOrEqualTo(size.height));
+      }
+      final folder = Platform.environment['OR_APP_COMMAND_INTENT_FRAMES'];
+      if (folder != null) {
+        await capture(
+          tester,
+          fixture.key,
+          '$folder/intent-${inverted ? 'inv' : 'normal'}.png',
+        );
+      }
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
   testWidgets('capture both palettes, 400ms and real timer at 55 through 00', (
     tester,
   ) async {
@@ -396,6 +459,7 @@ class Fixture {
     bool negative = false,
     bool reduced = false,
     List<CommandEvent> items = events,
+    String commanderIntent = intent,
   }) => MaterialApp(
     theme: BaseCampRetroTheme.apply(ThemeData.dark()),
     home: MediaQuery(
@@ -411,7 +475,7 @@ class Fixture {
           body: BaseCampExpandedCommand(
             date: '2026-12-15',
             events: items,
-            intent: intent,
+            intent: commanderIntent,
             holiday: JapaneseHolidayMatch.notHoliday,
             negative: negative,
             clock: () => now,

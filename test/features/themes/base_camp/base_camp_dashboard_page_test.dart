@@ -13,6 +13,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:or_app/core/engine/operation_status.dart';
+import 'package:or_app/data/indexed_db/indexed_db_store_names.dart';
 import 'package:or_app/core/models/morning_data.dart';
 import 'package:or_app/core/models/work_type.dart';
 import 'package:or_app/core/navigation/app_routes.dart';
@@ -37,6 +38,7 @@ import '../../../repositories/indexed_db/fake_indexed_db_database.dart';
 import '../../operation_date/operation_date_test_fixture.dart';
 
 void main() {
+  late FakeIndexedDbDatabase database;
   setUpAll(() async {
     final japaneseBytes = File(
       'assets/fonts/DotGothic16-Regular.ttf',
@@ -54,12 +56,190 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     baseCampRifleGlobalAlignment.resetForTesting();
-    final database = FakeIndexedDbDatabase();
+    database = FakeIndexedDbDatabase();
     seedOperationState(database, '2026-11-01');
     AppRepositoryRegistry.install(AppRepositoryContainer.indexedDb(database));
   });
 
   tearDown(AppRepositoryRegistry.resetForTesting);
+
+  testWidgets(
+    'SOLDIER uses the formal status cycle and retains phase on live updates',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final visible = ValueNotifier(true);
+      final reduced = ValueNotifier(false);
+      addTearDown(visible.dispose);
+      addTearDown(reduced.dispose);
+      final capture = GlobalKey();
+      final directory = Platform.environment['OR_APP_SOLDIER_STATUS_FRAMES'];
+      const date = '2026-11-01';
+      const soldierKey = ValueKey('base-camp-soldier-display-window');
+      final soldier = find.byType(
+        BaseCampBreathingSoldier,
+        skipOffstage: false,
+      );
+      double dy() => tester.widget<BaseCampBreathingSoldier>(soldier).dy;
+
+      void writeStatus(MorningBriefOperationStatus status) {
+        database.seed(
+          IndexedDbStoreNames.morningBriefRecords,
+          date,
+          _brief(date, status: status).toRecord(),
+        );
+        notifyFormalRecordChanged(
+          operationDate: date,
+          kind: FormalRecordKind.dailyBrief,
+        );
+      }
+
+      Future<void> takeFrame(String name) async {
+        if (directory == null) return;
+        final bounds = tester.getRect(find.byKey(soldierKey));
+        await tester.runAsync(() async {
+          final boundary =
+              capture.currentContext!.findRenderObject()!
+                  as RenderRepaintBoundary;
+          final full = await boundary.toImage();
+          final recorder = ui.PictureRecorder();
+          final canvas = Canvas(recorder)..translate(-bounds.left, -bounds.top);
+          canvas.drawImage(full, Offset.zero, Paint());
+          final picture = recorder.endRecording();
+          final frame = await picture.toImage(
+            bounds.width.floor(),
+            bounds.height.floor(),
+          );
+          try {
+            final png = (await frame.toByteData(
+              format: ui.ImageByteFormat.png,
+            ))!;
+            final file = File('$directory/$name.png')
+              ..parent.createSync(recursive: true);
+            file.writeAsBytesSync(png.buffer.asUint8List());
+          } finally {
+            frame.dispose();
+            picture.dispose();
+            full.dispose();
+          }
+        });
+      }
+
+      for (final (status, cycleMs) in [
+        (MorningBriefOperationStatus.green, 2400),
+        (MorningBriefOperationStatus.yellow, 1920),
+        (MorningBriefOperationStatus.red, 1500),
+      ]) {
+        writeStatus(status);
+        await tester.pumpWidget(
+          MaterialApp(
+            key: ValueKey(status),
+            builder: (context, child) => ValueListenableBuilder(
+              valueListenable: reduced,
+              builder: (context, noMotion, _) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(disableAnimations: noMotion),
+                child: child!,
+              ),
+            ),
+            home: ValueListenableBuilder(
+              valueListenable: visible,
+              child: RepaintBoundary(
+                key: capture,
+                child: const BaseCampDashboardPage(),
+              ),
+              builder: (context, enabled, child) =>
+                  TickerMode(enabled: enabled, child: child!),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(dy(), 0);
+        // The same eight phases render in the same order; only wall time changes.
+        for (var i = 1; i <= 8; i++) {
+          await tester.pump(Duration(microseconds: cycleMs * 125));
+          expect(dy(), closeTo(baseCampBreathingOffset(i * 300.0), 1e-9));
+          await takeFrame('${status.name}-$i');
+        }
+        await tester.pumpWidget(const SizedBox());
+      }
+
+      writeStatus(MorningBriefOperationStatus.green);
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => ValueListenableBuilder(
+            valueListenable: reduced,
+            builder: (context, noMotion, _) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(disableAnimations: noMotion),
+              child: child!,
+            ),
+          ),
+          home: ValueListenableBuilder(
+            valueListenable: visible,
+            child: const BaseCampDashboardPage(),
+            builder: (context, enabled, child) =>
+                TickerMode(enabled: enabled, child: child!),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      var phase = 100.0;
+      final profile = tester
+          .widget<BaseCampBreathingSoldier>(soldier)
+          .pixelProfile;
+      for (final (status, advance) in [
+        (MorningBriefOperationStatus.yellow, 125),
+        (MorningBriefOperationStatus.red, 160),
+        (MorningBriefOperationStatus.yellow, 125),
+        (MorningBriefOperationStatus.green, 100),
+        (MorningBriefOperationStatus.red, 160),
+        (MorningBriefOperationStatus.green, 100),
+      ]) {
+        final previous = dy();
+        writeStatus(status);
+        await tester.pump();
+        await tester.pump();
+        expect(dy(), previous);
+        await tester.pump(const Duration(milliseconds: 100));
+        phase += advance;
+        expect(dy(), closeTo(baseCampBreathingOffset(phase), 1e-9));
+        expect(
+          tester.widget<BaseCampBreathingSoldier>(soldier).pixelProfile,
+          same(profile),
+        );
+      }
+
+      final held = dy();
+      visible.value = false;
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 4));
+      expect(dy(), held);
+      visible.value = true;
+      await tester.pump();
+      await tester.pump();
+      expect(dy(), held);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump(const Duration(seconds: 4));
+      expect(dy(), held);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(dy(), held);
+      reduced.value = true;
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(dy(), 0);
+      reduced.value = false;
+      await tester.pump();
+      await tester.pump();
+      expect(dy(), held);
+      await tester.pumpWidget(const SizedBox());
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('BASE CAMP owns a compact terminal and retains the square map', (
     tester,
@@ -2198,7 +2378,10 @@ String _progressStatus(WidgetTester tester, String label) {
       .data!;
 }
 
-MorningBriefRecord _brief(String date) {
+MorningBriefRecord _brief(
+  String date, {
+  MorningBriefOperationStatus status = MorningBriefOperationStatus.green,
+}) {
   final timestamp = DateTime.utc(2026, 11, 1);
   return MorningBriefRecord(
     localDate: date,
@@ -2210,7 +2393,7 @@ MorningBriefRecord _brief(String date) {
     generatedAt: timestamp,
     importedAt: timestamp,
     situationAnalysis: 'FORMAL SITUATION',
-    operationStatus: MorningBriefOperationStatus.green,
+    operationStatus: status,
     commanderIntent: 'FORMAL INTENT',
     argoComment: 'FORMAL COMMENT',
     strategicResourceDecision: 'FORMAL RESOURCE',
