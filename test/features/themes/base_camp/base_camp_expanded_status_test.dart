@@ -213,6 +213,152 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('bundled numeric glyphs are centered and fully fit at one size', (
+    tester,
+  ) async {
+    final bounds = BaseCampStatusReadout.safeBounds;
+    final size = BaseCampStatusReadout.fontSize(2);
+    expect(size, closeTo(72 / 4.875, .001));
+    for (final string in [
+      '00:00',
+      '03:16',
+      '06:00',
+      '09:59',
+      '12:00',
+      '15:00',
+      '24:00',
+      '99:59',
+      '--:--',
+      'LV.0',
+      'LV.4',
+      'LV.9',
+      'LV.10',
+      'LV.--',
+      '11:11',
+    ]) {
+      for (final palette in [Colors.black, Colors.white]) {
+        final ink = BaseCampStatusReadout.centeredInk(string, size);
+        expect((ink.center - bounds.center).distance, lessThan(1e-9));
+        expect(ink.left, greaterThanOrEqualTo(bounds.left - 1e-9));
+        expect(ink.right, lessThanOrEqualTo(bounds.right + 1e-9));
+        expect(ink.top, greaterThanOrEqualTo(bounds.top - 1e-9));
+        expect(ink.bottom, lessThanOrEqualTo(bounds.bottom + 1e-9));
+        final image = (await tester.runAsync(() async {
+          final recorder = ui.PictureRecorder();
+          final canvas = Canvas(recorder)..scale(4);
+          BaseCampStatusReadout.paint(canvas, string, size, palette);
+          final picture = recorder.endRecording();
+          final raster = await picture.toImage(376, 720);
+          try {
+            return (await raster.toByteData())!;
+          } finally {
+            raster.dispose();
+            picture.dispose();
+          }
+        }))!;
+        var top = 720, right = 0, bottom = 0, left = 376;
+        for (var y = 595; y < 709; y++) {
+          for (var x = 0; x < 376; x++) {
+            if (image.getUint8((y * 376 + x) * 4 + 3) < 128) continue;
+            if (y < top) top = y;
+            if (y > bottom) bottom = y;
+            if (x < left) left = x;
+            if (x > right) right = x;
+          }
+        }
+        expect(top, lessThan(bottom), reason: string);
+        expect(
+          left / 4,
+          greaterThanOrEqualTo(bounds.left - .25),
+          reason: string,
+        );
+        expect(
+          (right + 1) / 4,
+          lessThanOrEqualTo(bounds.right + .25),
+          reason: string,
+        );
+        expect(top / 4, greaterThanOrEqualTo(bounds.top - .25), reason: string);
+        expect(
+          (bottom + 1) / 4,
+          lessThanOrEqualTo(bounds.bottom + .25),
+          reason: string,
+        );
+        expect(
+          (top + bottom + 1) / 8,
+          closeTo(bounds.center.dy, .25),
+          reason: string,
+        );
+        expect(
+          (left + right + 1) / 8,
+          closeTo(bounds.center.dx, .25),
+          reason: string,
+        );
+      }
+    }
+    final longSize = BaseCampStatusReadout.fontSize(3);
+    expect(longSize, closeTo(72 / 5.875, .001));
+    expect(
+      BaseCampStatusReadout.centeredInk('220:30', longSize).width,
+      closeTo(72, .001),
+    );
+  });
+
+  testWidgets(
+    'footer follows painted housing with 12px gap and only necessary scroll',
+    (tester) async {
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      for (final (viewport, exercise, safeBottom) in [
+        (const Size(390, 844), 0.0, 34.0),
+        (const Size(390, 768), 0.0, 34.0),
+        (const Size(390, 844), 350.0, 34.0),
+        (const Size(320, 568), 350.0, 20.0),
+      ]) {
+        await tester.binding.setSurfaceSize(viewport);
+        final f = _Fixture();
+        await tester.pumpWidget(
+          f.show(
+            _target(
+              sleep: 196,
+              minutes: 360,
+              pain: 4,
+              exercise: exercise,
+              unmeasuredBody: true,
+            ),
+            reduced: true,
+            safeBottom: safeBottom,
+          ),
+        );
+        final shell = tester.getRect(
+          find.byKey(const ValueKey('base-camp-status-housing')),
+        );
+        final control = find.widgetWithText(OutlinedButton, 'OPEN STATUS');
+        final button = tester.getRect(control);
+        final scroll = tester.state<ScrollableState>(find.byType(Scrollable));
+        expect(button.top - shell.bottom, closeTo(12, .001));
+        expect(button.height, greaterThanOrEqualTo(44));
+        final remaining = viewport.height - safeBottom;
+        final necessary = (button.bottom + 8 - remaining).clamp(
+          0,
+          double.infinity,
+        );
+        expect(scroll.position.maxScrollExtent, closeTo(necessary, .01));
+        if (viewport.height == 844) expect(scroll.position.maxScrollExtent, 0);
+        if (viewport.height == 568) {
+          expect(scroll.position.maxScrollExtent, greaterThan(0));
+        }
+        debugPrint(
+          'STATUS_LAYOUT viewport=$viewport safe=$safeBottom exercise=$exercise '
+          'housingBottom=${shell.bottom} buttonTop=${button.top} buttonBottom=${button.bottom} '
+          'scroll=${scroll.position.maxScrollExtent}',
+        );
+        await tester.ensureVisible(control);
+        await tester.tap(control);
+        expect(f.opened, 1);
+        await tester.pumpWidget(const SizedBox());
+      }
+    },
+  );
+
   testWidgets('capture both INV states and deterministic frames', (
     tester,
   ) async {
@@ -224,9 +370,27 @@ void main() {
     for (final negative in [false, true]) {
       final label = negative ? 'dark' : 'light';
       await tester.pumpWidget(
-        f.show(_target(sleep: 196, minutes: 360, pain: 4), negative: negative),
+        f.show(
+          _target(sleep: 196, minutes: 360, pain: 4, unmeasuredBody: true),
+          negative: negative,
+        ),
       );
       await tester.pump();
+      final shell = tester.getRect(
+        find.descendant(
+          of: find.byType(BaseCampExpandedStatus),
+          matching: find.byKey(const ValueKey('base-camp-status-housing')),
+        ),
+      );
+      final button = tester.getRect(
+        find.widgetWithText(OutlinedButton, 'OPEN STATUS'),
+      );
+      final scroll = tester.state<ScrollableState>(find.byType(Scrollable));
+      debugPrint(
+        'STATUS_LAYOUT shellTop=${shell.top} shellHeight=${shell.height} '
+        'buttonTop=${button.top} buttonBottom=${button.bottom} '
+        'viewport=${scroll.position.viewportDimension} max=${scroll.position.maxScrollExtent}',
+      );
       for (var i = 0; i <= 4; i++) {
         if (i > 0) await tester.pump(const Duration(milliseconds: 100));
         await _capture(tester, f.key, '$directory/$label-${i * 100}.png');
@@ -257,11 +421,12 @@ DynamicDailyTargetResult _target({
   int? minutes,
   int pain = 0,
   double exercise = 0,
+  bool unmeasuredBody = false,
 }) {
   final measured = MorningData(
     date: '2026-12-15',
-    weight: 82.5,
-    bodyFat: 21.3,
+    weight: unmeasuredBody ? null : 82.5,
+    bodyFat: unmeasuredBody ? null : 21.3,
     sleepHours: sleep == null ? null : sleep / 60,
     sleepScore: null,
     footPain: pain,
@@ -311,10 +476,14 @@ class _Fixture {
     DynamicDailyTargetResult? targets, {
     bool negative = false,
     bool reduced = false,
+    double safeBottom = 0,
   }) => MaterialApp(
     theme: BaseCampRetroTheme.apply(ThemeData.dark()),
     home: MediaQuery(
-      data: MediaQueryData(disableAnimations: reduced),
+      data: MediaQueryData(
+        disableAnimations: reduced,
+        padding: EdgeInsets.only(bottom: safeBottom),
+      ),
       child: RepaintBoundary(
         key: key,
         child: Scaffold(
@@ -323,11 +492,14 @@ class _Fixture {
             title: const Text('COMMAND TERMINAL'),
             toolbarHeight: 47,
           ),
-          body: BaseCampExpandedStatus(
-            targets: targets,
-            negative: negative,
-            onShrink: () => shrunk++,
-            onOpenStatus: () => opened++,
+          body: SafeArea(
+            top: false,
+            child: BaseCampExpandedStatus(
+              targets: targets,
+              negative: negative,
+              onShrink: () => shrunk++,
+              onOpenStatus: () => opened++,
+            ),
           ),
         ),
       ),

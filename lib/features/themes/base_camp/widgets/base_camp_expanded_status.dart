@@ -4,12 +4,22 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../dashboard/models/dynamic_daily_target.dart';
+import '../base_camp_retro_theme.dart';
 import 'base_camp_expanded_terminal.dart';
 
 const _appBar = 47.0;
 const _verticalTop = 233.0;
 const _verticalHeight = 204.0;
 const _legendExpansion = 10.0;
+const _statusMountBottom = 586.0;
+const _subtotalDivider = 568 + _legendExpansion;
+const _subtotalBaselineOffset = 14.0;
+const _mountBottomPadding = 12.0;
+const _housingBottomMargin = 23.0;
+const _housingStrokeOutset = 1.0;
+const _gaugeLcd = Rect.fromLTWH(6, 152, 82, 24);
+const _gaugeLcdInner = Rect.fromLTWH(8, 154, 78, 20);
+final _gaugeValueBounds = _gaugeLcdInner.deflate(3);
 const _energyTop = 458 + _legendExpansion;
 const _sweep = Duration(milliseconds: 400);
 const _material = Color(0xff252e20);
@@ -223,7 +233,12 @@ class _BaseCampExpandedStatusState extends State<BaseCampExpandedStatus>
         if (components[i] != 0) i,
     ];
     final secondLegendRow = shown.length > 2 ? 14.0 : 0.0;
-    final extra = _legendExpansion + secondLegendRow + 8;
+    final subtotalBaseline =
+        _subtotalDivider + secondLegendRow + _subtotalBaselineOffset;
+    final mountBottom = subtotalBaseline + _mountBottomPadding;
+    final extra = mountBottom - _statusMountBottom;
+    final housingHeight =
+        (mountBottom + _housingBottomMargin + _housingStrokeOutset - _appBar);
     final labels = [
       'WEIGHT ${_fixed(measures?.weight)} kg',
       'BODY FAT ${_fixed(measures?.bodyFat)} percent',
@@ -239,7 +254,8 @@ class _BaseCampExpandedStatusState extends State<BaseCampExpandedStatus>
       builder: (scale) => Column(
         children: [
           SizedBox(
-            height: (608 + extra) * scale,
+            key: const ValueKey('base-camp-status-housing'),
+            height: housingHeight * scale,
             child: Stack(
               children: [
                 Positioned.fill(
@@ -290,9 +306,14 @@ class _BaseCampExpandedStatusState extends State<BaseCampExpandedStatus>
               ],
             ),
           ),
+          const SizedBox(height: 12),
           Padding(
-            padding: EdgeInsets.fromLTRB(10 * scale, 0, 10 * scale, 10),
+            padding: const EdgeInsets.only(bottom: 8),
             child: OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(64, 44),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
               onPressed: widget.onOpenStatus,
               child: const Text('OPEN STATUS'),
             ),
@@ -324,6 +345,8 @@ class _GaugeMotion {
 
   final AnimationController clock;
   double? _from, target;
+
+  double get transitionMaximum => math.max(_from ?? 0, target ?? 0);
 
   double? get display {
     final to = target;
@@ -472,18 +495,25 @@ class _StatusShell extends CustomPainter {
       );
       slot++;
     }
-    final subtotalY = 568 + _legendExpansion + (slot > 2 ? 14 : 0);
+    final subtotalY = _subtotalDivider + (slot > 2 ? 14 : 0);
     canvas.drawLine(
       Offset(35, subtotalY),
       Offset(325, subtotalY),
       instrumentStroke(_divider, 1),
     );
-    instrumentText(canvas, 'BASE BURN', 35, subtotalY + 14, 9, _secondary);
+    instrumentText(
+      canvas,
+      'BASE BURN',
+      35,
+      subtotalY + _subtotalBaselineOffset,
+      9,
+      _secondary,
+    );
     instrumentText(
       canvas,
       _kcal(baseBurn),
       325,
-      subtotalY + 14,
+      subtotalY + _subtotalBaselineOffset,
       10,
       _label,
       align: TextAlign.right,
@@ -533,6 +563,81 @@ void _reading(
   instrumentText(canvas, unit, left + numberWidth + 4, baseline, 12, color);
 }
 
+/// Press Start 2P ink metrics from the bundled font's glyf/hmtx tables.
+/// The run is monospace at 1000 units per em. TextPainter provides the actual
+/// baseline for this painting origin; font line boxes include empty rows.
+@visibleForTesting
+abstract final class BaseCampStatusReadout {
+  static Rect get safeBounds => _gaugeValueBounds;
+  static final _sizes = <int, double>{};
+
+  static double fontSize(int hourDigits) => _sizes.putIfAbsent(hourDigits, () {
+    // 0 at both ends yields the widest ink of every equal-length clock or
+    // pain value. Digits/L/V also span the maximum visible height.
+    final widest = '${'0' * hourDigits}:00';
+    final emBounds = _inkBounds(widest, 1, 0);
+    return math.min(
+      17,
+      math.min(
+        safeBounds.width / emBounds.width,
+        safeBounds.height / emBounds.height,
+      ),
+    );
+  });
+
+  static Rect _inkBounds(String value, double size, double baseline) {
+    final left = switch (value[0]) {
+      '1' || '-' || 'L' => .125,
+      _ => 0.0,
+    };
+    final top = value.startsWith('-') ? .875 : 1.0;
+    final bottom = value.startsWith('-') ? .25 : .125;
+    final right = (value.length - 1) + .875;
+    return Rect.fromLTRB(
+      left * size,
+      baseline - top * size,
+      right * size,
+      baseline - bottom * size,
+    );
+  }
+
+  static TextPainter _layout(String value, double size, Color ink) =>
+      TextPainter(
+        text: TextSpan(
+          text: value,
+          style: TextStyle(
+            fontFamily: baseCampPixelFontFamily,
+            fontSize: size,
+            color: ink,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+        textScaler: TextScaler.noScaling,
+        maxLines: 1,
+      )..layout();
+
+  static Rect _bounds(String value, double size, TextPainter painter) =>
+      _inkBounds(
+        value,
+        size,
+        painter.computeDistanceToActualBaseline(TextBaseline.alphabetic),
+      );
+
+  static Rect centeredInk(String value, double size) {
+    final painter = _layout(value, size, Colors.black);
+    final bounds = _bounds(value, size, painter);
+    painter.dispose();
+    return bounds.shift(safeBounds.center - bounds.center);
+  }
+
+  static void paint(Canvas canvas, String value, double size, Color ink) {
+    final painter = _layout(value, size, ink);
+    final bounds = _bounds(value, size, painter);
+    painter.paint(canvas, safeBounds.center - bounds.center);
+    painter.dispose();
+  }
+}
+
 class _VerticalInstruments extends CustomPainter {
   _VerticalInstruments(this.palette, this.scale, this.motions, Listenable ticks)
     : targets = motions.map((gauge) => gauge.target).toList(growable: false),
@@ -542,6 +647,14 @@ class _VerticalInstruments extends CustomPainter {
         const BaseCampStatusScale.pain(),
       ],
       super(repaint: ticks) {
+    final maxDigits = motions
+        .take(2)
+        .fold(
+          2,
+          (digits, gauge) =>
+              math.max(digits, (_duration(gauge.transitionMaximum).length - 3)),
+        );
+    fontSize = BaseCampStatusReadout.fontSize(maxDigits);
     bands = [
       for (final geometry in scales)
         List.generate(geometry.segmentCount, geometry.segment, growable: false),
@@ -554,6 +667,7 @@ class _VerticalInstruments extends CustomPainter {
   final List<BaseCampStatusScale> scales;
   final List<double?> targets;
   late final List<List<Rect>> bands;
+  late final double fontSize;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -627,21 +741,17 @@ class _VerticalInstruments extends CustomPainter {
       }
       paintInstrumentLcd(
         canvas,
-        const Rect.fromLTWH(6, 152, 82, 24),
+        _gaugeLcd,
         palette,
         border: _lcdRim,
         strokeWidth: 2,
-        gridInset: const Rect.fromLTWH(8, 154, 78, 20),
+        gridInset: _gaugeLcdInner,
       );
-      instrumentText(
+      BaseCampStatusReadout.paint(
         canvas,
         time ? _duration(value) : _level(value),
-        47,
-        169,
-        17,
+        fontSize,
         palette.ink,
-        align: TextAlign.center,
-        fit: 74,
       );
       if (i == 0) {
         _legend(canvas, _amber, 'SLEEP', 8, 181);
@@ -686,6 +796,7 @@ class _VerticalInstruments extends CustomPainter {
   bool shouldRepaint(_VerticalInstruments oldDelegate) =>
       palette != oldDelegate.palette ||
       scale != oldDelegate.scale ||
+      fontSize != oldDelegate.fontSize ||
       !listEquals(targets, oldDelegate.targets);
 }
 
