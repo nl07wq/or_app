@@ -1,5 +1,13 @@
 import 'dart:async';
+import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 
+import 'package:flutter/cupertino.dart'
+    show
+        CupertinoPageTransition,
+        CupertinoFullscreenDialogTransition,
+        CupertinoPageTransitionsBuilder;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import 'core/navigation/app_routes.dart';
@@ -109,6 +117,60 @@ class _DashboardPresentationEntry extends StatelessWidget {
           : const DashboardPage(),
     ),
   );
+}
+
+ThemeData _appTheme() {
+  final theme = StandardTheme.theme;
+  if (!kIsWeb) return theme;
+  final standalone =
+      globalContext
+          .callMethod<JSObject>(
+            'matchMedia'.toJS,
+            '(display-mode: standalone)'.toJS,
+          )
+          .getProperty<JSBoolean>('matches'.toJS)
+          .toDart ||
+      globalContext
+              .getProperty<JSObject>('navigator'.toJS)
+              .getProperty<JSBoolean?>('standalone'.toJS)
+              ?.toDart ==
+          true;
+  if (!standalone) return theme;
+  return theme.copyWith(
+    pageTransitionsTheme: PageTransitionsTheme(
+      builders: {
+        ...theme.pageTransitionsTheme.builders,
+        TargetPlatform.iOS: const _StandaloneCupertinoTransitions(),
+      },
+    ),
+  );
+}
+
+// Preserve the iOS route animation without installing the framework's
+// implicit horizontal pop recognizer in the standalone web application.
+class _StandaloneCupertinoTransitions extends CupertinoPageTransitionsBuilder {
+  const _StandaloneCupertinoTransitions();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) => route.fullscreenDialog
+      ? CupertinoFullscreenDialogTransition(
+          primaryRouteAnimation: animation,
+          secondaryRouteAnimation: secondaryAnimation,
+          linearTransition: false,
+          child: child,
+        )
+      : CupertinoPageTransition(
+          primaryRouteAnimation: animation,
+          secondaryRouteAnimation: secondaryAnimation,
+          linearTransition: false,
+          child: child,
+        );
 }
 
 class OperationRebootApp extends StatefulWidget {
@@ -232,7 +294,7 @@ class _OperationRebootAppState extends State<OperationRebootApp>
     return MaterialApp(
       title: 'Operation Reboot',
       debugShowCheckedModeBanner: false,
-      theme: StandardTheme.theme,
+      theme: _appTheme(),
       initialRoute: _uriEvidenceE2eDiagnosticsRoute
           ? AppRoutes.dashboardDiagnostic
           : AppRoutes.dashboard,

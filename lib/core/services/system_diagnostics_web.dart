@@ -45,6 +45,7 @@ class SystemDiagnostics {
   Timer? _heartbeatTimer;
   StreamSubscription<html.Event>? _errorSubscription;
   StreamSubscription<html.PopStateEvent>? _popStateSubscription;
+  StreamSubscription<html.Event>? _browserBoundarySubscription;
   StreamSubscription<html.Event>? _hashChangeSubscription;
   StreamSubscription<html.Event>? _startupTimingSubscription;
   double? _browserDartMainMs;
@@ -533,6 +534,35 @@ class SystemDiagnostics {
   }
 
   void installNavigationBoundaryHandlers() {
+    _browserBoundarySubscription ??= html.window.on['or-app-browser-boundary']
+        .listen((_) {
+          final timing = globalContext.getProperty<JSObject?>(
+            '__orAppStartupTiming'.toJS,
+          );
+          final boundaries = timing
+              ?.getProperty<JSArray<JSObject>?>('navigationBoundaries'.toJS)
+              ?.toDart;
+          if (timing == null || boundaries == null || boundaries.isEmpty) {
+            return;
+          }
+          final latest = boundaries.last;
+          record(
+            'BROWSER',
+            'BROWSER_DOCUMENT_BOUNDARY',
+            fields: {
+              'documentRecordId': _jsPropertyText(timing, 'documentRecordId'),
+              'action': _jsPropertyText(latest, 'action'),
+              'atMs': _jsNumber(latest, 'atMs'),
+              'visibility': _jsPropertyText(latest, 'visibility'),
+              'persisted': latest
+                  .getProperty<JSBoolean?>('persisted'.toJS)
+                  ?.toDart,
+              'standalone': timing
+                  .getProperty<JSBoolean?>('standalone'.toJS)
+                  ?.toDart,
+            },
+          );
+        });
     _popStateSubscription ??= html.window.onPopState.listen((_) {
       _recordBrowserNavigationEvent('popstate');
     });
@@ -577,6 +607,10 @@ class SystemDiagnostics {
               ?.toDart,
           'documentStartMs': _jsNumber(timing, 'documentStartMs') ?? 0,
           'bootstrapRequestedMs': _jsNumber(timing, 'bootstrapRequestedMs'),
+          'bootstrapPreloadRequestedMs': _jsNumber(
+            timing,
+            'bootstrapPreloadRequestedMs',
+          ),
           'bootstrapScriptLoadedMs': _jsNumber(
             timing,
             'bootstrapScriptLoadedMs',

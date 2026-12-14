@@ -50,11 +50,53 @@
       }).observe({ type: 'paint', buffered: true });
     } catch (_) {}
 
+    // Begin release-matched acquisition ahead of the feature bridges.
+    // A controlled legacy document must retire its worker first.
+    const startupRecoveryBasePath = new URL(document.baseURI).pathname;
+    const startupRecoveryController = navigator.serviceWorker?.controller;
+    let startupRecoveryControllerPath;
+    try {
+      startupRecoveryControllerPath = startupRecoveryController
+        ? new URL(startupRecoveryController.scriptURL, document.baseURI).pathname
+        : null;
+    } catch (_) {}
+    const legacyFlutterControllerAtStart =
+      startupRecoveryControllerPath?.startsWith(startupRecoveryBasePath) === true &&
+      startupRecoveryControllerPath.endsWith('/flutter_service_worker.js');
+
+    function preloadEntrypoints() {
+      const timing = window.__orAppStartupTiming;
+      if (timing.mainPreloadRequestedMs != null) return;
+      const mainPreload = document.createElement('link');
+      mainPreload.rel = 'preload';
+      mainPreload.as = 'script';
+      mainPreload.fetchPriority = 'high';
+      mainPreload.href = 'main.dart.js?or_app_release=__OR_APP_RELEASE__';
+      timing.mainPreloadRequestedMs = performance.now();
+      mainPreload.addEventListener('load', () => {
+        timing.mainPreloadLoadedMs = performance.now();
+        window.__orAppMarkPreDart?.('main_preload_loaded', {
+          mainPreloadLoadedMs: timing.mainPreloadLoadedMs
+        });
+      }, { once: true });
+      mainPreload.addEventListener('error', () => {
+        window.__orAppMarkPreDart?.('main_preload_failed');
+      }, { once: true });
+      const bootstrapPreload = document.createElement('link');
+      bootstrapPreload.rel = 'preload';
+      bootstrapPreload.as = 'script';
+      bootstrapPreload.href = 'flutter_bootstrap.js?or_app_release=__OR_APP_RELEASE__';
+      timing.bootstrapPreloadRequestedMs = performance.now();
+      document.head.append(bootstrapPreload, mainPreload);
+    }
+    if (!legacyFlutterControllerAtStart) preloadEntrypoints();
+
     // The build already ships the exact pinned CanvasKit revision under the
     // application base path. Start acquiring the variant Flutter will select
     // while main.dart.js is loading, avoiding a later cross-origin DNS/TLS and
     // fetch start inside initializeEngine().
     (function () {
+      if (legacyFlutterControllerAtStart) return;
       const usesBlink = navigator.vendor === 'Google Inc.' ||
         navigator.userAgent.includes('Edg/');
       const supportsChromiumVariant = usesBlink &&
@@ -137,6 +179,11 @@
       background: #101010;
       color: #f4fafc;
     }
+    html.or-app-standalone, html.or-app-standalone body,
+    html.or-app-standalone flutter-view {
+      overscroll-behavior-x: none;
+    }
+
     flutter-view, flt-glass-pane, flt-scene-host {
       background: #101010;
     }
@@ -164,75 +211,13 @@
 </head>
 <body>
   <script>
-    // Temporary startup-lifecycle diagnostic. It deliberately records only
-    // document/presentation metadata and is bounded so it remains harmless.
-    (function () {
-      const storageKey = 'or_app.startup_diagnostic.v1';
-      const bootClaimKey = 'or_app.initial_boot_presentation_claimed.v1';
-      const maxEvents = 200;
-      // Controlled startup-performance A/B: preserve document identity, but
-      // avoid synchronous full-trace localStorage mutations before Dart main.
-      const persistPreDartTrace = false;
-      const documentRunId = 'doc-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
-      try {
-        sessionStorage.setItem('or_app.startup_diagnostic.document_run_id', documentRunId);
-      } catch (_) {}
-
-      function navigationType() {
-        try {
-          const entry = performance.getEntriesByType('navigation')[0];
-          return entry && entry.type ? entry.type : 'unknown';
-        } catch (_) {
-          return 'unknown';
-        }
-      }
-
-      function bootClaim() {
-        try {
-          return sessionStorage.getItem(bootClaimKey) === 'true' ? 'present:true' : 'absent';
-        } catch (_) {
-          return 'unavailable';
-        }
-      }
-
-      function record(event, fields) {
-        if (!persistPreDartTrace) return;
-        try {
-          const parsed = JSON.parse(localStorage.getItem(storageKey) || '{"sequence":0,"events":[]}');
-          const events = Array.isArray(parsed.events) ? parsed.events : [];
-          const sequence = Number(parsed.sequence || 0) + 1;
-          events.push({
-            sequence: sequence,
-            timestamp: new Date().toISOString(),
-            documentRunId: documentRunId,
-            startupRunId: null,
-            layer: 'JS',
-            event: event,
-            fields: Object.assign({
-              visibility: document.visibilityState,
-              navigationType: navigationType(),
-              bootSessionClaim: bootClaim()
-            }, fields || {})
-          });
-          if (events.length > maxEvents) events.splice(0, events.length - maxEvents);
-          localStorage.setItem(storageKey, JSON.stringify({ sequence: sequence, events: events }));
-        } catch (_) {
-          // The diagnostic never changes page startup behavior.
-        }
-      }
-
-      record('DOCUMENT_SCRIPT_START');
-      record('FLUTTER_BOOTSTRAP_REQUESTED');
-      document.addEventListener('DOMContentLoaded', function () { record('DOM_CONTENT_LOADED'); });
-      window.addEventListener('load', function () { record('WINDOW_LOAD'); });
-      window.addEventListener('pageshow', function (event) { record('PAGESHOW', { persisted: !!event.persisted }); });
-      window.addEventListener('pagehide', function (event) {
-        record('PAGEHIDE', { persisted: !!event.persisted });
-      });
-      document.addEventListener('visibilitychange', function () { record('VISIBILITY_CHANGE'); });
-    })();
+    try {
+      sessionStorage.setItem('or_app.startup_diagnostic.document_run_id',
+        window.__orAppStartupTiming.documentRecordId);
+    } catch (_) {}
   </script>
   <script src="assets/food_input/food_input_bridge.js"></script>
+  <script defer src="or_app_standalone_navigation.js?or_app_release=__OR_APP_RELEASE__"></script>
   <script src="or_app_push_bridge.js"></script>
   <!--
     You can customize the "flutter_bootstrap.js" script.
@@ -249,20 +234,6 @@
     // Retire only identifiable legacy Flutter workers. The notification
     // worker intentionally shares the application scope, so scope alone is
     // never sufficient evidence for unregistering a worker.
-    const startupRecoveryBasePath = new URL(document.baseURI).pathname;
-    const startupRecoveryController = 'serviceWorker' in navigator
-      ? navigator.serviceWorker.controller
-      : null;
-    let startupRecoveryControllerPath = null;
-    try {
-      startupRecoveryControllerPath = startupRecoveryController
-        ? new URL(startupRecoveryController.scriptURL, document.baseURI).pathname
-        : null;
-    } catch (_) {}
-    const legacyFlutterControllerAtStart =
-      typeof startupRecoveryControllerPath === 'string' &&
-      startupRecoveryControllerPath.indexOf(startupRecoveryBasePath) === 0 &&
-      startupRecoveryControllerPath.endsWith('/flutter_service_worker.js');
     window.__orAppStartupTiming.startupRecoveryMode =
       legacyFlutterControllerAtStart ? 'legacy_controller_gate' : 'background_cleanup';
     window.__orAppStartupRecovery = (async function () {
@@ -340,25 +311,7 @@
       window.__orAppMarkPreDart('bootstrap_requested', {
         bootstrapRequestedMs: window.__orAppStartupTiming.bootstrapRequestedMs
       });
-      // Begin acquiring the release-matched Dart bundle while the generated
-      // Flutter bootstrap initializes the engine. This runs only after legacy
-      // service-worker recovery, so an obsolete worker cannot satisfy it.
-      const mainPreload = document.createElement('link');
-      mainPreload.rel = 'preload';
-      mainPreload.as = 'script';
-      mainPreload.fetchPriority = 'high';
-      mainPreload.href = 'main.dart.js?or_app_release=__OR_APP_RELEASE__';
-      window.__orAppStartupTiming.mainPreloadRequestedMs = performance.now();
-      mainPreload.addEventListener('load', function () {
-        window.__orAppStartupTiming.mainPreloadLoadedMs = performance.now();
-        window.__orAppMarkPreDart('main_preload_loaded', {
-          mainPreloadLoadedMs: window.__orAppStartupTiming.mainPreloadLoadedMs
-        });
-      }, { once: true });
-      mainPreload.addEventListener('error', function () {
-        window.__orAppMarkPreDart('main_preload_failed', {});
-      }, { once: true });
-      document.head.appendChild(mainPreload);
+      preloadEntrypoints();
       const bootstrap = document.createElement('script');
       bootstrap.async = true;
       bootstrap.src = 'flutter_bootstrap.js?or_app_release=__OR_APP_RELEASE__';

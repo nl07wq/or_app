@@ -55,13 +55,18 @@ void main() {
     );
 
     expect(startFlutter, greaterThanOrEqualTo(0));
-    expect(preload, greaterThan(startFlutter));
+    expect(preload, lessThan(source.indexOf('src="assets/food_input/')));
     expect(versionedMain, greaterThan(preload));
     expect(bootstrap, greaterThan(versionedMain));
     expect(source, contains("mainPreload.as = 'script'"));
     expect(source, contains("mainPreload.fetchPriority = 'high'"));
     expect(source, contains('mainPreloadRequestedMs'));
     expect(source, contains('mainPreloadLoadedMs'));
+    expect(source, contains('bootstrapPreloadRequestedMs'));
+    expect(
+      source,
+      contains('if (!legacyFlutterControllerAtStart) preloadEntrypoints()'),
+    );
     expect(source, isNot(contains('href="https://www.gstatic.com"')));
     expect(source, contains("startFlutter();"));
     expect(
@@ -109,7 +114,7 @@ void main() {
     expect(source, contains('engineInitializeStartMs'));
     expect(source, contains('engineInitializeCompleteMs'));
     expect(source, contains('engineResourceTimingsJson'));
-    expect(source, contains('flutter-canvaskit|canvaskit'));
+    expect(source, contains('food_input_bridge'));
     expect(source, contains("config: {"));
     expect(source, contains("canvasKitBaseUrl: 'canvaskit/'"));
     expect(

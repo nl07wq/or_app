@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show FramePhase;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -99,9 +100,13 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
       return;
     }
     _lastSlowFrameRecord = now;
-    final worst = delayed
-        .map((timing) => timing.buildDuration + timing.rasterDuration)
-        .reduce((a, b) => a > b ? a : b);
+    final worst = delayed.reduce(
+      (a, b) =>
+          a.buildDuration + a.rasterDuration >
+              b.buildDuration + b.rasterDuration
+          ? a
+          : b,
+    );
     final worstBuild = delayed
         .map((timing) => timing.buildDuration)
         .reduce((a, b) => a > b ? a : b);
@@ -113,9 +118,23 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
       'SLOW_FRAME_BATCH',
       fields: <String, Object?>{
         'count': delayed.length,
-        'worstFrameMs': worst.inMicroseconds / 1000,
+        'worstFrameMs':
+            (worst.buildDuration + worst.rasterDuration).inMicroseconds / 1000,
         'worstBuildMs': worstBuild.inMicroseconds / 1000,
         'worstRasterMs': worstRaster.inMicroseconds / 1000,
+        'worstFrameNumber': worst.frameNumber,
+        'vsyncMicros': worst.timestampInMicroseconds(FramePhase.vsyncStart),
+        'buildStartMicros': worst.timestampInMicroseconds(
+          FramePhase.buildStart,
+        ),
+        'buildFinishMicros': worst.timestampInMicroseconds(
+          FramePhase.buildFinish,
+        ),
+        'rasterFinishMicros': worst.timestampInMicroseconds(
+          FramePhase.rasterFinish,
+        ),
+        'callbackReceivedAt': now.toUtc().toIso8601String(),
+        'bootCoveredAtCallback': _startupInteractionBlocked,
         'lifecycle': SystemDiagnostics.instance.lifecycleState,
         'measurement': 'flutter_frame_timing_build_plus_raster',
       },

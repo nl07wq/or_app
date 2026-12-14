@@ -27,7 +27,10 @@ _flutter.loader.load({
     const appRunner = await engineInitializer.initializeEngine();
     startupTiming.engineInitializeCompleteMs = performance.now();
     const engineResources = performance.getEntriesByType('resource')
-      .filter((entry) => /flutter-canvaskit|canvaskit/i.test(entry.name))
+      .filter((entry) => {
+        const path = new URL(entry.name).pathname;
+        return /\/(?:canvaskit(?:\.js|\.wasm)|flutter_bootstrap\.js|main\.dart\.js|food_input_bridge\.js|or_app_push_bridge\.js)$/.test(path);
+      })
       .slice(-16)
       .map((entry) => {
         let resource = 'unknown';
@@ -36,6 +39,8 @@ _flutter.loader.load({
         } catch (_) {}
         return {
           resource,
+          variant: new URL(entry.name).pathname.includes('/canvaskit/chromium/')
+            ? 'chromium' : resource.startsWith('canvaskit.') ? 'full' : null,
           source: entry.name.startsWith(location.origin + '/')
             ? 'same_origin'
             : 'cross_origin',
