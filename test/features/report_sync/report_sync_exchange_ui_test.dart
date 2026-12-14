@@ -30,6 +30,7 @@ import 'package:or_app/features/report_sync/services/report_sync_clipboard_gatew
 import 'package:or_app/features/report_sync/services/report_sync_codec.dart';
 import 'package:or_app/features/report_sync/services/report_sync_exchange_gateway.dart';
 import 'package:or_app/features/themes/base_camp/base_camp_presentation.dart';
+import 'package:or_app/features/themes/base_camp/widgets/base_camp_data_link.dart';
 import 'package:or_app/features/system/widgets/operation_sequence_overlay.dart';
 
 void main() {
@@ -637,6 +638,94 @@ void main() {
       expect(find.byType(AlertDialog), findsNothing);
       expect(gateway.applyCalls, 0);
       await tester.pump(const Duration(seconds: 31));
+    },
+  );
+
+  testWidgets(
+    'BASE CAMP data-link lamps follow the current response and readback',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final copyGate = Completer<void>();
+      final importGate = Completer<void>();
+      final source = _statusSourceExport();
+      final gateway = _FakeExchangeGateway(
+        responseExchangeType: ReportSyncExchangeType.morningBrief,
+        responseOverride: _morningHolidayResponse(),
+        applyGate: importGate.future,
+        preparation: ReportSyncRequestPreparation(
+          operationDate: '2026-08-02',
+          sourceText: source.plainText,
+          statusSourceExport: source,
+          statusLabel: 'READY',
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: BaseCampScreenEntry(
+            screen: BaseCampScreen.operationSync,
+            child: ReportSyncExchangePage(
+              exchangeType: ReportSyncExchangeType.morningBrief,
+              gateway: gateway,
+              fileGateway: _FakeFileGateway(),
+              clipboardWriter: (_) => copyGate.future,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final unit = find.byType(BaseCampDataLink, skipOffstage: false);
+      final scroll = find.byType(Scrollable).first;
+      BaseCampDataLink link() => tester.widget<BaseCampDataLink>(unit);
+      expect(link().lamps, [
+        DataLinkLamp.success,
+        ...List.filled(4, DataLinkLamp.off),
+      ]);
+      Future<void> tap(String label) async {
+        final text = find.text(label);
+        await tester.scrollUntilVisible(text, 160, scrollable: scroll);
+        await tester.tap(text);
+        await tester.pump();
+      }
+
+      await tap('GENERATE STATUS SOURCE');
+      await tester.pumpAndSettle();
+      await tap('COPY CHATGPT PROMPT');
+      expect(link().lamps[1], DataLinkLamp.working);
+      expect(link().direction, 1);
+      copyGate.completeError(StateError('clipboard fixture failure'));
+      await tester.pumpAndSettle();
+      expect(link().lamps[1], DataLinkLamp.error);
+      await _validateOnly(tester);
+      expect(link().lamps[2], DataLinkLamp.success);
+      expect(link().lamps[3], DataLinkLamp.success);
+      expect(link().lamps[4], DataLinkLamp.off);
+      final input = find.byKey(const ValueKey('report-sync-response-input'));
+      await tester.scrollUntilVisible(input, 220, scrollable: scroll);
+      await tester.enterText(input, '{"edited":true}');
+      await tester.pumpAndSettle();
+      expect(link().lamps[3], DataLinkLamp.off);
+      expect(find.text('IMPORT DAILY BRIEF'), findsNothing);
+      expect(gateway.applyCalls, 0);
+      await _validateOnly(tester);
+      await tap('IMPORT DAILY BRIEF');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('CONFIRM IMPORT'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(gateway.applyCalls, 1);
+      expect(link().lamps[4], DataLinkLamp.working);
+      expect(link().direction, -1);
+      importGate.complete();
+      for (var i = 0; i < 7; i++) {
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+      expect(link().lamps[4], DataLinkLamp.success);
+      expect(link().direction, 0);
+      expect(find.text('READ-BACK VERIFIED'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     },
   );
 
@@ -1951,13 +2040,11 @@ Future<void> _validateOnly(WidgetTester tester) async {
     250,
     scrollable: scrollable,
   );
-  await tester.enterText(
-    find.descendant(
-      of: find.byKey(const ValueKey('report-sync-response-input')),
-      matching: find.byType(TextField),
-    ),
-    '{"response":true}',
-  );
+  final input = find.byKey(const ValueKey('report-sync-response-input'));
+  final field = tester.widget(input) is TextField
+      ? input
+      : find.descendant(of: input, matching: find.byType(TextField));
+  await tester.enterText(field, '{"response":true}');
   await tester.scrollUntilVisible(
     find.text('VALIDATE'),
     250,

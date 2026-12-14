@@ -1,3 +1,6 @@
+import '../../themes/base_camp/widgets/base_camp_access_key.dart';
+import '../../themes/base_camp/widgets/base_camp_console.dart';
+
 import 'package:flutter/material.dart';
 
 import 'package:or_app/core/widgets/global_touch_ripple.dart';
@@ -161,32 +164,38 @@ class _BriefDebriefPageState extends State<BriefDebriefPage> {
           child: CircularProgressIndicator(),
         );
       }
+      final baseCamp = BaseCampTerminalPaletteScope.maybeOf(context) != null;
+      final pages = TabBarView(
+        children: [
+          const _MorningBriefView(),
+          _DailyDebriefView(
+            sourceLoader: widget.dailyLogSourceLoader,
+            prepareDailyDebrief: widget.prepareDailyDebrief,
+          ),
+        ],
+      );
       return DefaultTabController(
         length: 2,
         initialIndex: snapshot.requireData.index,
-        child: Column(
-          children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
-              child: SectionHeader(
-                icon: Icons.article_outlined,
-                title: 'BRIEF / DEBRIEF',
-              ),
-            ),
-            const _BriefDebriefPageFlipTabBar(),
-            Expanded(
-              child: TabBarView(
+        child: baseCamp
+            ? BaseCampConsole(
+                title: 'COMMUNICATION',
+                instrument: const _ReceiverModeKeys(),
+                child: pages,
+              )
+            : Column(
                 children: [
-                  const _MorningBriefView(),
-                  _DailyDebriefView(
-                    sourceLoader: widget.dailyLogSourceLoader,
-                    prepareDailyDebrief: widget.prepareDailyDebrief,
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
+                    child: SectionHeader(
+                      icon: Icons.article_outlined,
+                      title: 'BRIEF / DEBRIEF',
+                    ),
                   ),
+                  const _BriefDebriefPageFlipTabBar(),
+                  Expanded(child: pages),
                 ],
               ),
-            ),
-          ],
-        ),
       );
     },
   );
@@ -254,7 +263,21 @@ class _MorningBriefViewState extends State<_MorningBriefView> {
       if (snapshot.connectionState != ConnectionState.done) {
         return const Center(child: CircularProgressIndicator());
       }
-      if (snapshot.hasError) return _LoadError(onRetry: _reload);
+      if (snapshot.hasError) {
+        if (BaseCampTerminalPaletteScope.maybeOf(context) != null) {
+          return ListView(
+            padding: const EdgeInsets.all(12),
+            children: [
+              const _MessageReceiver(
+                mode: BriefDebriefTab.dailyBrief,
+                failed: true,
+              ),
+              _LoadError(onRetry: _reload),
+            ],
+          );
+        }
+        return _LoadError(onRetry: _reload);
+      }
       final data = snapshot.data!;
       final current = data.current;
       final backNumbers = data.backNumbers;
@@ -263,6 +286,13 @@ class _MorningBriefViewState extends State<_MorningBriefView> {
         controller: _scrollController,
         padding: AppSpacing.cardPadding,
         children: [
+          if (BaseCampTerminalPaletteScope.maybeOf(context) != null) ...[
+            _MessageReceiver(
+              mode: BriefDebriefTab.dailyBrief,
+              recorded: current != null,
+            ),
+            AppSpacing.gapMD,
+          ],
           Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 860),
@@ -585,6 +615,14 @@ class _DailyDebriefViewState extends State<_DailyDebriefView> {
       controller: _scrollController,
       padding: AppSpacing.cardPadding,
       children: [
+        if (BaseCampTerminalPaletteScope.maybeOf(context) != null) ...[
+          _MessageReceiver(
+            mode: BriefDebriefTab.dailyDebrief,
+            recorded: snapshot.hasData ? snapshot.data!.current != null : null,
+            failed: snapshot.hasError,
+          ),
+          AppSpacing.gapMD,
+        ],
         const SectionHeader(
           icon: Icons.nightlight_outlined,
           title: 'DAILY DEBRIEF',
@@ -822,7 +860,7 @@ class _DailyDebriefHeader extends StatelessWidget {
               ).withValues(alpha: .06)
             : Theme.of(context).colorScheme.surfaceContainerHighest,
         border: BaseCampTerminalPaletteScope.maybeOf(context) != null
-            ? Border.all(color: BaseCampInstrumentLcd.secondaryFor(context))
+            ? Border.all(color: consoleDivider)
             : null,
         borderRadius: BorderRadius.circular(16),
       ),
@@ -1099,9 +1137,7 @@ class _DebriefPanel extends StatelessWidget {
       padding: padding,
       decoration: BoxDecoration(
         color: baseCamp
-            ? BaseCampInstrumentLcd.foregroundFor(
-                context,
-              ).withValues(alpha: tone == _DebriefPanelTone.primary ? .11 : .06)
+            ? consolePanel
             : switch (tone) {
                 _DebriefPanelTone.primary => colors.primaryContainer,
                 _DebriefPanelTone.secondary =>
@@ -1109,9 +1145,7 @@ class _DebriefPanel extends StatelessWidget {
                 _DebriefPanelTone.neutral => colors.surfaceContainerLow,
                 _DebriefPanelTone.subtle => colors.surfaceContainerHighest,
               },
-        border: baseCamp
-            ? Border.all(color: BaseCampInstrumentLcd.secondaryFor(context))
-            : null,
+        border: baseCamp ? Border.all(color: consoleDivider) : null,
         borderRadius: BorderRadius.circular(14),
       ),
       child: child,
@@ -1121,9 +1155,9 @@ class _DebriefPanel extends StatelessWidget {
       data: Theme.of(context).copyWith(
         colorScheme: colors.copyWith(
           primaryContainer: colors.surface,
-          onPrimaryContainer: BaseCampInstrumentLcd.foregroundFor(context),
+          onPrimaryContainer: consolePeak,
           secondaryContainer: colors.surface,
-          onSecondaryContainer: BaseCampInstrumentLcd.foregroundFor(context),
+          onSecondaryContainer: consolePeak,
         ),
       ),
       child: panel,
@@ -1268,9 +1302,11 @@ class _BriefReportSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (BaseCampTerminalPaletteScope.maybeOf(context) != null) {
-      return DashboardGlassCard(
+      return Container(
         key: const ValueKey('command-center-brief-instrument-chassis'),
-        child: child,
+        padding: const EdgeInsets.all(10),
+        decoration: consoleRecess,
+        child: DefaultTextStyle.merge(style: consoleBody, child: child),
       );
     }
     return DashboardGlassCard(child: child);
@@ -1288,7 +1324,7 @@ class _BriefHeader extends StatelessWidget {
     padding: const EdgeInsets.all(20),
     decoration: BoxDecoration(
       color: BaseCampTerminalPaletteScope.maybeOf(context) != null
-          ? BaseCampInstrumentLcd.foregroundFor(context).withValues(alpha: .06)
+          ? consolePanel
           : Theme.of(context).colorScheme.surfaceContainerHighest,
       border: BaseCampTerminalPaletteScope.maybeOf(context) != null
           ? Border.all(color: BaseCampInstrumentLcd.secondaryFor(context))
@@ -2154,26 +2190,10 @@ class _BriefDebriefPageFlipTabBarState
 
   @override
   Widget build(BuildContext context) {
-    final palette = BaseCampTerminalPaletteScope.maybeOf(context);
-    final baseCamp = palette != null;
     final tabBar = TabBar(
       key: const ValueKey('brief-debrief-tab-bar'),
       isScrollable: false,
-      indicatorSize: baseCamp
-          ? TabBarIndicatorSize.tab
-          : TabBarIndicatorSize.label,
-      indicator: baseCamp
-          ? BoxDecoration(
-              color: palette.background,
-              border: Border.all(color: palette.primaryText),
-              borderRadius: BorderRadius.circular(3),
-            )
-          : null,
-      labelColor: baseCamp ? palette.primaryText : null,
-      unselectedLabelColor: baseCamp
-          ? BaseCampTerminalPalette.housingForeground
-          : null,
-      dividerColor: baseCamp ? Colors.transparent : null,
+      indicatorSize: TabBarIndicatorSize.label,
       onTap: (index) {
         if (_controller!.indexIsChanging) {
           GlobalTouchRipple.previewFeedback(TouchFeedbackSound.pageFlip);
@@ -2186,17 +2206,7 @@ class _BriefDebriefPageFlipTabBarState
     );
     return ActionableFeedbackRegion(
       role: ActionableFeedbackRole.silent,
-      child: baseCamp
-          ? DecoratedBox(
-              key: const ValueKey('brief-debrief-physical-selector'),
-              decoration: BoxDecoration(
-                color: BaseCampTerminalPalette.housing,
-                border: Border.all(color: BaseCampTerminalPalette.housingEdge),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: tabBar,
-            )
-          : tabBar,
+      child: tabBar,
     );
   }
 }
@@ -2347,10 +2357,10 @@ class _BackNumberSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (BaseCampTerminalPaletteScope.maybeOf(context) != null) {
-      return BaseCampInstrumentLcd(
-        preserveGeometry: true,
+      return Container(
+        decoration: consoleRecess,
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        child: child,
+        child: DefaultTextStyle.merge(style: consoleBody, child: child),
       );
     }
     return standardCard ? DashboardGlassCard(child: child) : child;
@@ -2365,10 +2375,10 @@ class _ReportStateSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (BaseCampTerminalPaletteScope.maybeOf(context) != null) {
-      return BaseCampInstrumentLcd(
-        preserveGeometry: true,
+      return Container(
+        decoration: consoleRecess,
         padding: const EdgeInsets.all(14),
-        child: child,
+        child: DefaultTextStyle.merge(style: consoleBody, child: child),
       );
     }
     return DashboardGlassCard(child: child);
@@ -2402,19 +2412,7 @@ class _BriefOperationKey extends StatelessWidget {
         reportUnavailableTap: reportUnavailableTap,
       );
     }
-    final key = BaseCampTerminalMechanicalKey(
-      width: double.infinity,
-      height: 52,
-      onPressed: onPressed,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          if (icon != null) ...[Icon(icon, size: 18), const SizedBox(width: 8)],
-          Flexible(child: Text(text, maxLines: 2)),
-        ],
-      ),
-    );
+    final key = BaseCampAccessKey(label: text, onPressed: onPressed);
     if (onPressed != null) {
       return ActionableFeedbackRegion(
         deferResolution: deferFeedback,
@@ -2427,4 +2425,193 @@ class _BriefOperationKey extends StatelessWidget {
       child: key,
     );
   }
+}
+
+class _MessageReceiver extends StatelessWidget {
+  const _MessageReceiver({
+    required this.mode,
+    this.recorded,
+    this.failed = false,
+  });
+
+  final BriefDebriefTab mode;
+  final bool? recorded;
+  final bool failed;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = failed
+        ? consoleError
+        : switch (recorded) {
+            true => consoleGreen,
+            false => consoleAmber,
+            null => consoleMuted,
+          };
+    final state = failed
+        ? 'LOAD FAILED'
+        : switch (recorded) {
+            true => 'SAVED MESSAGE',
+            false => 'STANDBY / NO DATA',
+            null => 'UNAVAILABLE',
+          };
+    return Container(
+      key: const ValueKey('brief-debrief-message-receiver'),
+      decoration: consoleInstrument(radius: 6),
+      padding: const EdgeInsets.all(8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            height: 22,
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            color: const Color(0xff10170f),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Semantics(
+                    label: mode == BriefDebriefTab.dailyBrief
+                        ? 'DAILY BRIEF message receiver'
+                        : 'DAILY DEBRIEF message receiver',
+                    child: Text(
+                      'MESSAGE RECEIVER',
+                      style: consoleLabel(9, const Color(0xffcfdab5)),
+                    ),
+                  ),
+                ),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: color,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const SizedBox.square(dimension: 9),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 5),
+          Container(
+            constraints: const BoxConstraints(minHeight: 66),
+            decoration: consoleRecess,
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+            child: Row(
+              children: [
+                BaseCampVisibleReveal(
+                  selected: true,
+                  builder: (entry) => FadeTransition(
+                    opacity: entry,
+                    child: RepaintBoundary(
+                      child: CustomPaint(
+                        size: const Size(66, 50),
+                        painter: _ReceiverEnvelope(color),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'RECEPTION STATE',
+                        style: consoleLabel(8, consoleMuted),
+                      ),
+                      const SizedBox(height: 5),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(state, style: consoleLabel(15, color)),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ReceiverModeKeys extends StatelessWidget {
+  const _ReceiverModeKeys();
+
+  @override
+  Widget build(BuildContext context) {
+    final tabs = DefaultTabController.of(context);
+    return AnimatedBuilder(
+      animation: tabs,
+      builder: (context, _) => Padding(
+        key: const ValueKey('brief-debrief-physical-selector'),
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+        child: Row(
+          children: [
+            for (final tab in BriefDebriefTab.values)
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 3),
+                  child: Semantics(
+                    selected: tabs.index == tab.index,
+                    child: BaseCampAccessKey(
+                      label: tab == BriefDebriefTab.dailyBrief
+                          ? 'BRIEF'
+                          : 'DEBRIEF',
+                      selected: tabs.index == tab.index,
+                      visualHeight: 29,
+                      onPressed: () {
+                        if (tabs.index == tab.index) return;
+                        GlobalTouchRipple.previewFeedback(
+                          TouchFeedbackSound.pageFlip,
+                        );
+                        tabs.animateTo(tab.index);
+                      },
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ReceiverEnvelope extends CustomPainter {
+  const _ReceiverEnvelope(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    canvas.drawCircle(
+      center,
+      31,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [color.withValues(alpha: .30), color.withValues(alpha: 0)],
+        ).createShader(Rect.fromCircle(center: center, radius: 31)),
+    );
+    final rect = Rect.fromCenter(center: center, width: 48, height: 31);
+    final ink = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(rect, const Radius.circular(2)),
+      ink,
+    );
+    canvas.drawPath(
+      Path()
+        ..moveTo(rect.left + 1, rect.top + 2)
+        ..lineTo(center.dx, center.dy + 4)
+        ..lineTo(rect.right - 1, rect.top + 2),
+      ink,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_ReceiverEnvelope oldDelegate) =>
+      color != oldDelegate.color;
 }

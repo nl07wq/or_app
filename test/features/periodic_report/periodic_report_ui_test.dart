@@ -19,6 +19,7 @@ import 'package:or_app/features/periodic_report/services/periodic_report_fact_se
 import 'package:or_app/features/periodic_report/widgets/periodic_report_chart.dart';
 import 'package:or_app/features/repositories/app_repository_container.dart';
 import 'package:or_app/features/themes/base_camp/base_camp_presentation.dart';
+import 'package:or_app/features/themes/base_camp/base_camp_retro_terminal.dart';
 import 'package:or_app/features/themes/base_camp/widgets/base_camp_communication_motion.dart';
 import 'package:or_app/features/training/services/exercise_name_localization.dart';
 
@@ -774,6 +775,38 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+  testWidgets(
+    'BASE CAMP analysis preserves all three formal period identities',
+    (tester) async {
+      final fixture = await _install(operationDate: '2026-09-08');
+      for (final (type, start, id) in [
+        (PeriodicReportType.weekly, '2026-08-24', 'WR-2026-08-24'),
+        (PeriodicReportType.monthly, '2026-08-01', 'MR-2026-08'),
+        (PeriodicReportType.yearly, '2025-01-01', 'YR-2025'),
+      ]) {
+        _seedReport(fixture.database, _report(type, start));
+        await _pump(
+          tester,
+          width: 320,
+          height: 710,
+          child: BaseCampScreenEntry(
+            key: ValueKey(type),
+            screen: BaseCampScreen.commandCenter,
+            child: BaseCampRetroTerminalScreen(
+              child: PeriodicReportWorkspace(
+                initialType: type,
+                initialAnchor: DateTime.parse(start),
+              ),
+            ),
+          ),
+        );
+        expect(find.text('OR-APP // ANALYSIS'), findsOneWidget);
+        expect(find.text(id), findsOneWidget);
+        expect(find.text('OVERALL SUMMARY'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+    },
+  );
 }
 
 Future<_Fixture> _install({required String operationDate}) async {

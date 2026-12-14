@@ -2,7 +2,6 @@ import 'dart:ui' as ui;
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../core/navigation/app_routes.dart';
@@ -11,6 +10,7 @@ import '../../dashboard/models/dynamic_daily_target.dart';
 import '../../dashboard/widgets/daily_log_card.dart';
 import '../../operation_date/models/operation_state.dart';
 import '../../themes/base_camp/widgets/base_camp_crt.dart';
+import '../../themes/base_camp/widgets/base_camp_console.dart';
 import '../../themes/base_camp/widgets/base_camp_expanded_terminal.dart';
 import '../models/daily_assessment.dart';
 import '../models/daily_command_read_model.dart';
@@ -1487,171 +1487,12 @@ Widget _numericReveal({
   required bool available,
   required Widget child,
 }) => available
-    ? _VisibleReveal(
+    ? BaseCampVisibleReveal(
         key: key,
         selected: selected,
         builder: (entry) => FadeTransition(opacity: entry, child: child),
       )
     : child;
-
-/// Starts at half visibility, then pauses only if the region leaves the
-/// viewport. Completed reveals no longer listen to scrolling.
-class _VisibleReveal extends StatefulWidget {
-  const _VisibleReveal({
-    super.key,
-    required this.selected,
-    required this.builder,
-  });
-
-  final bool selected;
-  final Widget Function(Animation<double>) builder;
-
-  @override
-  State<_VisibleReveal> createState() => _VisibleRevealState();
-}
-
-class _VisibleRevealState extends State<_VisibleReveal>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _entry = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 400),
-  )..addStatusListener(_onStatus);
-  late final AppLifecycleListener _lifecycle = AppLifecycleListener(
-    onStateChange: (_) => _scheduleCheck(),
-  );
-  List<Listenable> _visibilityChanges = const [];
-  bool _listening = false;
-  bool _scheduled = false;
-  bool _started = false;
-  bool _routeCurrent = true;
-  bool _tickerEnabled = true;
-
-  @override
-  void initState() {
-    super.initState();
-    // Install the observer even if the widget first lays out offscreen.
-    _lifecycle;
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _routeCurrent = ModalRoute.isCurrentOf(context) ?? true;
-    _tickerEnabled = TickerMode.valuesOf(context).enabled;
-    MediaQuery.sizeOf(context);
-    _listen(false);
-    _visibilityChanges = [
-      for (final axis in Axis.values)
-        if (Scrollable.maybeOf(context, axis: axis) case final scrollable?)
-          scrollable.position,
-      ?ModalRoute.of(context)?.animation,
-    ];
-    _listen();
-    _scheduleCheck();
-  }
-
-  @override
-  void didUpdateWidget(_VisibleReveal oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _scheduleCheck();
-  }
-
-  void _onStatus(AnimationStatus status) {
-    if (status == AnimationStatus.completed) _listen(false);
-  }
-
-  void _listen([bool enabled = true]) {
-    if (enabled == _listening || enabled && _entry.isCompleted) return;
-    _listening = enabled;
-    for (final source in _visibilityChanges) {
-      if (enabled) {
-        source.addListener(_scheduleCheck);
-      } else {
-        source.removeListener(_scheduleCheck);
-      }
-    }
-  }
-
-  void _scheduleCheck() {
-    if (_scheduled || _entry.isCompleted) return;
-    _scheduled = true;
-    final binding = WidgetsBinding.instance;
-    binding.addPostFrameCallback((_) {
-      _scheduled = false;
-      if (mounted) _checkVisibility();
-    });
-    binding.ensureVisualUpdate();
-  }
-
-  void _checkVisibility() {
-    final lifecycle = WidgetsBinding.instance.lifecycleState;
-    if (!widget.selected ||
-        !_routeCurrent ||
-        !_tickerEnabled ||
-        lifecycle == AppLifecycleState.hidden ||
-        lifecycle == AppLifecycleState.paused ||
-        lifecycle == AppLifecycleState.detached) {
-      _entry.stop();
-      return;
-    }
-    final reduced = DeviceSettingsController.instance.value
-        .resolvesReducedMotion(MediaQuery.disableAnimationsOf(context));
-    if (reduced) {
-      _entry.value = 1;
-      return;
-    }
-    final box = context.findRenderObject();
-    if (box is! RenderBox || !box.hasSize || box.size.isEmpty) return;
-    var visible = MatrixUtils.transformRect(
-      box.getTransformTo(null),
-      Offset.zero & box.size,
-    );
-    final screen = Offset.zero & MediaQuery.sizeOf(context);
-    var available = Size(
-      math.min(visible.width, screen.width),
-      math.min(visible.height, screen.height),
-    );
-    visible = visible.intersect(screen);
-    // The CRT clips vertically, and the outer PageView clips horizontally
-    // while switching tabs. Measure both in the same coordinate space.
-    for (
-      RenderObject? ancestor = box.parent;
-      ancestor != null;
-      ancestor = ancestor.parent
-    ) {
-      if (ancestor is! RenderAbstractViewport) continue;
-      final bounds = MatrixUtils.transformRect(
-        ancestor.getTransformTo(null),
-        ancestor.paintBounds,
-      );
-      available = Size(
-        math.min(available.width, bounds.width),
-        math.min(available.height, bounds.height),
-      );
-      visible = visible.intersect(bounds);
-    }
-    if (visible.isEmpty) {
-      _entry.stop();
-    } else if (!_entry.isAnimating &&
-        (_started ||
-            visible.width * visible.height >=
-                available.width * available.height * .5)) {
-      _started = true;
-      _entry.forward();
-    }
-  }
-
-  @override
-  void dispose() {
-    _listen(false);
-    _lifecycle.dispose();
-    _entry.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.builder(_entry);
-}
 
 class _Assessment extends StatelessWidget {
   const _Assessment({
@@ -2004,7 +1845,7 @@ class _NutrientGauge extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 4),
-          _VisibleReveal(
+          BaseCampVisibleReveal(
             key: ValueKey('daily-command-gauge-${item.metric.name}'),
             selected: selected,
             builder: (entry) => RepaintBoundary(
@@ -2259,7 +2100,7 @@ class _Output extends StatelessWidget {
               Text('NOT AVAILABLE', style: _prose(size, color))
             else
               for (final value in values)
-                _VisibleReveal(
+                BaseCampVisibleReveal(
                   selected: selected,
                   builder: (entry) => _TypeReveal(
                     text: value,

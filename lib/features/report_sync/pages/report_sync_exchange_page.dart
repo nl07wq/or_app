@@ -1,3 +1,7 @@
+import '../../themes/base_camp/widgets/base_camp_access_key.dart';
+import '../../themes/base_camp/widgets/base_camp_console.dart';
+import '../../themes/base_camp/widgets/base_camp_data_link.dart';
+
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -215,6 +219,109 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
   String? _sourceCopyError;
   Set<String> _selectedMealIds = const {};
   bool _statusSourceGenerated = false;
+  bool _validating = false;
+  bool _validationFailed = false;
+  bool _verifiedResponse = false;
+  bool _savedResponse = false;
+  bool _reloadingTarget = false;
+  _ExportAction? _activeExport;
+
+  bool _usesDataLink(BuildContext context) =>
+      _isBriefExchange && BaseCampTerminalPaletteScope.maybeOf(context) != null;
+
+  bool get _validSource =>
+      _request?.statusLabel == 'READY' &&
+      (_request?.statusSourceExport != null ||
+          _request?.dailyDebriefSource != null);
+
+  Widget _dataLink() {
+    final sourceWorking =
+        _activeExport == _ExportAction.generate ||
+        _reloadingTarget ||
+        (_busy && _request == null);
+    final copying =
+        _activeExport == _ExportAction.prompt ||
+        _activeExport == _ExportAction.source;
+    final copied = _promptCopyMessage != null || _sourceCopyMessage != null;
+    final copyError = _promptCopyError != null || _sourceCopyError != null;
+    final input = _responseController.text.trim().isNotEmpty;
+    final failed =
+        _loadError != null ||
+        _generateError != null ||
+        _request?.statusSourceError != null ||
+        copyError ||
+        _importActionError != null ||
+        _importError != null;
+    return BaseCampDataLink(
+      lamps: [
+        sourceWorking
+            ? DataLinkLamp.working
+            : _generateError != null ||
+                  _loadError != null ||
+                  _request?.statusSourceError != null
+            ? DataLinkLamp.error
+            : _validSource
+            ? DataLinkLamp.success
+            : DataLinkLamp.off,
+        copying
+            ? DataLinkLamp.working
+            : copyError
+            ? DataLinkLamp.error
+            : copied
+            ? DataLinkLamp.success
+            : DataLinkLamp.off,
+        input ? DataLinkLamp.success : DataLinkLamp.off,
+        _validating
+            ? DataLinkLamp.working
+            : _validationFailed
+            ? DataLinkLamp.error
+            : _verifiedResponse
+            ? DataLinkLamp.success
+            : DataLinkLamp.off,
+        _applyingReport
+            ? DataLinkLamp.working
+            : _importError != null
+            ? DataLinkLamp.error
+            : _savedResponse
+            ? DataLinkLamp.success
+            : DataLinkLamp.off,
+      ],
+      status: _applyingReport
+          ? 'WRITING RECORD'
+          : _validating
+          ? 'VALIDATING JSON'
+          : sourceWorking
+          ? 'GENERATING SOURCE'
+          : copying
+          ? 'COPYING TO CLIPBOARD'
+          : _savedResponse
+          ? 'READ-BACK VERIFIED'
+          : failed || _validationFailed
+          ? 'TRANSFER ERROR'
+          : _verifiedResponse
+          ? 'VALIDATION COMPLETE'
+          : input
+          ? 'RESPONSE LOADED'
+          : _promptCopyMessage != null
+          ? 'PROMPT COPIED'
+          : _sourceCopyMessage != null
+          ? 'SOURCE COPIED'
+          : _validSource
+          ? 'SOURCE PREPARED'
+          : 'STANDBY',
+      direction: _applyingReport || _validating
+          ? -1
+          : sourceWorking || copying
+          ? 1
+          : 0,
+    );
+  }
+
+  void _invalidateResponseEvidence() {
+    _verifiedResponse = false;
+    _validationFailed = false;
+    _savedResponse = false;
+  }
 
   bool get _isImportOnly =>
       widget.exchangeType == ReportSyncExchangeType.training ||
@@ -280,7 +387,16 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
     _clipboardGateway =
         widget.clipboardGateway ?? ReportSyncClipboardGateway.platform();
     _clipboardWriter = widget.clipboardWriter ?? _clipboardGateway.writeText;
+    _responseController.addListener(_responseChanged);
     _load();
+  }
+
+  String _lastResponse = '';
+  void _responseChanged() {
+    final response = _responseController.text;
+    if (response == _lastResponse) return;
+    _lastResponse = response;
+    _invalidateResponseEvidence();
   }
 
   @override
@@ -372,6 +488,7 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
       );
       _request = request;
       _statusSourceGenerated = request.statusSourceExport != null;
+      _invalidateResponseEvidence();
       _preview = null;
       _selectedMealIds = const {};
       _promptCopyMessage = null;
@@ -410,17 +527,41 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
           ? await _selectHistoricalDate()
           : selected;
       if (localDate == null || !mounted) return;
-      final request = await _gateway.prepareRequest(
-        ReportSyncExchangeType.dailyDebrief,
-        targetDate: localDate,
-        currentOperationDateValidation: widget.currentOperationDateValidation,
-      );
+      if (_usesDataLink(context)) {
+        setState(() {
+          _busy = true;
+          _reloadingTarget = true;
+          _invalidateResponseEvidence();
+          _preview = null;
+          _clearExportFeedback();
+        });
+      }
+      final ReportSyncRequestPreparation request;
+      try {
+        request = await _gateway.prepareRequest(
+          ReportSyncExchangeType.dailyDebrief,
+          targetDate: localDate,
+          currentOperationDateValidation: widget.currentOperationDateValidation,
+        );
+      } catch (error) {
+        if (!_reloadingTarget) rethrow;
+        if (mounted) setState(() => _generateError = _errorText(error));
+        return;
+      } finally {
+        if (mounted && _reloadingTarget) {
+          setState(() {
+            _busy = false;
+            _reloadingTarget = false;
+          });
+        }
+      }
       if (!mounted) return;
       setState(() {
         _request = request;
         _targetDateController.text = localDate;
         _preview = null;
         _clearExportFeedback();
+        _invalidateResponseEvidence();
         _importMessage = null;
         _importActionError = null;
         _importError = null;
@@ -442,6 +583,7 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
       _preview = null;
       _selectedMealIds = const {};
       _clearExportFeedback();
+      _invalidateResponseEvidence();
       _importMessage = null;
       _importActionError = null;
       _importError = null;
@@ -522,19 +664,41 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
     });
   }
 
+  void _responseEdited() => setState(() {
+    _preview = null;
+    _selectedMealIds = const {};
+    _importActionError = null;
+    _importError = null;
+    if (_usesDataLink(context)) _importMessage = null;
+    _invalidateResponseEvidence();
+  });
+
   Future<void> _validate() async {
+    if (_busy) return;
     final raw = _responseController.text;
-    await _runImport(() async {
+    final date = _targetDateController.text;
+    final request = _request;
+    _invalidateResponseEvidence();
+    _validating = true;
+    final outcome = await _runImport(() async {
       if (raw.trim().isEmpty || utf8.encode(raw).length > _maxInputBytes) {
         throw const FormatException(
           'Response is empty or exceeds the safe limit.',
         );
       }
-      _preview = await _gateway.previewResponse(
+      final preview = await _gateway.previewResponse(
         widget.exchangeType,
         raw,
         targetDate: _usesTargetDate ? _targetDateController.text : null,
       );
+      if (_isBriefExchange &&
+          (!mounted ||
+              raw != _responseController.text ||
+              date != _targetDateController.text ||
+              request != _request)) {
+        return _ImportActionOutcome.cancelled;
+      }
+      _preview = preview;
       _selectedMealIds = {
         for (final item in _preview!.foodMeals)
           if (item.canSelect) item.previewId,
@@ -543,6 +707,22 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
       _importMessage = 'RESPONSE READY';
       return _ImportActionOutcome.accepted;
     }, errorFormatter: (error) => _validationErrorText(error, raw));
+    if (mounted) {
+      setState(() {
+        _validating = false;
+        if (raw == _responseController.text &&
+            date == _targetDateController.text &&
+            request == _request) {
+          _verifiedResponse =
+              outcome == _ImportActionOutcome.accepted &&
+              (_preview?.canApply == true ||
+                  _preview?.disposition == ReportSyncDisposition.noChanges);
+          _validationFailed =
+              outcome == _ImportActionOutcome.rejected ||
+              outcome == _ImportActionOutcome.accepted && !_verifiedResponse;
+        }
+      });
+    }
   }
 
   Future<void> _apply() async {
@@ -560,6 +740,7 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
     }
     setState(() {
       _busy = true;
+      _savedResponse = false;
       _applyingReport = _isBriefExchange;
       _importError = null;
       _importMessage = null;
@@ -606,7 +787,9 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
         notifyMorningBriefChanged();
       }
       if (!mounted) return;
+      final sameResponse = identical(preview, _preview);
       _responseController.clear();
+      _savedResponse = sameResponse;
       _preview = null;
       final importedMealCount = result.mealCounts?.imported;
       _importMessage = result.disposition == ReportSyncDisposition.noChanges
@@ -690,6 +873,7 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
     if (_busy) return;
     setState(() {
       _busy = true;
+      _activeExport = exportAction;
       _setExportError(exportAction, null);
       _setExportMessage(exportAction, null);
     });
@@ -704,7 +888,12 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
         ActionableFeedbackResult.unavailable,
       );
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _activeExport = null;
+        });
+      }
     }
   }
 
@@ -722,11 +911,13 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
         ? ActionableFeedbackResult.accepted
         : ActionableFeedbackResult.unavailable,
     deferResolution: enabled,
-    child: OutlinedButton.icon(
-      onPressed: enabled ? onPressed : null,
-      icon: Icon(icon),
-      label: Text(label),
-    ),
+    child: _usesDataLink(context)
+        ? BaseCampAccessKey(label: label, onPressed: enabled ? onPressed : null)
+        : OutlinedButton.icon(
+            onPressed: enabled ? onPressed : null,
+            icon: Icon(icon),
+            label: Text(label),
+          ),
   );
 
   Future<_ImportActionOutcome> _runImport(
@@ -778,11 +969,13 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
         ? ActionableFeedbackResult.accepted
         : ActionableFeedbackResult.unavailable,
     deferResolution: enabled,
-    child: OutlinedButton.icon(
-      onPressed: enabled ? onPressed : null,
-      icon: Icon(icon),
-      label: Text(label),
-    ),
+    child: _usesDataLink(context)
+        ? BaseCampAccessKey(label: label, onPressed: enabled ? onPressed : null)
+        : OutlinedButton.icon(
+            onPressed: enabled ? onPressed : null,
+            icon: Icon(icon),
+            label: Text(label),
+          ),
   );
 
   void _clearExportFeedback() {
@@ -818,10 +1011,16 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
 
   @override
   Widget build(BuildContext context) {
-    if (_busy && _request == null) {
+    final dataLink = _usesDataLink(context);
+    final pinnedLink =
+        dataLink &&
+        MediaQuery.sizeOf(context).height -
+                MediaQuery.viewInsetsOf(context).bottom >=
+            570;
+    if (_busy && _request == null && !dataLink) {
       return const Center(child: CircularProgressIndicator());
     }
-    if (_loadError != null && _request == null) {
+    if (_loadError != null && _request == null && !dataLink) {
       return Center(
         child: OperationCard(
           child: Column(
@@ -852,7 +1051,18 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
           title: _title(widget.exchangeType),
         ),
         AppSpacing.gapSM,
-        _HowToUseCard(exchangeType: widget.exchangeType),
+        if (dataLink) ...[
+          if (!pinnedLink) _dataLink(),
+          if (_loadError != null && request == null) ...[
+            Text(_loadError!),
+            BaseCampAccessKey(label: 'RETRY', onPressed: _busy ? null : _load),
+          ],
+          ExpansionTile(
+            title: Text('OPERATION MANUAL', style: consoleLabel(9)),
+            children: [_HowToUseCard(exchangeType: widget.exchangeType)],
+          ),
+        ] else
+          _HowToUseCard(exchangeType: widget.exchangeType),
         AppSpacing.gapSM,
         if (_usesTargetDate)
           OperationCard(
@@ -1041,24 +1251,61 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
                 'Markdown、複数JSON、不正なJSONは受け付けません。',
               ),
               AppSpacing.gapSM,
-              OperationTextField(
-                key: const ValueKey('report-sync-response-input'),
-                controller: _responseController,
-                label: 'PASTE RESPONSE JSON',
-                hint: 'Strict JSON response only',
-                maxLines: 8,
-                onChanged: (_) => setState(() {
-                  _preview = null;
-                  _selectedMealIds = const {};
-                  _importActionError = null;
-                  _importError = null;
-                }),
-              ),
+              if (dataLink)
+                TextField(
+                  key: const ValueKey('report-sync-response-input'),
+                  controller: _responseController,
+                  readOnly: _busy,
+                  minLines: 5,
+                  maxLines: 8,
+                  style: consoleBody.copyWith(fontSize: 13),
+                  cursorColor: consoleGreen,
+                  decoration: const InputDecoration(
+                    labelText: 'PASTE RESPONSE JSON',
+                    hintText: 'Strict JSON response only',
+                    filled: true,
+                    fillColor: Color(0xff030b05),
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: (_) => _responseEdited(),
+                ).inputFeedback()
+              else
+                OperationTextField(
+                  key: const ValueKey('report-sync-response-input'),
+                  controller: _responseController,
+                  label: 'PASTE RESPONSE JSON',
+                  hint: 'Strict JSON response only',
+                  maxLines: 8,
+                  onChanged: (_) => _responseEdited(),
+                ),
             ],
           ),
         ),
         AppSpacing.gapSM,
-        if (_usesCommonResponseActions)
+        if (dataLink)
+          Row(
+            children: [
+              for (final (label, action) in <(String, VoidCallback)>[
+                ('PASTE', _pasteResponse),
+                ('CLEAR', _clearResponse),
+                ('VALIDATE', _validate),
+              ])
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    child: ActionableFeedbackRegion(
+                      enabled: ready && !_busy,
+                      deferResolution: label != 'CLEAR',
+                      child: BaseCampAccessKey(
+                        label: label,
+                        onPressed: ready && !_busy ? action : null,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          )
+        else if (_usesCommonResponseActions)
           ReportSyncActionBar(
             enabled: ready && !_busy,
             onPaste: _pasteResponse,
@@ -1134,15 +1381,25 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
           ],
           if (_preview!.canApply) ...[
             AppSpacing.gapSM,
-            OperationButton(
-              text: widget.exchangeType == ReportSyncExchangeType.food
-                  ? '選択したMEALを取り込む'
-                  : _importLabel(widget.exchangeType),
-              icon: Icons.save_alt,
-              onPressed: _busy || !_canApplyCurrent ? null : _apply,
-              deferFeedback: !_busy && _canApplyCurrent,
-              reportUnavailableTap: _busy || !_canApplyCurrent,
-            ),
+            if (dataLink)
+              ActionableFeedbackRegion(
+                enabled: !_busy && _canApplyCurrent,
+                deferResolution: true,
+                child: BaseCampAccessKey(
+                  label: _importLabel(widget.exchangeType),
+                  onPressed: _busy || !_canApplyCurrent ? null : _apply,
+                ),
+              )
+            else
+              OperationButton(
+                text: widget.exchangeType == ReportSyncExchangeType.food
+                    ? '選択したMEALを取り込む'
+                    : _importLabel(widget.exchangeType),
+                icon: Icons.save_alt,
+                onPressed: _busy || !_canApplyCurrent ? null : _apply,
+                deferFeedback: !_busy && _canApplyCurrent,
+                reportUnavailableTap: _busy || !_canApplyCurrent,
+              ),
             if (classicImport) ...[
               AppSpacing.gapMD,
               const Center(child: CircularProgressIndicator()),
@@ -1172,6 +1429,7 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
           _RecordArchiveButton(
             key: const ValueKey('view-all-report-sync-records'),
             text: 'VIEW ALL RECORDS',
+            physical: dataLink,
             icon: Icons.list_alt,
             onPressed: () => Navigator.push<void>(
               context,
@@ -1184,7 +1442,21 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
         AppSpacing.gapLG,
       ],
     );
-    return PopScope(canPop: !classicImport, child: content);
+    return PopScope(
+      canPop: !classicImport,
+      child: dataLink
+          ? BaseCampConsole(
+              title: 'DATA LINK',
+              instrument: pinnedLink
+                  ? Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+                      child: _dataLink(),
+                    )
+                  : null,
+              child: content,
+            )
+          : content,
+    );
   }
 }
 
@@ -1280,21 +1552,25 @@ class _RecordArchiveButton extends StatelessWidget {
     required this.text,
     required this.icon,
     required this.onPressed,
+    this.physical = false,
   });
 
   final String text;
   final IconData icon;
   final VoidCallback onPressed;
+  final bool physical;
 
   @override
   Widget build(BuildContext context) => SizedBox(
     width: double.infinity,
-    child: OperationButton(
-      role: OperationActionRole.primary,
-      onPressed: onPressed,
-      icon: icon,
-      text: text,
-    ),
+    child: physical
+        ? BaseCampAccessKey(label: text, onPressed: onPressed)
+        : OperationButton(
+            role: OperationActionRole.primary,
+            onPressed: onPressed,
+            icon: icon,
+            text: text,
+          ),
   );
 }
 

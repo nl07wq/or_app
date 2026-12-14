@@ -44,6 +44,7 @@ import 'package:or_app/features/report_sync/pages/report_sync_exchange_page.dart
 import 'package:or_app/features/report_sync/models/morning_brief_record.dart';
 import 'package:or_app/features/report_sync/models/morning_brief_state.dart';
 import 'package:or_app/features/training/models/training_summary_state.dart';
+import 'package:or_app/features/themes/base_camp/widgets/base_camp_access_key.dart';
 import 'package:or_app/features/themes/base_camp/base_camp_presentation.dart';
 import 'package:or_app/features/themes/base_camp/base_camp_retro_terminal.dart';
 import 'package:or_app/features/themes/base_camp/base_camp_retro_theme.dart';
@@ -1332,47 +1333,27 @@ void main() {
           expect(find.text('FINALIZE BLOCKED'), findsOneWidget);
 
           await _tapCommandCenterTab(tester, 'BRIEF / DEBRIEF');
-          final tabBar = tester.widget<TabBar>(
-            find.byKey(const ValueKey('brief-debrief-tab-bar')),
+          final instrument = find.byKey(
+            const ValueKey('brief-debrief-physical-selector'),
           );
-          expect(tabBar.indicatorSize, TabBarIndicatorSize.tab);
-          final selectorDecoration =
-              tester
-                      .widget<DecoratedBox>(
-                        find.byKey(
-                          const ValueKey('brief-debrief-physical-selector'),
-                        ),
-                      )
-                      .decoration
-                  as BoxDecoration;
-          final selectedDecoration = tabBar.indicator! as BoxDecoration;
+          expect(instrument, findsOneWidget);
+          final modes = find.descendant(
+            of: instrument,
+            matching: find.byType(BaseCampAccessKey),
+          );
+          expect(modes, findsNWidgets(2));
           expect(
-            selectedDecoration.color!.computeLuminance(),
-            greaterThan(selectorDecoration.color!.computeLuminance()),
+            tester
+                .widgetList<BaseCampAccessKey>(modes)
+                .where((key) => key.selected == true),
+            hasLength(1),
           );
-          expect(
-            _contrastRatio(tabBar.labelColor!, selectedDecoration.color!),
-            greaterThanOrEqualTo(4.5),
-          );
-          expect(
-            _contrastRatio(
-              tabBar.unselectedLabelColor!,
-              selectorDecoration.color!,
-            ),
-            greaterThanOrEqualTo(4.5),
-          );
-          expect(
-            find.byKey(const ValueKey('brief-debrief-physical-selector')),
-            findsOneWidget,
-          );
-          expect(
-            find.descendant(
-              of: find.byKey(const ValueKey('brief-debrief-physical-selector')),
-              matching: find.byType(BaseCampInstrumentLcd),
-            ),
-            findsNothing,
-          );
-          expect(find.byType(BaseCampTerminalMechanicalKey), findsWidgets);
+          for (final key in modes.evaluate()) {
+            expect(
+              (key.renderObject! as RenderBox).size.height,
+              greaterThanOrEqualTo(44),
+            );
+          }
           expect(tester.takeException(), isNull);
         },
       );
@@ -1391,12 +1372,8 @@ void main() {
       findsNothing,
     );
     await _tapCommandCenterTab(tester, 'BRIEF / DEBRIEF');
-    expect(
-      tester
-          .widget<TabBar>(find.byKey(const ValueKey('brief-debrief-tab-bar')))
-          .indicatorSize,
-      TabBarIndicatorSize.tab,
-    );
+    expect(find.text('MESSAGE RECEIVER'), findsOneWidget);
+    expect(find.widgetWithText(BaseCampAccessKey, 'DEBRIEF'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -1479,7 +1456,7 @@ void main() {
     );
 
     await _tapCommandCenterTab(tester, 'BRIEF / DEBRIEF');
-    await tester.tap(find.text('DAILY BRIEF').first);
+    await tester.tap(find.widgetWithText(BaseCampAccessKey, 'BRIEF'));
     await _settleDashboard(tester);
     await expectLater(
       find.byKey(captureKey),
@@ -1499,6 +1476,7 @@ void main() {
       tester.element(find.byType(BaseCampRetroTerminalPanel).last),
     ).pop();
     await _settleDashboard(tester);
+    await _tapCommandCenterTab(tester, 'BRIEF / DEBRIEF');
     await _openDailyDebrief(tester);
     await _settleDashboard(tester);
     await expectLater(
@@ -3472,6 +3450,16 @@ Future<void> _scrollDailyCommand(WidgetTester tester, double dy) async {
 }
 
 Future<void> _openDailyDebrief(WidgetTester tester) async {
+  final physical = find.widgetWithText(BaseCampAccessKey, 'DEBRIEF');
+  if (find.text('OR-APP // COMMUNICATION').evaluate().isNotEmpty &&
+      physical.evaluate().isEmpty) {
+    tester.state<ScrollableState>(_morningBriefScrollable()).position.jumpTo(0);
+    await tester.pump();
+  }
+  if (physical.evaluate().isNotEmpty) {
+    await tester.tap(physical);
+    return;
+  }
   final tab = find
       .descendant(
         of: find.byKey(const ValueKey('brief-debrief-tab-bar')),
@@ -3518,14 +3506,6 @@ void _expectRectNear(Rect actual, Rect expected) {
   expect(actual.top, closeTo(expected.top, 0.5));
   expect(actual.right, closeTo(expected.right, 0.5));
   expect(actual.bottom, closeTo(expected.bottom, 0.5));
-}
-
-double _contrastRatio(Color foreground, Color background) {
-  final light = foreground.computeLuminance();
-  final dark = background.computeLuminance();
-  final high = light > dark ? light : dark;
-  final low = light > dark ? dark : light;
-  return (high + .05) / (low + .05);
 }
 
 void _expectUndistortedRender(

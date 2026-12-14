@@ -1,3 +1,6 @@
+import '../../themes/base_camp/widgets/base_camp_access_key.dart';
+import '../../themes/base_camp/widgets/base_camp_console.dart';
+
 import 'package:flutter/material.dart';
 
 import 'package:or_app/core/widgets/global_touch_ripple.dart';
@@ -76,52 +79,103 @@ class PeriodicReportWorkspace extends StatelessWidget {
   Widget build(BuildContext context) => DefaultTabController(
     length: 3,
     initialIndex: initialType.index,
-    child: Column(
-      children: [
-        const Padding(
-          padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
-          child: SectionHeader(
-            icon: Symbols.calendar_month,
-            title: 'PERIODIC REPORT',
-          ),
-        ),
-        const _PeriodicPageFlipTabBar(),
-        Expanded(
-          child: TabBarView(
-            children: [
-              PeriodicReportPanel(
-                reportType: PeriodicReportType.weekly,
-                initialAnchor: initialType == PeriodicReportType.weekly
-                    ? initialAnchor
-                    : null,
-                onImported: initialType == PeriodicReportType.weekly
-                    ? onImported
-                    : null,
+    child: Builder(
+      builder: (context) {
+        final baseCamp = BaseCampTerminalPaletteScope.maybeOf(context) != null;
+        final workspace = Column(
+          children: [
+            if (!baseCamp)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
+                child: SectionHeader(
+                  icon: Symbols.calendar_month,
+                  title: 'PERIODIC REPORT',
+                ),
               ),
-              PeriodicReportPanel(
-                reportType: PeriodicReportType.monthly,
-                initialAnchor: initialType == PeriodicReportType.monthly
-                    ? initialAnchor
-                    : null,
-                onImported: initialType == PeriodicReportType.monthly
-                    ? onImported
-                    : null,
+            if (baseCamp)
+              const _PeriodKeys()
+            else
+              const _PeriodicPageFlipTabBar(),
+            Expanded(
+              child: TabBarView(
+                children: [
+                  PeriodicReportPanel(
+                    reportType: PeriodicReportType.weekly,
+                    initialAnchor: initialType == PeriodicReportType.weekly
+                        ? initialAnchor
+                        : null,
+                    onImported: initialType == PeriodicReportType.weekly
+                        ? onImported
+                        : null,
+                  ),
+                  PeriodicReportPanel(
+                    reportType: PeriodicReportType.monthly,
+                    initialAnchor: initialType == PeriodicReportType.monthly
+                        ? initialAnchor
+                        : null,
+                    onImported: initialType == PeriodicReportType.monthly
+                        ? onImported
+                        : null,
+                  ),
+                  PeriodicReportPanel(
+                    reportType: PeriodicReportType.yearly,
+                    initialAnchor: initialType == PeriodicReportType.yearly
+                        ? initialAnchor
+                        : null,
+                    onImported: initialType == PeriodicReportType.yearly
+                        ? onImported
+                        : null,
+                  ),
+                ],
               ),
-              PeriodicReportPanel(
-                reportType: PeriodicReportType.yearly,
-                initialAnchor: initialType == PeriodicReportType.yearly
-                    ? initialAnchor
-                    : null,
-                onImported: initialType == PeriodicReportType.yearly
-                    ? onImported
-                    : null,
-              ),
-            ],
-          ),
-        ),
-      ],
+            ),
+          ],
+        );
+        return baseCamp
+            ? BaseCampConsole(title: 'ANALYSIS', child: workspace)
+            : workspace;
+      },
     ),
   );
+}
+
+class _PeriodKeys extends StatelessWidget {
+  const _PeriodKeys();
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = DefaultTabController.of(context);
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (context, _) => Padding(
+        padding: const EdgeInsets.fromLTRB(8, 8, 8, 2),
+        child: Row(
+          children: [
+            for (final period in PeriodicReportType.values)
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  child: Semantics(
+                    selected: controller.index == period.index,
+                    child: BaseCampAccessKey(
+                      label: _label(period),
+                      selected: controller.index == period.index,
+                      onPressed: () {
+                        if (period.index == controller.index) return;
+                        GlobalTouchRipple.previewFeedback(
+                          TouchFeedbackSound.pageFlip,
+                        );
+                        controller.animateTo(period.index);
+                      },
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _PeriodicPageFlipTabBar extends StatefulWidget {
@@ -280,8 +334,8 @@ class _PeriodicReportPanelState extends State<PeriodicReportPanel> {
                         title: 'REPORT IMPORT',
                       ),
                       AppSpacing.gapMD,
-                      OperationButton(
-                        text: 'COPY PROMPT',
+                      _ReportKey(
+                        label: 'COPY PROMPT',
                         icon: Symbols.content_copy,
                         onPressed: () async {
                           await Clipboard.setData(
@@ -494,12 +548,16 @@ class _ReportHeaderCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final baseCamp = BaseCampTerminalPaletteScope.maybeOf(context) != null;
     return Container(
       key: const ValueKey('periodic-report-header-card'),
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(16),
+        color: baseCamp
+            ? consolePanel
+            : theme.colorScheme.surfaceContainerHighest,
+        border: baseCamp ? Border.all(color: consoleDivider) : null,
+        borderRadius: BorderRadius.circular(baseCamp ? 3 : 16),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -544,41 +602,70 @@ class _ReportHeaderCard extends StatelessWidget {
             ],
           ),
           AppSpacing.gapMD,
-          Row(
-            children: [
-              IconButton(
-                tooltip: 'PREVIOUS PERIOD',
-                onPressed: busy ? null : onPrevious,
-                icon: const Icon(Icons.chevron_left),
-              ).actionableFeedback(role: ActionableFeedbackRole.silent),
-              Expanded(
-                child: Column(
-                  children: [
-                    Text(
-                      _targetPeriodLabel(reportType, period),
-                      textAlign: TextAlign.center,
-                      key: const ValueKey('periodic-report-navigator-label'),
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
+          Container(
+            decoration: baseCamp ? consoleRecess : null,
+            child: Row(
+              children: [
+                if (baseCamp)
+                  Tooltip(
+                    message: 'PREVIOUS PERIOD',
+                    child: BaseCampAccessKey(
+                      label: '<',
+                      width: 44,
+                      onPressed: busy ? null : onPrevious,
                     ),
-                  ],
+                  )
+                else
+                  IconButton(
+                    tooltip: 'PREVIOUS PERIOD',
+                    onPressed: busy ? null : onPrevious,
+                    icon: const Icon(Icons.chevron_left),
+                  ).actionableFeedback(role: ActionableFeedbackRole.silent),
+                Expanded(
+                  child: Column(
+                    children: [
+                      Text(
+                        _targetPeriodLabel(reportType, period),
+                        textAlign: TextAlign.center,
+                        key: const ValueKey('periodic-report-navigator-label'),
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              IconButton(
-                tooltip: 'NEXT PERIOD',
-                onPressed: busy || !canMoveNext ? null : onNext,
-                icon: const Icon(Icons.chevron_right),
-              ).actionableFeedback(role: ActionableFeedbackRole.silent),
-            ],
+                if (baseCamp)
+                  Tooltip(
+                    message: 'NEXT PERIOD',
+                    child: BaseCampAccessKey(
+                      label: '>',
+                      width: 44,
+                      onPressed: busy || !canMoveNext ? null : onNext,
+                    ),
+                  )
+                else
+                  IconButton(
+                    tooltip: 'NEXT PERIOD',
+                    onPressed: busy || !canMoveNext ? null : onNext,
+                    icon: const Icon(Icons.chevron_right),
+                  ).actionableFeedback(role: ActionableFeedbackRole.silent),
+              ],
+            ),
           ),
           if (report == null) ...[
             AppSpacing.gapLG,
-            OperationButton(
-              text: 'CREATE REPORT',
-              icon: Symbols.auto_awesome,
-              onPressed: busy ? null : onCreate,
-            ),
+            if (baseCamp)
+              BaseCampAccessKey(
+                label: 'CREATE REPORT',
+                onPressed: busy ? null : onCreate,
+              )
+            else
+              OperationButton(
+                text: 'CREATE REPORT',
+                icon: Symbols.auto_awesome,
+                onPressed: busy ? null : onCreate,
+              ),
           ],
         ],
       ),
@@ -617,8 +704,8 @@ class _PreviewCard extends StatelessWidget {
         AppSpacing.gapSM,
         _ReadableText(preview.analysis.nextPeriodFocus),
         AppSpacing.gapLG,
-        OperationButton(
-          text: preview.disposition == ReportSyncHistoryResult.noChange
+        _ReportKey(
+          label: preview.disposition == ReportSyncHistoryResult.noChange
               ? 'NO CHANGES'
               : 'IMPORT REPORT',
           icon: Symbols.download,
@@ -688,26 +775,54 @@ class _ResponseActionButton extends StatelessWidget {
   final VoidCallback? onPressed;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: 44,
-    child: OutlinedButton(
-      onPressed: onPressed,
-      style: OutlinedButton.styleFrom(
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
-      ),
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 18),
-            const SizedBox(width: AppSpacing.xs),
-            Text(label),
-          ],
-        ),
-      ),
-    ).actionableFeedback(),
-  );
+  Widget build(BuildContext context) =>
+      BaseCampTerminalPaletteScope.maybeOf(context) != null
+      ? BaseCampAccessKey(
+          label: label,
+          onPressed: onPressed,
+        ).actionableFeedback(enabled: onPressed != null)
+      : SizedBox(
+          height: 44,
+          child: OutlinedButton(
+            onPressed: onPressed,
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+            ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 18),
+                  const SizedBox(width: AppSpacing.xs),
+                  Text(label),
+                ],
+              ),
+            ),
+          ).actionableFeedback(),
+        );
+}
+
+class _ReportKey extends StatelessWidget {
+  const _ReportKey({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.onPressed,
+  });
+
+  final String label;
+  final IconData icon;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) =>
+      BaseCampTerminalPaletteScope.maybeOf(context) != null
+      ? BaseCampAccessKey(
+          label: label,
+          onPressed: onPressed,
+        ).actionableFeedback(enabled: onPressed != null)
+      : OperationButton(text: label, icon: icon, onPressed: onPressed);
 }
 
 class _ReportViewer extends StatelessWidget {
@@ -740,8 +855,23 @@ class _ReportViewer extends StatelessWidget {
         title: 'BODY',
         text: report.analysis.body,
         children: [
-          _metricSummary('weightKg', 'WEIGHT', 'kg'),
-          _metricSummary('bodyFatPercent', 'BODY FAT', '%'),
+          if (BaseCampTerminalPaletteScope.maybeOf(context) != null)
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(child: _metricSummary('weightKg', 'WEIGHT', 'kg')),
+                  const VerticalDivider(color: consoleDivider, width: 12),
+                  Expanded(
+                    child: _metricSummary('bodyFatPercent', 'BODY FAT', '%'),
+                  ),
+                ],
+              ),
+            )
+          else ...[
+            _metricSummary('weightKg', 'WEIGHT', 'kg'),
+            _metricSummary('bodyFatPercent', 'BODY FAT', '%'),
+          ],
           _metricChart(
             metricKey: 'weightKg',
             title: 'WEIGHT TREND',
@@ -908,12 +1038,20 @@ class _ReportViewer extends StatelessWidget {
           card,
         ],
         AppSpacing.gapLG,
-        OperationButton(
-          key: const ValueKey('periodic-report-create-revision'),
-          text: 'CREATE REVISION',
-          icon: Symbols.auto_awesome,
-          onPressed: busy ? null : onCreateRevision,
-        ),
+        if (BaseCampTerminalPaletteScope.maybeOf(context) != null)
+          _ReportKey(
+            key: const ValueKey('periodic-report-create-revision'),
+            label: 'CREATE REVISION',
+            icon: Symbols.auto_awesome,
+            onPressed: busy ? null : onCreateRevision,
+          )
+        else
+          OperationButton(
+            key: const ValueKey('periodic-report-create-revision'),
+            text: 'CREATE REVISION',
+            icon: Symbols.auto_awesome,
+            onPressed: busy ? null : onCreateRevision,
+          ),
         if (report.previousRevisions.isNotEmpty) ...[
           AppSpacing.gapMD,
           OperationCard(
@@ -998,6 +1136,11 @@ class _ReportViewer extends StatelessWidget {
     return _FactLine(
       label: label,
       value: '${values.join(' / ')}${unit.isEmpty ? '' : ' $unit'}',
+      instrumentValue: (metric.average ?? metric.total ?? metric.change)
+          ?.toDouble(),
+      unit: unit,
+      integer: integer,
+      signed: metric.average == null && metric.total == null,
     );
   }
 
@@ -1280,17 +1423,30 @@ class _ReadableText extends StatelessWidget {
   final String value;
 
   @override
-  Widget build(BuildContext context) => MixedScriptText(
-    value,
-    style: Theme.of(context).textTheme.bodyLarge?.copyWith(height: 1.55),
-  );
+  Widget build(BuildContext context) =>
+      BaseCampTerminalPaletteScope.maybeOf(context) != null
+      ? Text(value, style: consoleBody.copyWith(fontSize: 13))
+      : MixedScriptText(
+          value,
+          style: Theme.of(context).textTheme.bodyLarge?.copyWith(height: 1.55),
+        );
 }
 
 class _FactLine extends StatelessWidget {
-  const _FactLine({required this.label, required this.value});
+  const _FactLine({
+    required this.label,
+    required this.value,
+    this.instrumentValue,
+    this.unit = '',
+    this.integer = false,
+    this.signed = false,
+  });
 
   final String label;
   final String value;
+  final double? instrumentValue;
+  final String unit;
+  final bool integer, signed;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -1306,6 +1462,36 @@ class _FactLine extends StatelessWidget {
           ),
         ),
         AppSpacing.gapXS,
+        if (BaseCampTerminalPaletteScope.maybeOf(context) != null &&
+            instrumentValue != null &&
+            instrumentValue!.isFinite)
+          BaseCampVisibleReveal(
+            selected: true,
+            builder: (entry) => AnimatedBuilder(
+              animation: entry,
+              builder: (context, _) {
+                final number = instrumentValue! * entry.value;
+                final label = integer
+                    ? periodicReportInteger(number)
+                    : signed
+                    ? periodicReportSignedDecimal(number)
+                    : periodicReportDecimal(number);
+                return ExcludeSemantics(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      '$label $unit',
+                      style: consoleLabel(
+                        23,
+                        consolePeak,
+                      ).copyWith(fontStyle: FontStyle.italic),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
         MixedScriptText(value),
       ],
     ),
