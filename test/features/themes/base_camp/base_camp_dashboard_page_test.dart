@@ -4,9 +4,14 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:or_app/core/engine/operation_status.dart';
+import 'package:or_app/core/models/morning_data.dart';
+import 'package:or_app/core/models/work_type.dart';
+import 'package:or_app/core/navigation/app_routes.dart';
+import 'package:or_app/features/themes/base_camp/widgets/base_camp_expanded_terminal.dart';
 import 'package:or_app/core/services/device_settings_controller.dart';
 import 'package:or_app/core/models/daily_log_confirmation_status.dart';
 import 'package:or_app/core/services/daily_log_confirmation_state.dart';
@@ -688,29 +693,199 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('terminal pages swipe and open an expanded detail sheet', (
+  testWidgets('STATUS DATA uses date-bound records and restores dashboard', (
     tester,
   ) async {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.binding.setSurfaceSize(const Size(390, 844));
-    await tester.pumpWidget(const MaterialApp(home: BaseCampDashboardPage()));
+    final repositories = AppRepositoryRegistry.container;
+    Future<void> status(String date, double? weight, double sleep) =>
+        repositories.status.save(
+          MorningData(
+            date: date,
+            weight: weight,
+            bodyFat: null,
+            sleepHours: sleep,
+            sleepScore: null,
+            footPain: 0,
+            workType: WorkType.work,
+            workStart: '18:00',
+            workEnd: '24:15',
+            workBreak: '00:30',
+            workHours: 5.75,
+            memo: '',
+          ),
+        );
+    await status('2026-10-31', 2124 / 22, 10);
+    await status('2026-11-01', null, 3 + 16 / 60);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: const BaseCampDashboardPage(),
+        routes: {
+          AppRoutes.morning: (_) =>
+              const Scaffold(body: Text('STATUS DESTINATION')),
+        },
+      ),
+    );
     await tester.pump(const Duration(milliseconds: 300));
-
+    final map = tester.state(find.byType(BaseCampMap));
     await tester.drag(
       find.byKey(const ValueKey('base-camp-terminal-pages')),
       const Offset(-320, 0),
     );
     await tester.pump(const Duration(milliseconds: 400));
     final page = find.byKey(const ValueKey('base-camp-terminal-page-morning'));
-    expect(page, findsOneWidget);
+    final open = find.descendant(
+      of: page,
+      matching: find.byIcon(Icons.open_in_full),
+    );
     await tester.ensureVisible(page);
+    await tester.pump(const Duration(milliseconds: 300));
+    final expanded = find.byKey(const ValueKey('base-camp-expanded-status'));
+    await tester.tap(open);
     await tester.pump();
-    await tester.tap(page);
-    await tester.pump(const Duration(milliseconds: 400));
+    expect(expanded, findsOneWidget);
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.text('COMMAND TERMINAL'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel(
+        RegExp(r'WEIGHT --\.- kg.*SLEEP 03:16, WORK 05:45, FOOT PAIN LV\.0'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.bySemanticsLabel(RegExp('WEIGHT BASE 2124 kcal, WORK 575 kcal')),
+      findsOneWidget,
+    );
 
-    expect(find.text('OPEN STATUS'), findsOneWidget);
+    await tester.tap(find.text('OPEN STATUS'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('STATUS DESTINATION'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(expanded, findsOneWidget);
+
+    final before = await repositories.operationState.requireCurrent();
+    final nextDate = before.operationDate.addDays(1);
+    await status(nextDate.value, 92, 15);
+    await repositories.operationState.save(
+      before.copyWith(operationDate: nextDate),
+      expectedRevision: before.revision,
+    );
+    final previousConfirmation = dailyLogConfirmationNotifier.value;
+    addTearDown(
+      () => dailyLogConfirmationNotifier.value = previousConfirmation,
+    );
+    dailyLogConfirmationNotifier.value = DailyLogConfirmationStatus.unconfirmed(
+      DateTime.parse(nextDate.value),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(
+      find.bySemanticsLabel(RegExp(r'WEIGHT 92\.0 kg.*SLEEP 15:00')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('base-camp-shrink-status')));
+    await tester.pump();
+    expect(expanded, findsNothing);
+    expect(tester.state(find.byType(BaseCampMap)), same(map));
+    expect(page, findsOneWidget);
+    await tester.tap(open);
+    await tester.pump();
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(expanded, findsNothing);
+    expect(tester.state(find.byType(BaseCampMap)), same(map));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'expanded lamps use every compact lamp state under both INV values',
+    (tester) async {
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      final container = AppRepositoryRegistry.container;
+      await container.morningBriefs.create(_brief('2026-11-01'));
+      final old = DeviceSettingsController.instance.value;
+      final frames = Platform.environment['OR_APP_BODY_MONITOR_FRAMES'];
+      final capture = GlobalKey();
+      Future<void> recordLamps(String name) async {
+        if (frames == null) return;
+        final boundary =
+            capture.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary;
+        await tester.runAsync(() async {
+          final image = await boundary.toImage();
+          try {
+            final bytes = (await image.toByteData(
+              format: ui.ImageByteFormat.png,
+            ))!;
+            final file = File('$frames/$name.png')
+              ..parent.createSync(recursive: true);
+            file.writeAsBytesSync(bytes.buffer.asUint8List());
+          } finally {
+            image.dispose();
+          }
+        });
+      }
+
+      addTearDown(() => DeviceSettingsController.instance.update(old));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: RepaintBoundary(
+            key: capture,
+            child: const BaseCampDashboardPage(),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      final page = find.byKey(
+        const ValueKey('base-camp-terminal-page-progress'),
+      );
+      final open = find.descendant(
+        of: page,
+        matching: find.byIcon(Icons.open_in_full),
+      );
+      for (final negative in [false, true]) {
+        final palette = negative ? 'dark' : 'light';
+        DeviceSettingsController.instance.update(
+          old.copyWith(baseCampLcdNegative: negative),
+        );
+        await tester.pump();
+        final compact = tester
+            .widgetList<BaseCampInstrumentPilotLamp>(
+              find.descendant(
+                of: page,
+                matching: find.byType(BaseCampInstrumentPilotLamp),
+              ),
+            )
+            .map((lamp) => (lamp.active, lamp.partial))
+            .toList();
+        expect(compact, hasLength(6));
+        expect(compact[4].$1, isTrue);
+        await recordLamps('compact-lamps-');
+        await tester.tap(open);
+        await tester.pump();
+        final enlarged = [
+          for (var i = 0; i < 6; i++)
+            tester.widget<BaseCampInstrumentPilotLamp>(
+              find.byKey(ValueKey('base-camp-expanded-lamp-$i')),
+            ),
+        ];
+        expect(enlarged.map((lamp) => (lamp.active, lamp.partial)), [
+          for (final i in [0, 1, 3, 4, 5, 2]) compact[i],
+        ]);
+        await recordLamps('expanded-lamps-');
+        await tester.tap(
+          find.byKey(const ValueKey('base-camp-shrink-progress')),
+        );
+        await tester.pump();
+      }
+    },
+  );
 
   testWidgets(
     'progress expands in place and restores retained map on shrink and back',

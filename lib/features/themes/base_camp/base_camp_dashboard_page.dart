@@ -40,6 +40,8 @@ import 'package:or_app/features/themes/base_camp/base_camp_facility_assets.dart'
 import 'package:or_app/features/themes/base_camp/soldier_live_motion_preview_page.dart';
 import 'package:or_app/features/themes/base_camp/widgets/base_camp_map.dart';
 import 'widgets/base_camp_expanded_progress.dart';
+import 'widgets/base_camp_expanded_terminal.dart';
+import 'widgets/base_camp_expanded_status.dart';
 import 'package:or_app/features/training/models/training_summary_state.dart';
 
 export 'base_camp_soldier_motion.dart';
@@ -67,7 +69,8 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
   Future<_TerminalSnapshot>? _snapshot;
   int? _sourceSignature;
   int _page = 0;
-  LocalHistoryEntry? _progressHistory;
+  LocalHistoryEntry? _expandedHistory;
+  _TerminalPage? _expandedPage;
   DateTime? _lastSlowFrameRecord;
   bool _initialSnapshotTraced = false;
 
@@ -116,8 +119,8 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
 
   @override
   void dispose() {
-    final history = _progressHistory;
-    _progressHistory = null;
+    final history = _expandedHistory;
+    _expandedHistory = null;
     history?.remove();
     _startupTrace.dispose();
     formalRecordChangeNotifier.removeListener(_handleFormalRecordChange);
@@ -129,7 +132,7 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
   }
 
   void _refreshExpanded() {
-    if (_progressHistory != null) setState(() => _snapshot = null);
+    if (_expandedHistory != null) setState(() => _snapshot = null);
   }
 
   void _handleFormalRecordChange() {
@@ -253,19 +256,25 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
     if (mounted) setState(() => _snapshot = null);
   }
 
-  void _openProgress() {
-    if (_progressHistory != null) return;
+  void _openExpanded(_TerminalPage page) {
+    if (_expandedHistory != null) return;
     final route = ModalRoute.of(context);
     if (route == null) return;
     final entry = LocalHistoryEntry(
       impliesAppBarDismissal: false,
       onRemove: () {
-        if (!mounted || _progressHistory == null) return;
-        setState(() => _progressHistory = null);
+        if (!mounted || _expandedHistory == null) return;
+        setState(() {
+          _expandedHistory = null;
+          _expandedPage = null;
+        });
       },
     );
     route.addLocalHistoryEntry(entry);
-    setState(() => _progressHistory = entry);
+    setState(() {
+      _expandedHistory = entry;
+      _expandedPage = page;
+    });
   }
 
   Future<void> _openProgressRecord(int index) async {
@@ -294,7 +303,12 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
     if (mounted) _refreshExpanded();
   }
 
-  Widget _expandedProgress(_TerminalSnapshot snapshot) {
+  Widget _expandedProgress(
+    _TerminalSnapshot snapshot,
+    FoodSummary? food,
+    TrainingSummary? training,
+    ActivitySummary activity,
+  ) {
     final command = snapshot.command;
     const missing = DailyCommandModuleState.missing;
     DailyCommandModuleState recorded(bool value) =>
@@ -312,23 +326,43 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
           recorded(snapshot.debriefRecorded),
         ],
         trainingState: command?.trainingCompletion.state ?? missing,
-        onShrink: () => _progressHistory?.remove(),
+        lamps: [
+          for (final value in _progressLampValues(
+            snapshot,
+            food,
+            training,
+            activity,
+          ))
+            (active: value >= 1, partial: value > 0 && value < 1),
+        ],
+        onShrink: () => _expandedHistory?.remove(),
         onRecord: _openProgressRecord,
         onCommand: () => _openProgressRecord(-1),
       ),
     );
   }
 
+  Widget _expandedStatus(_TerminalSnapshot snapshot) =>
+      ValueListenableBuilder<DeviceSettings>(
+        valueListenable: DeviceSettingsController.instance,
+        builder: (context, settings, _) => BaseCampExpandedStatus(
+          key: const ValueKey('base-camp-expanded-status'),
+          targets: snapshot.targets,
+          negative: settings.baseCampLcdNegative,
+          onShrink: () => _expandedHistory?.remove(),
+          onOpenStatus: () => _openProgressRecord(0),
+        ),
+      );
+
   void _openDetail(
     _TerminalPage page,
     _TerminalSnapshot snapshot,
-    MorningFact? morning,
     FoodSummary? food,
     TrainingSummary? training,
     ActivitySummary activity,
   ) {
-    if (page == _TerminalPage.progress) {
-      _openProgress();
+    if (page == _TerminalPage.progress || page == _TerminalPage.morning) {
+      _openExpanded(page);
       return;
     }
     showModalBottomSheet<void>(
@@ -338,7 +372,6 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
       builder: (sheetContext) => _TerminalDetailSheet(
         page: page,
         snapshot: snapshot,
-        morning: morning,
         food: food,
         training: training,
         activity: activity,
@@ -392,7 +425,7 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
                       if (snapshot.date.isNotEmpty) {
                         _startupTrace.dataReady('terminalSnapshot');
                       }
-                      final expanded = _progressHistory != null;
+                      final expanded = _expandedHistory != null;
                       final compact = LayoutBuilder(
                         builder: (context, viewport) {
                           final width = (viewport.maxWidth - 24).clamp(
@@ -447,7 +480,6 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
                                                     _openDetail(
                                                       page,
                                                       snapshot,
-                                                      morning,
                                                       food,
                                                       training,
                                                       activity,
@@ -484,7 +516,15 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
                               child: compact,
                             ),
                           ),
-                          if (expanded) _expandedProgress(snapshot),
+                          if (_expandedPage == _TerminalPage.progress)
+                            _expandedProgress(
+                              snapshot,
+                              food,
+                              training,
+                              activity,
+                            ),
+                          if (_expandedPage == _TerminalPage.morning)
+                            _expandedStatus(snapshot),
                         ],
                       );
                     },
@@ -2011,6 +2051,7 @@ class _ProgressPreview extends StatelessWidget {
     final model = snapshot.command;
     final mealCount = food?.mealCount ?? 0;
     final foodCount = mealCount.clamp(0, 3).toInt();
+    final lamps = _progressLampValues(snapshot, food, training, activity);
     return _LcdGrid(
       key: const ValueKey('base-camp-progress-grid'),
       columns: 3,
@@ -2019,43 +2060,39 @@ class _ProgressPreview extends StatelessWidget {
         _LcdProgressCard(
           'STATUS',
           model?.statusCompletion.displayState ?? 'NO DATA',
-          progress: model?.statusCompletion.isComplete == true ? 1 : 0,
+          progress: lamps[0],
           onTap: () => Navigator.of(context).pushNamed(AppRoutes.morning),
         ),
         _LcdProgressCard(
           'FOOD',
           baseCampFoodProgressText(foodCount),
-          progress: foodCount / 3,
+          progress: lamps[1],
           onTap: () => Navigator.of(context).pushNamed(AppRoutes.food),
         ),
         _LcdProgressCard(
           'TRAINING',
           training?.completed == true ? 'COMPLETE' : 'NO DATA',
-          progress: training?.completed == true ? 1 : 0,
+          progress: lamps[5],
           onTap: () => Navigator.of(context).pushNamed(AppRoutes.training),
         ),
         _LcdProgressCard(
           'ACTIVITY',
           model?.activityCompletion.displayState ??
               (activity.isRecorded ? 'COMPLETE' : 'NO DATA'),
-          progress:
-              model?.activityCompletion.isComplete == true ||
-                  activity.isRecorded
-              ? 1
-              : 0,
+          progress: lamps[2],
           onTap: () => Navigator.of(context).pushNamed(AppRoutes.activity),
         ),
         _LcdProgressCard(
           'BRIEF',
           snapshot.briefRecorded ? 'COMPLETE' : 'NO DATA',
-          progress: snapshot.briefRecorded ? 1 : 0,
+          progress: lamps[3],
           compact: true,
           onTap: () => Navigator.of(context).pushNamed(AppRoutes.commandCenter),
         ),
         _LcdProgressCard(
           'DEBRIEF',
           snapshot.debriefRecorded ? 'COMPLETE' : 'NO DATA',
-          progress: snapshot.debriefRecorded ? 1 : 0,
+          progress: lamps[4],
           compact: true,
           onTap: () => Navigator.of(context).pushNamed(AppRoutes.commandCenter),
         ),
@@ -2528,7 +2565,7 @@ class BaseCampProgressStatusLine extends StatelessWidget {
     height: _InstrumentGeometry.lcdHeight,
     child: Row(
       children: [
-        _InstrumentPilotLamp(
+        BaseCampInstrumentPilotLamp(
           key: const ValueKey('base-camp-progress-status-lamp'),
           active: active,
           partial: partial,
@@ -2630,39 +2667,6 @@ class BaseCampProgressStatusLine extends StatelessWidget {
     }
     return fontSize;
   }
-}
-
-class _InstrumentPilotLamp extends StatelessWidget {
-  const _InstrumentPilotLamp({
-    super.key,
-    required this.active,
-    required this.partial,
-  });
-  final bool active;
-  final bool partial;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: _InstrumentGeometry.lampOuterDiameter,
-    height: _InstrumentGeometry.lampOuterDiameter,
-    padding: const EdgeInsets.all(2),
-    decoration: BoxDecoration(
-      color: const Color(0xff485c3f),
-      shape: BoxShape.circle,
-      border: Border.all(color: _LcdPalette.mid, width: .8),
-      boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 1)],
-    ),
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        color: active
-            ? const Color(0xffa7d84c)
-            : partial
-            ? _LcdPalette.mid
-            : const Color(0xff273326),
-        shape: BoxShape.circle,
-      ),
-    ),
-  );
 }
 
 class _Metric extends StatelessWidget {
@@ -3036,7 +3040,6 @@ abstract final class _InstrumentGeometry {
   static const labelGap = 3.0;
   static const lcdHorizontalPadding = 1.0;
   static const lcdVerticalPadding = 2.0;
-  static const lampOuterDiameter = 12.0;
   static const lampGap = 5.0;
 }
 
@@ -3086,7 +3089,6 @@ class _TerminalDetailSheet extends StatelessWidget {
   const _TerminalDetailSheet({
     required this.page,
     required this.snapshot,
-    required this.morning,
     required this.food,
     required this.training,
     required this.activity,
@@ -3096,7 +3098,6 @@ class _TerminalDetailSheet extends StatelessWidget {
   });
   final _TerminalPage page;
   final _TerminalSnapshot snapshot;
-  final MorningFact? morning;
   final FoodSummary? food;
   final TrainingSummary? training;
   final ActivitySummary activity;
@@ -3143,25 +3144,7 @@ class _TerminalDetailSheet extends StatelessWidget {
   );
 
   List<Widget> _content() => switch (page) {
-    _TerminalPage.progress => const [],
-    _TerminalPage.morning => [
-      _DetailRows(
-        rows: [
-          _row('WEIGHT', _weightText(morning)),
-          _row('SLEEP', _sleepText(morning)),
-          _row('BASE BURN', _kcalText(snapshot.targets?.estimatedBaseBurnKcal)),
-          _row('EXERCISE', _kcalText(snapshot.targets?.exerciseKcal)),
-          _row(
-            'EST. TOTAL BURN',
-            _kcalText(snapshot.targets?.estimatedTotalBurnKcal),
-          ),
-        ],
-      ),
-      const SizedBox(height: 14),
-      _ActionRow(
-        actions: [_action('OPEN STATUS', () => openRoute(AppRoutes.morning))],
-      ),
-    ],
+    _TerminalPage.progress || _TerminalPage.morning => const [],
     _TerminalPage.sustainment => [
       _DetailRows(
         rows: [
@@ -3352,6 +3335,22 @@ class _TerminalSnapshot {
   final bool briefRecorded;
   final bool debriefRecorded;
 }
+
+List<double> _progressLampValues(
+  _TerminalSnapshot snapshot,
+  FoodSummary? food,
+  TrainingSummary? training,
+  ActivitySummary activity,
+) => [
+  snapshot.command?.statusCompletion.isComplete == true ? 1 : 0,
+  (food?.mealCount ?? 0).clamp(0, 3) / 3,
+  snapshot.command?.activityCompletion.isComplete == true || activity.isRecorded
+      ? 1
+      : 0,
+  snapshot.briefRecorded ? 1 : 0,
+  snapshot.debriefRecorded ? 1 : 0,
+  training?.completed == true ? 1 : 0,
+];
 
 enum _TerminalPage { progress, morning, sustainment, command }
 

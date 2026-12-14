@@ -175,6 +175,13 @@ void main() {
             activity: const ActivitySummary.empty(),
             training: null,
           );
+      expect(result.currentFormalStatus?.weight, isNull);
+      expect(result.currentFormalStatus?.bodyFat, isNull);
+      expect(result.currentFormalStatus?.footPain, 1);
+      expect(result.recordedWorkMinutes, 360);
+      expect(result.weightBurnKcal, closeTo(2124, .001));
+      expect(result.workBurnKcal, 600);
+      expect(result.exerciseKcal, 0);
       expect(
         (await container.status.findByLocalDate('2026-08-10'))!.weight,
         isNull,

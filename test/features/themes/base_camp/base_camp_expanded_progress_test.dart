@@ -116,8 +116,8 @@ void main() {
     int color(Uint32List pixels, int x, int y) => pixels[y * 360 + x];
     // RGBA in memory is read as little-endian uint32.
     expect(color(light, 32, 292), 0xff151f19);
-    expect(color(light, 48, 322), 0xffa4ebd6);
-    expect(color(light, 48, 365), 0xff152319);
+    expect(color(light, 48, 322), 0xff4cd8a7);
+    expect(color(light, 48, 365), 0xff263327);
     expect(color(light, 171, 257), 0xffa5c9bc);
     expect(color(dark, 171, 257), 0xff0e1a10);
     // The LCD grid has a distinct line pixel inside each window. Between the

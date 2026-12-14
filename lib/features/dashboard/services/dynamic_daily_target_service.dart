@@ -51,6 +51,7 @@ class DynamicDailyTargetService {
       statusHistory: history,
       currentStatus: null,
       formalWorkHours: workHours,
+      currentFormalStatus: current,
       useFormalSources: true,
       currentCaloriesKcal: food == null || food.mealCount == 0
           ? null
@@ -79,12 +80,6 @@ class DynamicDailyTargetService {
       result.calories,
     );
     final weight = result.referenceBody.weight;
-    final breakdown = weight.value != null && workHours != null
-        ? const OperationEngine().burnContributions(
-            weightKg: weight.value!,
-            workHours: workHours,
-          )
-        : null;
     SystemDiagnostics.instance.record(
       'DAILY_TARGET',
       'CALORIE_TARGET_RESOLVED',
@@ -101,15 +96,13 @@ class DynamicDailyTargetService {
         'workType': current?.workType.name,
         'grossWorkMinutes': duration?.grossMinutes,
         'breakMinutes': duration?.breakMinutes,
-        'canonicalNetWorkMinutes': current == null || workHours == null
-            ? null
-            : (workHours * 60).round(),
+        'canonicalNetWorkMinutes': result.recordedWorkMinutes,
         'weightSource': weight.sourceType.name,
         'weightSourceDate': weight.sourceLocalDate,
         'weightSampleCount': weight.sampleCount,
         'referenceWeightKg': weight.value,
-        'baseWeightKcal': breakdown?.weightKcal,
-        'workKcal': breakdown?.workKcal,
+        'baseWeightKcal': result.weightBurnKcal,
+        'workKcal': result.workBurnKcal,
         'exerciseKcal': exercise,
         'exerciseStatus': energy.status.name,
         'baseBurnKcal': result.estimatedBaseBurnKcal,
@@ -165,6 +158,7 @@ abstract final class DynamicDailyTargetEngine {
     required double? trainingEnergyKcal,
     TrainingEnergyCalculationStatus? trainingEnergyStatus,
     double? formalWorkHours,
+    MorningData? currentFormalStatus,
     bool useFormalSources = false,
   }) {
     final referenceBody = resolveReferenceBody(
@@ -177,7 +171,15 @@ abstract final class DynamicDailyTargetEngine {
     final workHours = useFormalSources
         ? formalWorkHours
         : currentStatus?.workHours;
-    final estimatedBaseBurn = baseBurn(weight, workHours);
+    final components = const OperationEngine().burnContributions(
+      weightKg: weight ?? 0,
+      workHours: workHours ?? 0,
+    );
+    final weightBurn = weight == null ? null : components.weightKcal;
+    final workBurn = workHours == null ? null : components.workKcal;
+    final estimatedBaseBurn = weightBurn == null || workBurn == null
+        ? null
+        : weightBurn + workBurn;
     final estimatedBurn =
         estimatedBaseBurn == null || trainingEnergyKcal == null
         ? null
@@ -197,6 +199,12 @@ abstract final class DynamicDailyTargetEngine {
       estimatedBaseBurnKcal: estimatedBaseBurn,
       estimatedTotalBurnKcal: estimatedBurn,
       exerciseKcal: trainingEnergyKcal,
+      weightBurnKcal: weightBurn,
+      workBurnKcal: workBurn,
+      currentFormalStatus: currentFormalStatus,
+      recordedWorkMinutes: currentFormalStatus == null || workHours == null
+          ? null
+          : (workHours * 60).round(),
       exerciseStatus: trainingEnergyStatus,
       calories: calories,
       protein: protein,

@@ -5,9 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../command_center/models/daily_command_read_model.dart';
-import '../base_camp_retro_theme.dart';
+import 'base_camp_expanded_terminal.dart';
 
-const _width = 360.0;
 const _appBar = 47.0;
 const _height = 588.0;
 const _sweep = Duration(milliseconds: 400);
@@ -26,6 +25,7 @@ class BaseCampExpandedProgress extends StatefulWidget {
     super.key,
     required this.requiredStates,
     required this.trainingState,
+    this.lamps,
     required this.negative,
     required this.onShrink,
     required this.onRecord,
@@ -34,6 +34,7 @@ class BaseCampExpandedProgress extends StatefulWidget {
 
   final List<DailyCommandModuleState> requiredStates;
   final DailyCommandModuleState trainingState;
+  final List<({bool active, bool partial})>? lamps;
   final bool negative;
   final VoidCallback onShrink;
   final ValueChanged<int> onRecord;
@@ -113,118 +114,108 @@ class _BaseCampExpandedProgressState extends State<BaseCampExpandedProgress>
 
   @override
   Widget build(BuildContext context) {
-    final palette = widget.negative ? _Palette.dark : _Palette.light;
+    final palette = widget.negative
+        ? BaseCampInstrumentPalette.dark
+        : BaseCampInstrumentPalette.light;
     final states = [...widget.requiredStates, widget.trainingState];
-    return LayoutBuilder(
-      builder: (context, bounds) {
-        // Keep the reference proportions on phones and limit the width on
-        // desktop. A short viewport scrolls the complete terminal.
-        final width = math.min(bounds.maxWidth, 540.0);
-        final scale = width / _width;
-        return Align(
-          alignment: Alignment.topCenter,
-          child: SingleChildScrollView(
-            key: const ValueKey('base-camp-expanded-progress-scroll'),
-            child: SizedBox(
-              width: width,
-              child: Column(
-                children: [
-                  SizedBox(
-                    height: _height * scale,
-                    child: Stack(
-                      children: [
-                        Positioned.fill(
-                          child: RepaintBoundary(
-                            child: CustomPaint(
-                              painter: _TerminalPainter(
-                                palette,
-                                states,
-                                _count,
-                                scale,
-                              ),
-                            ),
-                          ),
-                        ),
-                        Positioned(
-                          left: _meter.left * scale,
-                          top: (_meter.top - _appBar) * scale,
-                          width: _meter.width * scale,
-                          height: _meter.height * scale,
-                          child: RepaintBoundary(
-                            child: CustomPaint(
-                              key: const ValueKey('base-camp-expanded-meter'),
-                              painter: BaseCampMeterPainter._(
-                                palette,
-                                scale,
-                                _meterClock,
-                                _from,
-                                _target,
-                              ),
-                            ),
-                          ),
-                        ),
-                        Positioned(
-                          right: 37.5 * scale - 22,
-                          top: (88.5 - _appBar) * scale - 22,
-                          width: 44,
-                          height: 44,
-                          child: IconButton(
-                            key: const ValueKey('base-camp-shrink-progress'),
-                            tooltip: 'Shrink operation progress',
-                            padding: EdgeInsets.zero,
-                            onPressed: widget.onShrink,
-                            icon: Icon(
-                              Icons.close_fullscreen,
-                              size: 19 * scale,
-                              color: const Color(0xffe3e0c8),
-                            ),
-                          ),
-                        ),
-                        for (var i = 0; i < states.length; i++)
-                          Positioned(
-                            left: 34 * scale,
-                            top: (_rowY(i) - _appBar) * scale,
-                            width: 292 * scale,
-                            height: 35 * scale,
-                            child: Semantics(
-                              button: true,
-                              label:
-                                  '${i == 5 ? 'TRAINING' : _required[i]}, ${_label(states[i])}',
-                              onTap: () => widget.onRecord(i),
-                              child: Material(
-                                color: Colors.transparent,
-                                child: InkWell(
-                                  key: ValueKey('base-camp-expanded-record-$i'),
-                                  excludeFromSemantics: true,
-                                  onTap: () => widget.onRecord(i),
-                                ),
-                              ),
-                            ),
-                          ),
-                        Positioned(
-                          left: 34 * scale,
-                          top: (107 - _appBar) * scale,
-                          child: Semantics(
-                            label: 'Formal record state, $_count of 5 complete',
-                            child: const SizedBox(width: 1, height: 1),
-                          ),
-                        ),
-                      ],
+    return BaseCampExpandedViewport(
+      scrollKey: const ValueKey('base-camp-expanded-progress-scroll'),
+      builder: (scale) => Column(
+        children: [
+          SizedBox(
+            height: _height * scale,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      painter: _TerminalPainter(palette, states, _count, scale),
                     ),
                   ),
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(10 * scale, 0, 10 * scale, 10),
-                    child: OutlinedButton(
-                      onPressed: widget.onCommand,
-                      child: const Text('COMMAND CENTER'),
+                ),
+                Positioned(
+                  left: _meter.left * scale,
+                  top: (_meter.top - _appBar) * scale,
+                  width: _meter.width * scale,
+                  height: _meter.height * scale,
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      key: const ValueKey('base-camp-expanded-meter'),
+                      painter: BaseCampMeterPainter._(
+                        palette,
+                        scale,
+                        _meterClock,
+                        _from,
+                        _target,
+                      ),
                     ),
                   ),
-                ],
-              ),
+                ),
+                BaseCampTerminalShrink(
+                  scale: scale,
+                  tooltip: 'Shrink operation progress',
+                  label: 'base-camp-shrink-progress',
+                  onPressed: widget.onShrink,
+                ),
+                for (var i = 0; i < states.length; i++)
+                  Positioned(
+                    left: 42 * scale,
+                    top: (_rowY(i) + 11.5 - _appBar) * scale,
+                    width: 12 * scale,
+                    height: 12 * scale,
+                    child: IgnorePointer(
+                      child: FittedBox(
+                        child: BaseCampInstrumentPilotLamp(
+                          key: ValueKey('base-camp-expanded-lamp-$i'),
+                          active:
+                              widget.lamps?[i].active ??
+                              (states[i] == DailyCommandModuleState.recorded),
+                          partial: widget.lamps?[i].partial ?? false,
+                        ),
+                      ),
+                    ),
+                  ),
+                for (var i = 0; i < states.length; i++)
+                  Positioned(
+                    left: 34 * scale,
+                    top: (_rowY(i) - _appBar) * scale,
+                    width: 292 * scale,
+                    height: 35 * scale,
+                    child: Semantics(
+                      button: true,
+                      label:
+                          '${i == 5 ? 'TRAINING' : _required[i]}, ${_label(states[i])}',
+                      onTap: () => widget.onRecord(i),
+                      child: Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          key: ValueKey('base-camp-expanded-record-$i'),
+                          excludeFromSemantics: true,
+                          onTap: () => widget.onRecord(i),
+                        ),
+                      ),
+                    ),
+                  ),
+                Positioned(
+                  left: 34 * scale,
+                  top: (107 - _appBar) * scale,
+                  child: Semantics(
+                    label: 'Formal record state, $_count of 5 complete',
+                    child: const SizedBox(width: 1, height: 1),
+                  ),
+                ),
+              ],
             ),
           ),
-        );
-      },
+          Padding(
+            padding: EdgeInsets.fromLTRB(10 * scale, 0, 10 * scale, 10),
+            child: OutlinedButton(
+              onPressed: widget.onCommand,
+              child: const Text('COMMAND CENTER'),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -236,96 +227,6 @@ String _label(DailyCommandModuleState state) => DailyCommandCompletionItem(
   state: state,
   missingRequirements: const [],
 ).displayState;
-
-class _Palette {
-  const _Palette(
-    this.background,
-    this.ink,
-    this.muted,
-    this.inactive,
-    this.border,
-  );
-
-  final Color background, ink, muted, inactive, border;
-
-  static const light = _Palette(
-    Color(0xffbcc9a5),
-    Color(0xff34452d),
-    Color(0xff647653),
-    Color(0xffa0b18f),
-    Color(0xff879a77),
-  );
-  static const dark = _Palette(
-    Color(0xff101a0e),
-    Color(0xffb6d578),
-    Color(0xff849b70),
-    Color(0xff263923),
-    Color(0xff526647),
-  );
-}
-
-RRect _rounded(Rect rect, double radius) =>
-    RRect.fromRectAndRadius(rect, Radius.circular(radius));
-
-Paint _stroke(Color color, double width) => Paint()
-  ..color = color
-  ..style = PaintingStyle.stroke
-  ..strokeWidth = width;
-
-void _box(
-  Canvas canvas,
-  Rect rect,
-  double radius,
-  Color fill,
-  Color line,
-  double width,
-) {
-  final shape = _rounded(rect, radius);
-  canvas.drawRRect(shape, Paint()..color = fill);
-  canvas.drawRRect(shape, _stroke(line, width));
-}
-
-void _text(
-  Canvas canvas,
-  String text,
-  double x,
-  double baseline,
-  double size,
-  Color color, {
-  TextAlign align = TextAlign.left,
-  double? fit,
-}) {
-  final painter = TextPainter(
-    text: TextSpan(
-      text: text,
-      style: TextStyle(
-        fontFamily: baseCampPixelFontFamily,
-        fontSize: size,
-        color: color,
-      ),
-    ),
-    textDirection: TextDirection.ltr,
-    maxLines: 1,
-  )..layout();
-  final scale = fit == null || painter.width <= fit ? 1.0 : fit / painter.width;
-  final offset = switch (align) {
-    TextAlign.right => painter.width,
-    TextAlign.center => painter.width / 2,
-    _ => 0.0,
-  };
-  canvas.save();
-  canvas.translate(x - offset * scale, baseline);
-  canvas.scale(scale, 1);
-  painter.paint(
-    canvas,
-    Offset(
-      0,
-      -painter.computeDistanceToActualBaseline(TextBaseline.alphabetic),
-    ),
-  );
-  canvas.restore();
-  painter.dispose();
-}
 
 @visibleForTesting
 class BaseCampGaugeGeometry {
@@ -371,45 +272,12 @@ class BaseCampGaugeGeometry {
 
 final _guide = Path()..addPolygon(BaseCampGaugeGeometry.guide, false);
 
-final _lcdGrids = <Size, Path>{};
-
-void _paintLcd(
-  Canvas canvas,
-  Rect rect,
-  _Palette palette, {
-  required Color border,
-  required double strokeWidth,
-}) {
-  final shape = _rounded(rect, 2);
-  canvas.drawRRect(shape, Paint()..color = palette.background);
-  final path = _lcdGrids.putIfAbsent(rect.size, () {
-    final path = Path();
-    for (var x = 4.0; x < rect.width; x += 4) {
-      path
-        ..moveTo(x, 0)
-        ..lineTo(x, rect.height);
-    }
-    for (var y = 4.0; y < rect.height; y += 4) {
-      path
-        ..moveTo(0, y)
-        ..lineTo(rect.width, y);
-    }
-    return path;
-  });
-  canvas.save();
-  canvas.clipRRect(shape);
-  canvas.translate(rect.left, rect.top);
-  canvas.drawPath(path, _stroke(palette.ink.withValues(alpha: .13), .35));
-  canvas.restore();
-  canvas.drawRRect(shape, _stroke(border, strokeWidth));
-}
-
 final _instrument = _recordInstrument();
 
 ui.Picture _recordInstrument() {
   final recorder = ui.PictureRecorder();
   final canvas = Canvas(recorder);
-  _box(
+  instrumentBox(
     canvas,
     const Rect.fromLTWH(10, 57, 340, 568),
     12,
@@ -418,8 +286,8 @@ ui.Picture _recordInstrument() {
     2,
   );
   canvas.drawRRect(
-    _rounded(const Rect.fromLTWH(15, 62, 330, 558), 9),
-    _stroke(const Color(0xff626c4d), 1),
+    instrumentRounded(const Rect.fromLTWH(15, 62, 330, 558), 9),
+    instrumentStroke(const Color(0xff626c4d), 1),
   );
   for (final point in const [
     Offset(21, 69),
@@ -429,7 +297,7 @@ ui.Picture _recordInstrument() {
   ]) {
     canvas.drawCircle(point, 2, Paint()..color = const Color(0xff9ba482));
   }
-  _text(
+  instrumentText(
     canvas,
     'OPERATION PROGRESS',
     25,
@@ -438,8 +306,15 @@ ui.Picture _recordInstrument() {
     const Color(0xffe3e0c8),
     fit: 277,
   );
-  _box(canvas, _panel, 5, const Color(0xff191f15), const Color(0xff48513c), 1);
-  _box(
+  instrumentBox(
+    canvas,
+    _panel,
+    5,
+    const Color(0xff191f15),
+    const Color(0xff48513c),
+    1,
+  );
+  instrumentBox(
     canvas,
     const Rect.fromLTWH(152, 198, 174, 71),
     4,
@@ -447,15 +322,15 @@ ui.Picture _recordInstrument() {
     const Color(0xff657251),
     2,
   );
-  _text(canvas, 'FORMAL RECORD STATE', 34, 128, 10, _sectionInk);
-  _text(canvas, 'DAILY RECORD PROGRESS', 34, 282, 10, _sectionInk);
-  _text(canvas, 'OPTIONAL RECORD', 34, 542, 9, _sectionInk);
-  final divider = _stroke(const Color(0xff536047), 1);
+  instrumentText(canvas, 'FORMAL RECORD STATE', 34, 128, 10, _sectionInk);
+  instrumentText(canvas, 'DAILY RECORD PROGRESS', 34, 282, 10, _sectionInk);
+  instrumentText(canvas, 'OPTIONAL RECORD', 34, 542, 9, _sectionInk);
+  final divider = instrumentStroke(const Color(0xff536047), 1);
   for (final y in const [294.0, 526.0]) {
     canvas.drawLine(Offset(34, y), Offset(326, y), divider);
   }
   for (var i = 0; i < 6; i++) {
-    _box(
+    instrumentBox(
       canvas,
       Rect.fromLTWH(34, _rowY(i), 292, 35),
       3,
@@ -466,8 +341,8 @@ ui.Picture _recordInstrument() {
   }
   canvas.save();
   canvas.translate(BaseCampGaugeGeometry.horizontalClearance, 0);
-  canvas.drawPath(_guide, _stroke(const Color(0xff788766), .8));
-  final tick = _stroke(const Color(0xff899777), 1.2);
+  canvas.drawPath(_guide, instrumentStroke(const Color(0xff788766), .8));
+  final tick = instrumentStroke(const Color(0xff899777), 1.2);
   for (var j = 0; j < BaseCampGaugeGeometry.marks.length; j++) {
     final mark = BaseCampGaugeGeometry.marks[j];
     canvas.drawLine(mark.tickStart, mark.tickEnd, tick);
@@ -478,7 +353,7 @@ ui.Picture _recordInstrument() {
     // exposes line/selection metrics, not these ink bounds.
     final leftBearing = j == 5 ? 1.25 : 0.0;
     final right = text.length * 10 - 1.25;
-    _text(
+    instrumentText(
       canvas,
       text,
       mark.label.dx - (leftBearing + right) / 2,
@@ -493,7 +368,7 @@ ui.Picture _recordInstrument() {
 
 class _TerminalPainter extends CustomPainter {
   const _TerminalPainter(this.p, this.states, this.count, this.scale);
-  final _Palette p;
+  final BaseCampInstrumentPalette p;
   final List<DailyCommandModuleState> states;
   final int count;
   final double scale;
@@ -504,30 +379,29 @@ class _TerminalPainter extends CustomPainter {
     canvas.scale(scale);
     canvas.translate(0, -_appBar);
     canvas.drawPicture(_instrument);
-    _paintLcd(canvas, _percentageLcd, p, border: p.border, strokeWidth: .7);
-    _text(canvas, 'PROGRESS', 165, 215, 8, p.muted);
-    _text(canvas, '$count/5', 311, 215, 10, p.ink, align: TextAlign.right);
-    _text(canvas, '%', 276, 254, 19, p.ink);
-    final ledRim = _stroke(const Color(0xff687d51), 2);
+    paintInstrumentLcd(
+      canvas,
+      _percentageLcd,
+      p,
+      border: p.border,
+      strokeWidth: .7,
+    );
+    instrumentText(canvas, 'PROGRESS', 165, 215, 8, p.muted);
+    instrumentText(
+      canvas,
+      '$count/5',
+      311,
+      215,
+      10,
+      p.ink,
+      align: TextAlign.right,
+    );
+    instrumentText(canvas, '%', 276, 254, 19, p.ink);
     for (var i = 0; i < states.length; i++) {
       canvas.save();
       canvas.translate(34, _rowY(i));
-      final complete = states[i] == DailyCommandModuleState.recorded;
-      const led = Offset(14, 17.5);
-      canvas.drawCircle(
-        led,
-        6,
-        Paint()
-          ..color = complete
-              ? const Color(0xffa8d45a)
-              : const Color(0xff192315),
-      );
-      canvas.drawCircle(led, 6, ledRim);
-      if (complete) {
-        canvas.drawCircle(led, 2.2, Paint()..color = const Color(0xffd6eba4));
-      }
       for (final window in const [_nameLcd, _stateLcd]) {
-        _paintLcd(
+        paintInstrumentLcd(
           canvas,
           window,
           p,
@@ -535,7 +409,7 @@ class _TerminalPainter extends CustomPainter {
           strokeWidth: 2,
         );
       }
-      _text(
+      instrumentText(
         canvas,
         i == 5 ? 'TRAINING' : _required[i],
         34,
@@ -544,7 +418,7 @@ class _TerminalPainter extends CustomPainter {
         p.ink,
         fit: 114,
       );
-      _text(
+      instrumentText(
         canvas,
         _label(states[i]),
         224,
@@ -575,7 +449,7 @@ final _digitSegments = [
   const Rect.fromLTWH(0, 23, 4, 17),
   const Rect.fromLTWH(0, 3, 4, 17),
   const Rect.fromLTWH(3, 20, 18, 4),
-].map((rect) => _rounded(rect, .7)).toList(growable: false);
+].map((rect) => instrumentRounded(rect, .7)).toList(growable: false);
 
 const _masks = [
   'abcdef',
@@ -623,7 +497,7 @@ class BaseCampMeterPainter extends CustomPainter {
     this.from,
     this.target,
   ) : super(repaint: clock);
-  final _Palette _palette;
+  final BaseCampInstrumentPalette _palette;
   final double scale;
   final Animation<double> clock;
   final double from, target;
@@ -642,9 +516,9 @@ class BaseCampMeterPainter extends CustomPainter {
     canvas.translate(-_meter.left, -_meter.top);
     canvas.save();
     canvas.translate(BaseCampGaugeGeometry.horizontalClearance, 0);
-    final active = _stroke(const Color(0xffb6d578), 10)
+    final active = instrumentStroke(const Color(0xffb6d578), 10)
       ..strokeCap = StrokeCap.butt;
-    final inactive = _stroke(const Color(0xff35442c), 10)
+    final inactive = instrumentStroke(const Color(0xff35442c), 10)
       ..strokeCap = StrokeCap.butt;
     for (var i = 0; i < BaseCampGaugeGeometry.segments.length; i++) {
       final (a, b) = BaseCampGaugeGeometry.segments[i];

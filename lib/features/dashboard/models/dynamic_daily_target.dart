@@ -1,3 +1,4 @@
+import '../../../core/models/morning_data.dart';
 import '../../../core/engine/training_summary.dart';
 
 enum DynamicTargetAvailability { available, partial, notAvailable }
@@ -108,6 +109,10 @@ class DynamicDailyTargetResult {
     required this.estimatedBaseBurnKcal,
     required this.estimatedTotalBurnKcal,
     this.exerciseKcal,
+    this.weightBurnKcal,
+    this.workBurnKcal,
+    this.currentFormalStatus,
+    this.recordedWorkMinutes,
     this.exerciseStatus,
     required this.calories,
     required this.protein,
@@ -121,6 +126,10 @@ class DynamicDailyTargetResult {
   final double? estimatedBaseBurnKcal;
   final double? estimatedTotalBurnKcal;
   final double? exerciseKcal;
+  final double? weightBurnKcal;
+  final double? workBurnKcal;
+  final MorningData? currentFormalStatus;
+  final int? recordedWorkMinutes;
   final TrainingEnergyCalculationStatus? exerciseStatus;
   final DynamicRangeTarget calories;
   final DynamicRangeTarget protein;
