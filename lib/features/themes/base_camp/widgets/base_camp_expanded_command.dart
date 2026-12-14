@@ -973,37 +973,67 @@ class _Intent extends StatelessWidget {
   final BaseCampInstrumentPalette palette;
   final double scale;
   final Animation<double> animation;
+
+  static final _japanese = RegExp(
+    r'[々〆〇\u3040-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff'
+    r'\uf900-\ufaff\uff66-\uff9f\u{20000}-\u{323af}]+',
+    unicode: true,
+  );
+
+  TextSpan _body(Color color) {
+    const japanese = TextStyle(
+      fontFamily: 'MPlus1Code',
+      fontFamilyFallback: [baseCampJapaneseFontFallback, 'sans-serif'],
+      fontWeight: FontWeight.w700,
+      fontVariations: [FontVariation('wght', 700)],
+      locale: Locale('ja'),
+    );
+    final runs = <TextSpan>[];
+    var start = 0;
+    for (final match in _japanese.allMatches(text)) {
+      if (start < match.start) {
+        runs.add(TextSpan(text: text.substring(start, match.start)));
+      }
+      runs.add(TextSpan(text: match.group(0), style: japanese));
+      start = match.end;
+    }
+    if (start < text.length) runs.add(TextSpan(text: text.substring(start)));
+    return TextSpan(
+      style: _textStyle(scale, 11, color, height: 19 / 11),
+      children: runs,
+    );
+  }
+
   @override
-  Widget build(BuildContext context) => Container(
-    decoration: BoxDecoration(
-      color: _bezel,
-      border: Border.all(color: _rim),
-      borderRadius: BorderRadius.circular(4 * scale),
-    ),
-    padding: EdgeInsets.all(5 * scale),
-    child: _LcdBox(
-      palette,
-      scale,
-      2,
-      Padding(
-        padding: EdgeInsets.all(10 * scale),
-        child: Semantics(
-          label: text,
-          child: RepaintBoundary(
-            child: CustomPaint(
-              painter: _IntentReveal(
-                text,
-                _textStyle(scale, 11, palette.ink, height: 19 / 11),
-                animation,
-              ),
-              child: ExcludeSemantics(
-                child: Text(
-                  text,
-                  style: _textStyle(
-                    scale,
-                    11,
-                    Colors.transparent,
-                    height: 19 / 11,
+  Widget build(BuildContext context) {
+    final body = _body(palette.ink);
+    final textScaler = MediaQuery.textScalerOf(context);
+    return Container(
+      decoration: BoxDecoration(
+        color: _bezel,
+        border: Border.all(color: _rim),
+        borderRadius: BorderRadius.circular(4 * scale),
+      ),
+      padding: EdgeInsets.all(5 * scale),
+      child: _LcdBox(
+        palette,
+        scale,
+        2,
+        Padding(
+          padding: EdgeInsets.all(10 * scale),
+          child: Semantics(
+            label: text,
+            child: RepaintBoundary(
+              child: CustomPaint(
+                painter: _IntentReveal(text, body, textScaler, animation),
+                child: ExcludeSemantics(
+                  child: RichText(
+                    key: const ValueKey('base-camp-commander-intent-body'),
+                    text: TextSpan(
+                      style: body.style!.copyWith(color: Colors.transparent),
+                      children: body.children,
+                    ),
+                    textScaler: textScaler,
                   ),
                 ),
               ),
@@ -1011,15 +1041,16 @@ class _Intent extends StatelessWidget {
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _IntentReveal extends CustomPainter {
-  _IntentReveal(this.text, this.style, this.animation)
+  _IntentReveal(this.text, this.body, this.textScaler, this.animation)
     : super(repaint: animation);
   final String text;
-  final TextStyle style;
+  final TextSpan body;
+  final TextScaler textScaler;
   final Animation<double> animation;
 
   @override
@@ -1031,8 +1062,9 @@ class _IntentReveal extends CustomPainter {
         .length;
     if (visible == 0) return;
     final painter = TextPainter(
-      text: TextSpan(text: text, style: style),
+      text: body,
       textDirection: TextDirection.ltr,
+      textScaler: textScaler,
     )..layout(maxWidth: size.width);
     if (visible == text.length) {
       painter.paint(canvas, Offset.zero);
@@ -1054,5 +1086,8 @@ class _IntentReveal extends CustomPainter {
 
   @override
   bool shouldRepaint(_IntentReveal oldDelegate) =>
-      oldDelegate.text != text || oldDelegate.style != style;
+      oldDelegate.text != text ||
+      oldDelegate.body != body ||
+      oldDelegate.textScaler != textScaler ||
+      oldDelegate.animation != animation;
 }
