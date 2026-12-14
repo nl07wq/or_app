@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -11,7 +12,13 @@ const _appBar = 47.0;
 const _height = 588.0;
 const _sweep = Duration(milliseconds: 400);
 const _meter = Rect.fromLTWH(33, 145, 294, 124);
-const _lcd = Rect.fromLTWH(23, 108, 314, 493);
+const _panel = Rect.fromLTWH(23, 108, 314, 493);
+const _percentageLcd = Rect.fromLTWH(157, 203, 164, 61);
+const _nameLcd = Rect.fromLTWH(27, 5, 128, 25);
+const _stateLcd = Rect.fromLTWH(162, 5, 124, 25);
+const _sectionInk = Color(0xff9ca88b);
+const _digitScale = .86;
+const _digitAdvance = 29.0;
 const _required = ['STATUS', 'FOOD', 'ACTIVITY', 'BRIEF', 'DEBRIEF'];
 
 class BaseCampExpandedProgress extends StatefulWidget {
@@ -232,52 +239,28 @@ String _label(DailyCommandModuleState state) => DailyCommandCompletionItem(
 
 class _Palette {
   const _Palette(
-    this.lcd,
+    this.background,
     this.ink,
     this.muted,
-    this.line,
     this.inactive,
-    this.active,
-    this.panel,
-    this.digit,
-    this.lamp,
-    this.window,
+    this.border,
   );
 
-  final Color lcd,
-      ink,
-      muted,
-      line,
-      inactive,
-      active,
-      panel,
-      digit,
-      lamp,
-      window;
+  final Color background, ink, muted, inactive, border;
 
-  static const dark = _Palette(
-    Color(0xff141d11),
-    Color(0xffc3d2aa),
-    Color(0xff889c73),
-    Color(0xff516347),
-    Color(0xff303f29),
-    Color(0xffb6d578),
-    Color(0xff202b19),
-    Color(0xffc2de9a),
-    Color(0xffb3df66),
-    Color(0xff0d160c),
-  );
   static const light = _Palette(
     Color(0xffbcc9a5),
     Color(0xff34452d),
     Color(0xff647653),
-    Color(0xff8b9d78),
     Color(0xffa0b18f),
-    Color(0xff496536),
-    Color(0xffaebf99),
-    Color(0xff30472a),
-    Color(0xff91bc48),
-    Color(0xffa8b995),
+    Color(0xff879a77),
+  );
+  static const dark = _Palette(
+    Color(0xff101a0e),
+    Color(0xffb6d578),
+    Color(0xff849b70),
+    Color(0xff263923),
+    Color(0xff526647),
   );
 }
 
@@ -344,29 +327,169 @@ void _text(
   painter.dispose();
 }
 
-double _rise(double u) => 83 * (1 - math.pow(1 - u, 3).toDouble());
-double _x(double u) => 44 + 272 * u;
+@visibleForTesting
+class BaseCampGaugeGeometry {
+  // The zero glyph otherwise overlaps the panel edge by a fraction of a pixel.
+  // All instrument elements share this translation in reference space.
+  static const horizontalClearance = .5;
+  static const segmentCount = 50;
 
-final _guide = Path()
-  ..moveTo(44, 236)
-  ..quadraticBezierTo(100, 148, 224, 148)
-  ..quadraticBezierTo(281, 148, 316, 165);
-Path _lcdGrid() {
-  final grid = Path();
-  for (var x = 27.0; x < 337; x += 4) {
-    grid
-      ..moveTo(x, 108)
-      ..lineTo(x, 601);
+  static Offset center(double u) {
+    final v = 1 - u;
+    return Offset(44 + 272 * u, 248 - 83 * (1 - v * v * v));
   }
-  for (var y = 112.0; y < 601; y += 4) {
-    grid
-      ..moveTo(23, y)
-      ..lineTo(337, y);
+
+  static Offset offset(double u, double distance) {
+    final v = 1 - u;
+    final dy = -249 * v * v;
+    final length = math.sqrt(272 * 272 + dy * dy);
+    return center(u) + Offset(dy / length, -272 / length) * distance;
   }
-  return grid;
+
+  static final guide = List<Offset>.unmodifiable(
+    List.generate(101, (i) => offset(i / 100, 12)),
+  );
+
+  static final marks = List.unmodifiable(
+    List.generate(6, (i) {
+      final u = i / 5;
+      return (
+        label: offset(u, 25),
+        tickStart: offset(u, -8),
+        tickEnd: offset(u, -16),
+      );
+    }),
+  );
+
+  static final segments = List.unmodifiable(
+    List.generate(
+      segmentCount,
+      (i) => (center(i / segmentCount), center((i + .72) / segmentCount)),
+    ),
+  );
 }
 
-final _gridPath = _lcdGrid();
+final _guide = Path()..addPolygon(BaseCampGaugeGeometry.guide, false);
+
+final _lcdGrids = <Size, Path>{};
+
+void _paintLcd(
+  Canvas canvas,
+  Rect rect,
+  _Palette palette, {
+  required Color border,
+  required double strokeWidth,
+}) {
+  final shape = _rounded(rect, 2);
+  canvas.drawRRect(shape, Paint()..color = palette.background);
+  final path = _lcdGrids.putIfAbsent(rect.size, () {
+    final path = Path();
+    for (var x = 4.0; x < rect.width; x += 4) {
+      path
+        ..moveTo(x, 0)
+        ..lineTo(x, rect.height);
+    }
+    for (var y = 4.0; y < rect.height; y += 4) {
+      path
+        ..moveTo(0, y)
+        ..lineTo(rect.width, y);
+    }
+    return path;
+  });
+  canvas.save();
+  canvas.clipRRect(shape);
+  canvas.translate(rect.left, rect.top);
+  canvas.drawPath(path, _stroke(palette.ink.withValues(alpha: .13), .35));
+  canvas.restore();
+  canvas.drawRRect(shape, _stroke(border, strokeWidth));
+}
+
+final _instrument = _recordInstrument();
+
+ui.Picture _recordInstrument() {
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder);
+  _box(
+    canvas,
+    const Rect.fromLTWH(10, 57, 340, 568),
+    12,
+    const Color(0xff292f20),
+    const Color(0xff858d68),
+    2,
+  );
+  canvas.drawRRect(
+    _rounded(const Rect.fromLTWH(15, 62, 330, 558), 9),
+    _stroke(const Color(0xff626c4d), 1),
+  );
+  for (final point in const [
+    Offset(21, 69),
+    Offset(339, 69),
+    Offset(21, 613),
+    Offset(339, 613),
+  ]) {
+    canvas.drawCircle(point, 2, Paint()..color = const Color(0xff9ba482));
+  }
+  _text(
+    canvas,
+    'OPERATION PROGRESS',
+    25,
+    93,
+    17,
+    const Color(0xffe3e0c8),
+    fit: 277,
+  );
+  _box(canvas, _panel, 5, const Color(0xff191f15), const Color(0xff48513c), 1);
+  _box(
+    canvas,
+    const Rect.fromLTWH(152, 198, 174, 71),
+    4,
+    const Color(0xff0c120a),
+    const Color(0xff657251),
+    2,
+  );
+  _text(canvas, 'FORMAL RECORD STATE', 34, 128, 10, _sectionInk);
+  _text(canvas, 'DAILY RECORD PROGRESS', 34, 282, 10, _sectionInk);
+  _text(canvas, 'OPTIONAL RECORD', 34, 542, 9, _sectionInk);
+  final divider = _stroke(const Color(0xff536047), 1);
+  for (final y in const [294.0, 526.0]) {
+    canvas.drawLine(Offset(34, y), Offset(326, y), divider);
+  }
+  for (var i = 0; i < 6; i++) {
+    _box(
+      canvas,
+      Rect.fromLTWH(34, _rowY(i), 292, 35),
+      3,
+      const Color(0xff2b3424),
+      const Color(0xff535f46),
+      1,
+    );
+  }
+  canvas.save();
+  canvas.translate(BaseCampGaugeGeometry.horizontalClearance, 0);
+  canvas.drawPath(_guide, _stroke(const Color(0xff788766), .8));
+  final tick = _stroke(const Color(0xff899777), 1.2);
+  for (var j = 0; j < BaseCampGaugeGeometry.marks.length; j++) {
+    final mark = BaseCampGaugeGeometry.marks[j];
+    canvas.drawLine(mark.tickStart, mark.tickEnd, tick);
+    final text = '${j * 20}';
+    // Measured ink bounds from Press Start 2P's glyf table: digits here span
+    // y=125..1000 of 1000 units per em. A leading 1 has a 125-unit left
+    // bearing; the last glyph ends 125 units before the advance. TextPainter
+    // exposes line/selection metrics, not these ink bounds.
+    final leftBearing = j == 5 ? 1.25 : 0.0;
+    final right = text.length * 10 - 1.25;
+    _text(
+      canvas,
+      text,
+      mark.label.dx - (leftBearing + right) / 2,
+      mark.label.dy + 5.625,
+      10,
+      const Color(0xffc1c9ae),
+    );
+  }
+  canvas.restore();
+  return recorder.endRecording();
+}
 
 class _TerminalPainter extends CustomPainter {
   const _TerminalPainter(this.p, this.states, this.count, this.scale);
@@ -380,117 +503,59 @@ class _TerminalPainter extends CustomPainter {
     canvas.save();
     canvas.scale(scale);
     canvas.translate(0, -_appBar);
-    _box(
-      canvas,
-      const Rect.fromLTWH(10, 57, 340, 568),
-      12,
-      const Color(0xff292f20),
-      const Color(0xff858d68),
-      2,
-    );
-    canvas.drawRRect(
-      _rounded(const Rect.fromLTWH(15, 62, 330, 558), 9),
-      _stroke(const Color(0xff626c4d), 1),
-    );
-    for (final point in const [
-      Offset(21, 69),
-      Offset(339, 69),
-      Offset(21, 613),
-      Offset(339, 613),
-    ]) {
-      canvas.drawCircle(point, 2, Paint()..color = const Color(0xff9ba482));
-    }
-    _text(
-      canvas,
-      'OPERATION PROGRESS',
-      25,
-      93,
-      17,
-      const Color(0xffe3e0c8),
-      fit: 277,
-    );
-    canvas.save();
-    canvas.clipRRect(_rounded(_lcd, 5));
-    canvas.drawRect(_lcd, Paint()..color = p.lcd);
-    canvas.drawPath(_gridPath, _stroke(p.ink.withValues(alpha: .13), .35));
-    _text(canvas, 'FORMAL RECORD STATE', 34, 128, 10, p.muted);
-    canvas.drawPath(_guide, _stroke(p.line, .8));
-    for (var j = 0; j <= 5; j++) {
-      final u = j / 5;
-      _text(
-        canvas,
-        '${j * 20}',
-        _x(u),
-        236 - _rise(u) - (j == 0 ? 15 : 12),
-        9,
-        p.ink,
-        align: TextAlign.center,
-      );
-      final y = 255 - _rise(u);
-      canvas.drawLine(
-        Offset(_x(u), y),
-        Offset(_x(u), y + 7),
-        _stroke(p.muted, 1),
-      );
-    }
-    _box(
-      canvas,
-      const Rect.fromLTWH(155, 201, 164, 65),
-      2,
-      p.window,
-      p.line,
-      1,
-    );
-    _text(canvas, 'PROGRESS', 164, 213, 7.5, p.muted);
-    _text(canvas, '$count/5', 306, 214, 9, p.muted, align: TextAlign.right);
-    _text(canvas, '%', 270, 259, 17, p.digit);
-    _text(canvas, 'DAILY RECORD PROGRESS', 34, 282, 10, p.muted);
-    canvas.drawLine(
-      const Offset(34, 294),
-      const Offset(326, 294),
-      _stroke(p.line, 1),
-    );
-    canvas.drawLine(
-      const Offset(34, 526),
-      const Offset(326, 526),
-      _stroke(p.line, 1),
-    );
-    _text(canvas, 'OPTIONAL RECORD', 34, 542, 9, p.muted);
+    canvas.drawPicture(_instrument);
+    _paintLcd(canvas, _percentageLcd, p, border: p.border, strokeWidth: .7);
+    _text(canvas, 'PROGRESS', 165, 215, 8, p.muted);
+    _text(canvas, '$count/5', 311, 215, 10, p.ink, align: TextAlign.right);
+    _text(canvas, '%', 276, 254, 19, p.ink);
+    final ledRim = _stroke(const Color(0xff687d51), 2);
     for (var i = 0; i < states.length; i++) {
-      final y = _rowY(i);
+      canvas.save();
+      canvas.translate(34, _rowY(i));
       final complete = states[i] == DailyCommandModuleState.recorded;
-      final lamp = Offset(48, y + 17.5);
-      _box(canvas, Rect.fromLTWH(34, y, 292, 35), 3, p.panel, p.line, .7);
+      const led = Offset(14, 17.5);
       canvas.drawCircle(
-        lamp,
+        led,
         6,
-        Paint()..color = complete ? p.lamp : p.inactive,
+        Paint()
+          ..color = complete
+              ? const Color(0xffa8d45a)
+              : const Color(0xff192315),
       );
-      canvas.drawCircle(lamp, 6, _stroke(p.line, 2));
-      canvas.drawCircle(
-        lamp,
-        2.2,
-        Paint()..color = complete ? const Color(0xffd6eba4) : p.inactive,
-      );
-      _text(canvas, i == 5 ? 'TRAINING' : _required[i], 63, y + 22, 13, p.ink);
-      if (i != 5) {
-        canvas.drawRRect(
-          _rounded(Rect.fromLTWH(196, y + 6, 119, 23), 2),
-          Paint()..color = p.inactive.withValues(alpha: .65),
+      canvas.drawCircle(led, 6, ledRim);
+      if (complete) {
+        canvas.drawCircle(led, 2.2, Paint()..color = const Color(0xffd6eba4));
+      }
+      for (final window in const [_nameLcd, _stateLcd]) {
+        _paintLcd(
+          canvas,
+          window,
+          p,
+          border: const Color(0xff10160d),
+          strokeWidth: 2,
         );
       }
       _text(
         canvas,
+        i == 5 ? 'TRAINING' : _required[i],
+        34,
+        22,
+        13,
+        p.ink,
+        fit: 114,
+      );
+      _text(
+        canvas,
         _label(states[i]),
-        i == 5 ? 310 : 255,
-        y + 22,
+        224,
+        22,
         12,
         p.ink,
         fit: 114,
-        align: i == 5 ? TextAlign.right : TextAlign.center,
+        align: TextAlign.center,
       );
+      canvas.restore();
     }
-    canvas.restore();
     canvas.restore();
   }
 
@@ -501,11 +566,6 @@ class _TerminalPainter extends CustomPainter {
       count != oldDelegate.count ||
       !listEquals(states, oldDelegate.states);
 }
-
-final _segments = List.generate(50, (i) {
-  Offset at(double u) => Offset(_x(u), 248 - _rise(u));
-  return (at(i / 50), at((i + .72) / 50));
-}, growable: false);
 
 final _digitSegments = [
   const Rect.fromLTWH(3, 0, 18, 4),
@@ -529,10 +589,28 @@ const _masks = [
   'abcdefg',
   'abcdfg',
 ];
-final _skew = Matrix4.identity()..setEntry(0, 1, math.tan(-7 * math.pi / 180));
+final _digitShear = math.tan(-7 * math.pi / 180);
+final _skew = Matrix4.identity()..setEntry(0, 1, _digitShear);
+
+double _digitLeft(int length) {
+  // The visible group includes lit and unlit segments. Measure the sheared
+  // rounded rectangles so centering also accounts for glyph skew.
+  final x1 = _digitSegments
+      .map((segment) => segment.left + segment.bottom * _digitShear)
+      .reduce(math.min);
+  final x2 = _digitSegments
+      .map((segment) => segment.right + segment.top * _digitShear)
+      .reduce(math.max);
+  // Rounding pulls the two sheared extrema inward by equal amounts.
+  return (167 + 269) / 2 -
+      (_digitScale * (x1 + x2) + (length - 1) * _digitAdvance) / 2;
+}
+
+final _digitOrigins = List.generate(3, (i) => _digitLeft(i + 1));
 
 ({int segments, int percentage}) baseCampMeterReading(double progress) => (
-  segments: (progress.clamp(0, 1) * 50 + 1e-9).floor(),
+  segments: (progress.clamp(0, 1) * BaseCampGaugeGeometry.segmentCount + 1e-9)
+      .floor(),
   percentage: (progress.clamp(0, 1) * 100 + 1e-9).floor(),
 );
 
@@ -562,20 +640,26 @@ class BaseCampMeterPainter extends CustomPainter {
     canvas.clipRect(Offset.zero & size);
     canvas.scale(scale);
     canvas.translate(-_meter.left, -_meter.top);
-    final active = _stroke(_palette.active, 10)..strokeCap = StrokeCap.butt;
-    final inactive = _stroke(_palette.inactive, 10)..strokeCap = StrokeCap.butt;
-    for (var i = 0; i < _segments.length; i++) {
-      final (a, b) = _segments[i];
+    canvas.save();
+    canvas.translate(BaseCampGaugeGeometry.horizontalClearance, 0);
+    final active = _stroke(const Color(0xffb6d578), 10)
+      ..strokeCap = StrokeCap.butt;
+    final inactive = _stroke(const Color(0xff35442c), 10)
+      ..strokeCap = StrokeCap.butt;
+    for (var i = 0; i < BaseCampGaugeGeometry.segments.length; i++) {
+      final (a, b) = BaseCampGaugeGeometry.segments[i];
       canvas.drawLine(a, b, i < value.segments ? active : inactive);
     }
+    canvas.restore();
     final digits = value.percentage.toString();
-    final base = 218 - (digits.length * 25 - 1) / 2;
-    final on = Paint()..color = _palette.digit;
+    final base = _digitOrigins[digits.length - 1];
+    final on = Paint()..color = _palette.ink;
     final off = Paint()..color = _palette.inactive;
     for (var i = 0; i < digits.length; i++) {
       final mask = _masks[int.parse(digits[i])];
       canvas.save();
-      canvas.translate(base + i * 25, 219);
+      canvas.translate(base + i * _digitAdvance, 220);
+      canvas.scale(_digitScale);
       canvas.transform(_skew.storage);
       for (var j = 0; j < _digitSegments.length; j++) {
         canvas.drawRRect(

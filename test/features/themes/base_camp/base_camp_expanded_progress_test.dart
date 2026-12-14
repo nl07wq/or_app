@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -29,6 +31,105 @@ void main() {
   ({int segments, int percentage}) read(WidgetTester tester) =>
       (tester.widget<CustomPaint>(meter).painter! as BaseCampMeterPainter)
           .reading;
+
+  test('gauge geometry shares the canonical centerline and normal', () {
+    Offset center(double u) =>
+        Offset(44 + 272 * u, 165 + 83 * math.pow(1 - u, 3).toDouble());
+    Offset tangent(double u) =>
+        Offset(272, -249 * math.pow(1 - u, 2).toDouble());
+    void near(Offset actual, Offset expected) {
+      expect((actual - expected).distance, lessThanOrEqualTo(.01));
+    }
+
+    for (var i = 0; i <= 100; i++) {
+      final u = i / 100;
+      final d = tangent(u);
+      final n = Offset(d.dy, -d.dx) / d.distance;
+      final v = BaseCampGaugeGeometry.guide[i] - center(u);
+      near(v, n * 12);
+      expect(v.distance, closeTo(12, .01));
+    }
+    for (var j = 0; j <= 5; j++) {
+      final u = j / 5;
+      final d = tangent(u);
+      final n = Offset(d.dy, -d.dx) / d.distance;
+      final mark = BaseCampGaugeGeometry.marks[j];
+      near(mark.label, center(u) + n * 25);
+      near(mark.tickStart, center(u) - n * 8);
+      near(mark.tickEnd, center(u) - n * 16);
+      final tick = mark.tickEnd - mark.tickStart;
+      expect((tick.dx * d.dx + tick.dy * d.dy) / d.distance, closeTo(0, .01));
+
+      final boundary = baseCampMeterReading(u).segments;
+      expect(boundary, j * 10);
+      if (boundary < 50) {
+        near(BaseCampGaugeGeometry.segments[boundary].$1, center(u));
+      }
+      if (boundary > 0) {
+        // The preceding lit segment stops before the canonical boundary.
+        near(
+          BaseCampGaugeGeometry.segments[boundary - 1].$2,
+          center(u - .28 / 50),
+        );
+      }
+    }
+  });
+
+  testWidgets('only the thirteen LCD windows change with INV', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 700));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final fixture = _Fixture();
+    const states = [complete, none, complete, incomplete, complete];
+    final light = await _raster(tester, fixture, states, negative: false);
+    final dark = await _raster(tester, fixture, states, negative: true);
+    expect(light.length, dark.length);
+
+    const percentage = Rect.fromLTWH(157, 203, 164, 61);
+    final rows = [305, 348, 391, 434, 477, 549];
+    final windows = [
+      percentage,
+      for (final y in rows) ...[
+        Rect.fromLTWH(61, y + 5, 128, 25),
+        Rect.fromLTWH(196, y + 5, 124, 25),
+      ],
+    ];
+    final changedWindows = List.filled(windows.length, 0);
+    var outsideChanges = 0;
+    for (var y = 108; y < 601; y++) {
+      for (var x = 23; x < 337; x++) {
+        final index = y * 360 + x;
+        if (light[index] == dark[index]) continue;
+        final point = Offset(x + .5, y + .5);
+        final window = windows.indexWhere(
+          (rect) => rect.inflate(1).contains(point),
+        );
+        if (window < 0) {
+          outsideChanges++;
+        } else {
+          changedWindows[window]++;
+        }
+      }
+    }
+    expect(outsideChanges, 0);
+    expect(changedWindows, hasLength(13));
+    expect(changedWindows, everyElement(greaterThan(1500)));
+    int color(Uint32List pixels, int x, int y) => pixels[y * 360 + x];
+    // RGBA in memory is read as little-endian uint32.
+    expect(color(light, 32, 292), 0xff151f19);
+    expect(color(light, 48, 322), 0xffa4ebd6);
+    expect(color(light, 48, 365), 0xff152319);
+    expect(color(light, 171, 257), 0xffa5c9bc);
+    expect(color(dark, 171, 257), 0xff0e1a10);
+    // The LCD grid has a distinct line pixel inside each window. Between the
+    // windows the material stays flat at the corresponding grid x coordinate.
+    for (final rect in windows) {
+      final x = rect.left.toInt();
+      final y = rect.top.toInt();
+      expect(color(light, x + 6, y + 22), 0xffa5c9bc);
+      expect(color(light, x + 4, y + 22), isNot(0xffa5c9bc));
+    }
+    expect(color(light, 192, 317), color(light, 193, 317));
+  });
 
   for (var count = 0; count <= 5; count++) {
     testWidgets('$count required records excludes training', (tester) async {
@@ -114,9 +215,16 @@ void main() {
   ) async {
     final directory = Platform.environment['OR_APP_EXPANDED_FRAMES'];
     if (directory == null) return;
-    await tester.binding.setSurfaceSize(const Size(360, 635));
+    await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final fixture = _Fixture();
+    for (var count = 0; count <= 5; count++) {
+      final states = List.generate(5, (i) => i < count ? complete : none);
+      await tester.pumpWidget(fixture.show(states, reduced: true));
+      expect(read(tester), (segments: count * 10, percentage: count * 20));
+      await _capture(tester, directory, fixture.key, 'gauge-${count * 20}');
+    }
+    await tester.pumpWidget(const SizedBox());
     for (final negative in [false, true]) {
       final palette = negative ? 'dark' : 'light';
       await tester.pumpWidget(
@@ -209,4 +317,26 @@ Future<void> _capture(
       image.dispose();
     }
   });
+}
+
+Future<Uint32List> _raster(
+  WidgetTester tester,
+  _Fixture fixture,
+  List<DailyCommandModuleState> states, {
+  required bool negative,
+}) async {
+  await tester.pumpWidget(
+    fixture.show(states, negative: negative, reduced: true),
+  );
+  final boundary =
+      fixture.key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+  return (await tester.runAsync(() async {
+    final image = await boundary.toImage();
+    try {
+      final bytes = (await image.toByteData())!;
+      return Uint32List.fromList(bytes.buffer.asUint32List());
+    } finally {
+      image.dispose();
+    }
+  }))!;
 }
