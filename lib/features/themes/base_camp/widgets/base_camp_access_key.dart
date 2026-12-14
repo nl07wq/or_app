@@ -11,12 +11,14 @@ class BaseCampAccessKey extends StatefulWidget {
     this.width = double.infinity,
     this.selected,
     this.visualHeight = 41,
+    this.icon,
   });
 
   final String label;
   final VoidCallback? onPressed;
   final double width;
   final bool? selected;
+  final IconData? icon;
   final double visualHeight;
 
   @override
@@ -101,20 +103,25 @@ class _BaseCampAccessKeyState extends State<BaseCampAccessKey> {
                 ),
                 child: Center(
                   widthFactor: 1,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      widget.label,
-                      textAlign: TextAlign.center,
-                      maxLines: 1,
-                      style: TextStyle(
-                        fontFamily: baseCampPixelFontFamily,
-                        fontSize: 12,
-                        color: light,
-                        height: 1,
-                      ),
-                    ),
-                  ),
+                  child: widget.icon != null
+                      ? Semantics(
+                          label: widget.label,
+                          child: Icon(widget.icon, color: light, size: 19),
+                        )
+                      : FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            widget.label,
+                            textAlign: TextAlign.center,
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontFamily: baseCampPixelFontFamily,
+                              fontSize: 12,
+                              color: light,
+                              height: 1,
+                            ),
+                          ),
+                        ),
                 ),
               );
             },

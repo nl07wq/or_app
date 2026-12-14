@@ -1,3 +1,4 @@
+import 'features/periodic_report/services/periodic_report_invitations.dart';
 import 'dart:async';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
@@ -98,23 +99,43 @@ Widget _dashboardPresentationEntry(BaseCampScreen screen) {
 /// Routes are created once by Navigator.  Listening here makes an in-place
 /// SYSTEM theme selection rebuild the active HOME instead of waiting for a
 /// route recreation or an application restart.
-class _DashboardPresentationEntry extends StatelessWidget {
+class _DashboardPresentationEntry extends StatefulWidget {
   const _DashboardPresentationEntry({required this.screen});
   final BaseCampScreen screen;
 
   @override
+  State<_DashboardPresentationEntry> createState() =>
+      _DashboardPresentationEntryState();
+}
+
+class _DashboardPresentationEntryState
+    extends State<_DashboardPresentationEntry> {
+  final _ready = ValueNotifier(false);
+
+  void _onInteractive() => _ready.value = true;
+
+  @override
+  void dispose() {
+    _ready.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => ValueListenableBuilder<DeviceSettings>(
     valueListenable: DeviceSettingsController.instance,
-    builder: (context, settings, _) => KeyedSubtree(
-      key: ValueKey(
-        settings.presentationTheme == AppPresentationTheme.baseCamp,
+    builder: (context, settings, _) => PeriodicReportInvitations(
+      dashboardReady: _ready,
+      child: KeyedSubtree(
+        key: ValueKey(
+          settings.presentationTheme == AppPresentationTheme.baseCamp,
+        ),
+        child: settings.presentationTheme == AppPresentationTheme.baseCamp
+            ? BaseCampScreenEntry(
+                screen: widget.screen,
+                child: BaseCampDashboardPage(onInteractive: _onInteractive),
+              )
+            : DashboardPage(onInteractive: _onInteractive),
       ),
-      child: settings.presentationTheme == AppPresentationTheme.baseCamp
-          ? BaseCampScreenEntry(
-              screen: screen,
-              child: const BaseCampDashboardPage(),
-            )
-          : const DashboardPage(),
     ),
   );
 }

@@ -1,3 +1,4 @@
+import '../../report_sync/models/formal_record_change.dart';
 import 'dart:convert';
 
 import '../../../data/indexed_db/indexed_db_database_contract.dart';
@@ -146,7 +147,7 @@ class PeriodicReportService {
       preview.response.payload,
     );
     final sourceDigest = preview.response.payload['sourceDigest']! as String;
-    return _container.database.runTransaction(
+    final report = await _container.database.runTransaction(
       storeNames: const [
         IndexedDbStoreNames.periodicReportRecords,
         IndexedDbStoreNames.reportSyncHistory,
@@ -222,6 +223,11 @@ class PeriodicReportService {
         return report;
       },
     );
+    notifyFormalRecordChanged(
+      operationDate: report.periodEnd,
+      kind: FormalRecordKind.periodicReport,
+    );
+    return report;
   }
 
   String _prompt(ReportSyncEnvelope request) {

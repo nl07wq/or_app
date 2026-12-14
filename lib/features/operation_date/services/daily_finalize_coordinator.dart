@@ -1,3 +1,4 @@
+import '../../report_sync/models/formal_record_change.dart';
 import '../../../core/models/daily_log_confirmation.dart';
 import '../../daily_aggregate/models/daily_aggregate_v1.dart';
 import '../../daily_log_confirmation/repository/daily_log_confirmation_repository.dart';
@@ -322,6 +323,10 @@ class DailyFinalizeCoordinator {
       attempt.confirmationDigest!,
     );
     await restoreNextDate();
+    notifyFormalRecordChanged(
+      operationDate: finalizedDate.value,
+      kind: FormalRecordKind.dailyFinalized,
+    );
     return DailyFinalizeResult(
       finalizedDate: finalizedDate,
       nextOperationDate: nextDate,

@@ -70,45 +70,60 @@ Future<bool> showBaseCampOperationConfirmation(
   Key? confirmKey,
   bool barrierDismissible = true,
   bool useRootNavigator = true,
+  VoidCallback? onPresented,
 }) async {
   final baseCamp = BaseCampPresentation.isActive(context);
+  var presentationScheduled = false;
   final result = await showDialog<bool>(
     context: context,
     barrierDismissible: barrierDismissible,
     useRootNavigator: useRootNavigator,
-    builder: (dialogContext) => baseCamp
-        ? BaseCampOperationPanel(
-            title: title,
-            state: BaseCampOperationPanelState.confirmation,
-            message: message,
-            actions: <Widget>[
-              BaseCampOperationPanelButton(
-                label: cancelLabel,
-                onPressed: () => Navigator.pop(dialogContext, false),
-              ),
-              BaseCampOperationPanelButton(
-                key: confirmKey,
-                label: confirmLabel,
-                primary: true,
-                onPressed: () => Navigator.pop(dialogContext, true),
-              ),
-            ],
-          )
-        : AlertDialog(
-            title: Text(title),
-            content: Text(message),
-            actions: <Widget>[
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext, false),
-                child: Text(cancelLabel),
-              ),
-              FilledButton(
-                key: confirmKey,
-                onPressed: () => Navigator.pop(dialogContext, true),
-                child: Text(confirmLabel),
-              ),
-            ],
-          ),
+    builder: (dialogContext) {
+      if (!presentationScheduled && onPresented != null) {
+        presentationScheduled = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (dialogContext.mounted &&
+              ModalRoute.isCurrentOf(dialogContext) == true &&
+              WidgetsBinding.instance.lifecycleState ==
+                  AppLifecycleState.resumed) {
+            onPresented();
+          }
+        });
+      }
+      return baseCamp
+          ? BaseCampOperationPanel(
+              title: title,
+              state: BaseCampOperationPanelState.confirmation,
+              message: message,
+              actions: <Widget>[
+                BaseCampOperationPanelButton(
+                  label: cancelLabel,
+                  onPressed: () => Navigator.pop(dialogContext, false),
+                ),
+                BaseCampOperationPanelButton(
+                  key: confirmKey,
+                  label: confirmLabel,
+                  primary: true,
+                  onPressed: () => Navigator.pop(dialogContext, true),
+                ),
+              ],
+            )
+          : AlertDialog(
+              title: Text(title),
+              content: Text(message),
+              actions: <Widget>[
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext, false),
+                  child: Text(cancelLabel),
+                ),
+                FilledButton(
+                  key: confirmKey,
+                  onPressed: () => Navigator.pop(dialogContext, true),
+                  child: Text(confirmLabel),
+                ),
+              ],
+            );
+    },
   );
   return result ?? false;
 }

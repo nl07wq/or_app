@@ -56,7 +56,9 @@ const _soldierViewportPadding = 4.0;
 /// BASE CAMP owns its compact command-terminal presentation. It only reads
 /// the shared formal Dashboard projections; STANDARD keeps its own layout.
 class BaseCampDashboardPage extends StatefulWidget {
-  const BaseCampDashboardPage({super.key});
+  const BaseCampDashboardPage({super.key, this.onInteractive});
+
+  final VoidCallback? onInteractive;
 
   @override
   State<BaseCampDashboardPage> createState() => _BaseCampDashboardPageState();
@@ -66,6 +68,7 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
   late final _startupTrace = DashboardStartupTrace(
     renderer: 'baseCampTerminal',
     dataSources: const {'terminalSnapshot'},
+    onInteractive: widget.onInteractive,
     isVisibleRoute: () =>
         !_startupInteractionBlocked &&
         (ModalRoute.of(context)?.isCurrent ?? true),

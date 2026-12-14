@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:or_app/core/models/food_item.dart';
 import 'package:or_app/core/models/meal_data.dart';
 import 'package:or_app/core/services/daily_log_confirmation_validation.dart';
+import 'package:or_app/core/services/device_settings_controller.dart';
 import 'package:or_app/core/theme/app_colors.dart';
 import 'package:or_app/core/theme/app_theme.dart';
 import 'package:or_app/core/services/touch_ripple_audio.dart';
@@ -31,6 +32,7 @@ import 'package:or_app/features/report_sync/services/report_sync_codec.dart';
 import 'package:or_app/features/report_sync/services/report_sync_exchange_gateway.dart';
 import 'package:or_app/features/themes/base_camp/base_camp_presentation.dart';
 import 'package:or_app/features/themes/base_camp/widgets/base_camp_data_link.dart';
+import 'package:or_app/features/themes/base_camp/widgets/base_camp_console.dart';
 import 'package:or_app/features/system/widgets/operation_sequence_overlay.dart';
 
 void main() {
@@ -247,6 +249,88 @@ void main() {
 
     expect(tester.widget<TextField>(dateField).controller?.text, '2026-08-01');
     expect(selectedDates, ['2026-08-01']);
+  });
+
+  testWidgets('BASE CAMP CRT date fits, opens the picker and preserves JSON', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final settings = DeviceSettingsController.instance;
+    final original = settings.value;
+    addTearDown(() => settings.resetForTesting(original));
+    for (final (type, width, negative) in [
+      (ReportSyncExchangeType.morningBrief, 320.0, false),
+      (ReportSyncExchangeType.dailyDebrief, 390.0, true),
+    ]) {
+      settings.resetForTesting(
+        original.copyWith(
+          baseCampLcdNegative: negative,
+          reducedMotion: ReducedMotionPreference.on,
+        ),
+      );
+      tester.view.physicalSize = Size(width, 844);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: BaseCampScreenEntry(
+            key: ValueKey(type),
+            screen: BaseCampScreen.operationSync,
+            child: ReportSyncExchangePage(
+              exchangeType: type,
+              gateway: _FakeExchangeGateway(
+                eligibleDates: const ['2026-08-02', '2026-08-01'],
+              ),
+              fileGateway: _FakeFileGateway(),
+              clipboardWriter: (_) async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final scroll = find.byType(Scrollable).first;
+      final key = find.byKey(const ValueKey('report-sync-target-date'));
+      final date = find.byKey(const ValueKey('report-sync-crt-date-value'));
+      await tester.scrollUntilVisible(key, 100, scrollable: scroll);
+      expect(tester.widget<Text>(date).data, '2026-08-02');
+      expect(tester.widget<Text>(date).style?.color, consolePeak);
+      expect(find.text('YYYY-MM-DD'), findsOneWidget);
+      expect(
+        tester.getRect(key).left - tester.getRect(date).right,
+        greaterThanOrEqualTo(8),
+      );
+      expect(tester.getSize(key).width, greaterThanOrEqualTo(44));
+      expect(tester.getSize(key).height, greaterThanOrEqualTo(44));
+      final header = find.text(
+        type == ReportSyncExchangeType.morningBrief
+            ? 'STATUS SOURCE'
+            : 'DEBRIEF SOURCE',
+      );
+      expect(tester.widget<Text>(header).style?.color, consoleGreen);
+      final input = find.byKey(const ValueKey('report-sync-response-input'));
+      await tester.scrollUntilVisible(input, 180, scrollable: scroll);
+      await tester.enterText(input, '{"draft":true}');
+      tester.view.viewInsets = const FakeViewPadding(bottom: 310);
+      await tester.pump();
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      if (type == ReportSyncExchangeType.dailyDebrief) {
+        await tester.scrollUntilVisible(key, -180, scrollable: scroll);
+        await Scrollable.ensureVisible(tester.element(key), alignment: .4);
+        await tester.pumpAndSettle();
+        await tester.tap(key);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('2026-08-01'));
+        await tester.pumpAndSettle();
+        expect(tester.widget<Text>(date).data, '2026-08-01');
+      }
+      await tester.scrollUntilVisible(input, 180, scrollable: scroll);
+      expect(
+        tester.widget<TextField>(input).controller?.text,
+        '{"draft":true}',
+      );
+      expect(tester.takeException(), isNull);
+    }
   });
 
   testWidgets('daily debrief keeps an unavailable active target visible', (

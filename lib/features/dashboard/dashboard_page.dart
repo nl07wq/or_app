@@ -863,9 +863,11 @@ class DashboardPage extends StatefulWidget {
   const DashboardPage({
     super.key,
     this.quickAccessPresentation = DashboardQuickAccessPresentation.standard,
+    this.onInteractive,
   });
 
   final DashboardQuickAccessPresentation quickAccessPresentation;
+  final VoidCallback? onInteractive;
 
   @override
   State<DashboardPage> createState() => _DashboardPageState();
@@ -882,6 +884,7 @@ class _DashboardPageState extends State<DashboardPage> {
       'briefDebrief',
     },
     isVisibleRoute: () => ModalRoute.of(context)?.isCurrent ?? true,
+    onInteractive: widget.onInteractive,
   );
   late Future<OperationLocalDate> _operationDateFuture;
   late Future<DashboardPlanInformation> _planInformationFuture;

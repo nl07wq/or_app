@@ -43,11 +43,13 @@ class BaseCampConsole extends StatelessWidget {
     required this.title,
     required this.child,
     this.instrument,
+    this.themeOverride,
   });
 
   final String title;
   final Widget child;
   final Widget? instrument;
+  final ThemeData Function(ThemeData)? themeOverride;
 
   @override
   Widget build(BuildContext context) {
@@ -67,16 +69,17 @@ class BaseCampConsole extends StatelessWidget {
       outlineVariant: const Color(0xff244b28),
       error: consoleError,
     );
-    return Theme(
-      data: theme.copyWith(
-        colorScheme: colors,
-        cardColor: consolePanel,
-        textTheme: theme.textTheme.apply(
-          fontFamily: 'MPlus1Code',
-          bodyColor: consolePeak,
-          displayColor: consoleGreen,
-        ),
+    final crtTheme = theme.copyWith(
+      colorScheme: colors,
+      cardColor: consolePanel,
+      textTheme: theme.textTheme.apply(
+        fontFamily: 'MPlus1Code',
+        bodyColor: consolePeak,
+        displayColor: consoleGreen,
       ),
+    );
+    return Theme(
+      data: themeOverride?.call(crtTheme) ?? crtTheme,
       child: Container(
         margin: const EdgeInsets.symmetric(horizontal: 8),
         padding: const EdgeInsets.fromLTRB(10, 5, 10, 3),

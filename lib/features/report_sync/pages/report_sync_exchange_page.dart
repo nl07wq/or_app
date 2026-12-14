@@ -1009,6 +1009,134 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
     }
   }
 
+  Widget _crtDatePanel(ReportSyncRequestPreparation? request, bool ready) {
+    final brief = widget.exchangeType == ReportSyncExchangeType.morningBrief;
+    final state = statusSourceVisualStateFor(request);
+    final label = brief
+        ? request?.statusLabel ?? 'NOT READY'
+        : ready
+        ? 'IMPORT READY'
+        : 'SOURCE NOT READY';
+    final ink = brief
+        ? switch (state) {
+            StatusSourceVisualState.success => consoleGreen,
+            StatusSourceVisualState.failure => consoleError,
+            StatusSourceVisualState.neutral => consoleAmber,
+          }
+        : ready
+        ? consoleGreen
+        : request == null
+        ? consoleAmber
+        : consoleError;
+    final reasons = request?.blockingReasons ?? const <String>[];
+    return Container(
+      key: const ValueKey('report-sync-crt-date-panel'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: consolePanel,
+        border: Border.all(color: consoleDivider),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text('TARGET DATE', style: consoleLabel(12))),
+              const SizedBox(width: 6),
+              Text('YYYY-MM-DD', style: consoleLabel(9, consoleMuted)),
+            ],
+          ),
+          const SizedBox(height: 7),
+          Row(
+            children: [
+              Expanded(
+                child: InkWell(
+                  onTap: _busy ? null : _selectTargetDate,
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    alignment: Alignment.centerLeft,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    decoration: const BoxDecoration(
+                      color: Color(0xff030c06),
+                      border: Border.fromBorderSide(
+                        BorderSide(color: consoleDivider),
+                      ),
+                      borderRadius: BorderRadius.all(Radius.circular(3)),
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        _targetDateController.text.isEmpty
+                            ? '---- -- --'
+                            : _targetDateController.text,
+                        key: const ValueKey('report-sync-crt-date-value'),
+                        style: consoleLabel(22, consolePeak),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              BaseCampAccessKey(
+                key: const ValueKey('report-sync-target-date'),
+                label: 'SELECT TARGET DATE',
+                icon: Icons.calendar_month_outlined,
+                width: 46,
+                visualHeight: 38,
+                selected: true,
+                onPressed: _busy ? null : _selectTargetDate,
+              ).actionableFeedback(enabled: !_busy),
+            ],
+          ),
+          const Divider(height: 22, color: consoleDivider),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  brief ? 'STATUS SOURCE' : 'DEBRIEF SOURCE',
+                  style: consoleLabel(12),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  label,
+                  style: consoleLabel(11, ink),
+                  textAlign: TextAlign.end,
+                ),
+              ),
+            ],
+          ),
+          if (brief && request?.statusSourceExport != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: _StatusSourceResultRow(
+                label: '前日比較',
+                value:
+                    request!
+                        .statusSourceExport!
+                        .source
+                        .previousDayComparison
+                        .previousStatusAvailable
+                    ? 'AVAILABLE'
+                    : 'NOT AVAILABLE',
+                visualState: previousStatusComparisonVisualStateFor(request),
+                fixedCrt: true,
+              ),
+            ),
+          for (final reason
+              in reasons.isNotEmpty ? reasons : [?request?.blockingReason])
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(reason, style: consoleBody.copyWith(fontSize: 12)),
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final dataLink = _usesDataLink(context);
@@ -1046,7 +1174,8 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
       key: ValueKey('report-sync-${widget.exchangeType.stableId}'),
       padding: AppSpacing.cardPadding,
       children: [
-        SectionHeader(
+        _ReportSyncHeading(
+          crt: dataLink,
           icon: _icon(widget.exchangeType),
           title: _title(widget.exchangeType),
         ),
@@ -1064,7 +1193,9 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
         ] else
           _HowToUseCard(exchangeType: widget.exchangeType),
         AppSpacing.gapSM,
-        if (_usesTargetDate)
+        if (dataLink)
+          _crtDatePanel(request, ready)
+        else if (_usesTargetDate)
           OperationCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1137,7 +1268,8 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
           ),
         AppSpacing.gapXL,
         if (!_isImportOnly)
-          const SectionHeader(
+          _ReportSyncHeading(
+            crt: dataLink,
             icon: Icons.upload_file,
             title: 'EXPORT TO CHATGPT',
           ),
@@ -1228,7 +1360,8 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
               _statusSourceGenerated &&
               request?.statusSourceExport != null) ...[
             AppSpacing.gapSM,
-            const SectionHeader(
+            _ReportSyncHeading(
+              crt: dataLink,
               icon: Icons.preview_outlined,
               title: 'STATUS SOURCE PREVIEW',
             ),
@@ -1237,7 +1370,8 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
           ],
         ],
         AppSpacing.gapXL,
-        const SectionHeader(
+        _ReportSyncHeading(
+          crt: dataLink,
           icon: Icons.download_outlined,
           title: 'IMPORT FROM CHATGPT',
         ),
@@ -1262,10 +1396,19 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
                   cursorColor: consoleGreen,
                   decoration: const InputDecoration(
                     labelText: 'PASTE RESPONSE JSON',
+                    floatingLabelBehavior: FloatingLabelBehavior.never,
+                    labelStyle: TextStyle(color: Color(0xffa2c5a0)),
                     hintText: 'Strict JSON response only',
+                    hintStyle: TextStyle(color: Color(0xffa2c5a0)),
                     filled: true,
                     fillColor: Color(0xff030b05),
                     border: OutlineInputBorder(),
+                    enabledBorder: OutlineInputBorder(
+                      borderSide: BorderSide(color: consoleDivider),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderSide: BorderSide(color: consoleGreen),
+                    ),
                   ),
                   onChanged: (_) => _responseEdited(),
                 ).inputFeedback()
@@ -1352,7 +1495,11 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
         ],
         if (_preview != null) ...[
           AppSpacing.gapXL,
-          const SectionHeader(icon: Icons.preview_outlined, title: 'PREVIEW'),
+          _ReportSyncHeading(
+            crt: dataLink,
+            icon: Icons.preview_outlined,
+            title: 'PREVIEW',
+          ),
           AppSpacing.gapSM,
           if (widget.exchangeType == ReportSyncExchangeType.food)
             _FoodPreviewCard(
@@ -1376,7 +1523,11 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
             if (_preview!.message != null) AppSpacing.gapSM,
             Text(
               'IMPORT BLOCKED',
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+              style: TextStyle(
+                color: dataLink
+                    ? consoleError
+                    : Theme.of(context).colorScheme.error,
+              ),
             ),
           ],
           if (_preview!.canApply) ...[
@@ -1408,14 +1559,19 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
               AppSpacing.gapSM,
               Text(
                 _importError!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+                style: TextStyle(
+                  color: dataLink
+                      ? consoleError
+                      : Theme.of(context).colorScheme.error,
+                ),
               ),
             ],
           ],
         ],
         AppSpacing.gapXL,
         if (!_isBriefExchange) ...[
-          const SectionHeader(
+          _ReportSyncHeading(
+            crt: dataLink,
             icon: Icons.receipt_long_outlined,
             title: 'REPORT SYNC RECORD',
           ),
@@ -1447,6 +1603,7 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
       child: dataLink
           ? BaseCampConsole(
               title: 'DATA LINK',
+              themeOverride: _reportSyncCrtTheme,
               instrument: pinnedLink
                   ? Padding(
                       padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
@@ -1460,6 +1617,52 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
   }
 }
 
+ThemeData _reportSyncCrtTheme(ThemeData theme) => theme.copyWith(
+  extensions: [
+    ...theme.extensions.values.where(
+      (value) => value is! OperationSurfaceTheme,
+    ),
+    const OperationSurfaceTheme(
+      useClassicTerminal: true,
+      buttonForegroundColor: consolePeak,
+      buttonDisabledForegroundColor: Color(0xffa2c5a0),
+    ),
+  ],
+  inputDecorationTheme: const InputDecorationThemeData(
+    labelStyle: TextStyle(color: Color(0xffa2c5a0)),
+    hintStyle: TextStyle(color: Color(0xffa2c5a0)),
+  ),
+  textSelectionTheme: const TextSelectionThemeData(
+    cursorColor: consoleGreen,
+    selectionColor: Color(0xff345c36),
+    selectionHandleColor: consoleGreen,
+  ),
+);
+
+class _ReportSyncHeading extends StatelessWidget {
+  const _ReportSyncHeading({
+    required this.crt,
+    required this.icon,
+    required this.title,
+  });
+
+  final bool crt;
+  final IconData icon;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!crt) return SectionHeader(icon: icon, title: title);
+    return Row(
+      children: [
+        Icon(icon, color: consoleGreen, size: 20),
+        const SizedBox(width: 8),
+        Expanded(child: Text(title, style: consoleLabel(11))),
+      ],
+    );
+  }
+}
+
 enum _ExportAction { generate, prompt, source }
 
 enum _ImportActionOutcome { accepted, rejected, cancelled }
@@ -1469,8 +1672,10 @@ class _StatusSourceResultRow extends StatelessWidget {
     required this.label,
     required this.value,
     required this.visualState,
+    this.fixedCrt = false,
   });
 
+  final bool fixedCrt;
   final String label;
   final String value;
   final StatusSourceVisualState visualState;
@@ -1483,10 +1688,16 @@ class _StatusSourceResultRow extends StatelessWidget {
         child: Text(
           value,
           style: TextStyle(
-            color: statusSourceVisualColor(
-              visualState,
-              Theme.of(context).colorScheme,
-            ),
+            color: fixedCrt
+                ? switch (visualState) {
+                    StatusSourceVisualState.success => consoleGreen,
+                    StatusSourceVisualState.failure => consoleError,
+                    StatusSourceVisualState.neutral => consolePeak,
+                  }
+                : statusSourceVisualColor(
+                    visualState,
+                    Theme.of(context).colorScheme,
+                  ),
           ),
         ),
       ),
@@ -1903,9 +2114,10 @@ class _ReportPreviewPanel extends StatelessWidget {
             Expanded(
               child: Text(
                 title,
-                style: Theme.of(
-                  context,
-                ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
               ),
             ),
           ],

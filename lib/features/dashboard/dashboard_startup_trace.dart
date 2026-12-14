@@ -9,6 +9,7 @@ class DashboardStartupTrace with WidgetsBindingObserver {
     required this.renderer,
     required this.dataSources,
     required this.isVisibleRoute,
+    this.onInteractive,
   }) {
     WidgetsBinding.instance.addObserver(this);
   }
@@ -16,6 +17,7 @@ class DashboardStartupTrace with WidgetsBindingObserver {
   final String renderer;
   final Set<String> dataSources;
   final bool Function() isVisibleRoute;
+  final VoidCallback? onInteractive;
   final Set<String> _readySources = {};
   AppPresentationTheme? _presentation;
   bool _frameRecorded = false;
@@ -76,6 +78,7 @@ class DashboardStartupTrace with WidgetsBindingObserver {
       if (_dataRecorded && _navigationReady && !_interactiveRecorded) {
         _interactiveRecorded = true;
         _record('INTERACTIVE_READY', measurement: 'foreground_flutter_frame');
+        onInteractive?.call();
       }
     });
     binding.ensureVisualUpdate();

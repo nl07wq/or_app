@@ -1,6 +1,11 @@
 import 'package:flutter/foundation.dart';
 
-enum FormalRecordKind { dailyBrief, dailyDebrief }
+enum FormalRecordKind {
+  dailyBrief,
+  dailyDebrief,
+  dailyFinalized,
+  periodicReport,
+}
 
 typedef FormalRecordChange = ({
   int revision,
