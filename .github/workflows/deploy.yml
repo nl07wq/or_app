@@ -100,6 +100,21 @@ jobs:
           families = json.loads(manifest.read_text(encoding='utf-8'))
           if any(family['family'] == 'Roboto' for family in families):
               raise SystemExit('Roboto is already registered in FontManifest.json')
+          # On some Flutter toolchains, unused icon families remain full-size
+          # in FontManifest.json even after the used families are subsetted.
+          # CanvasKit eagerly fetches every manifest font. Keep a family as
+          # soon as its name is present anywhere in the compiled application.
+          unused_icon_faces = {
+              'MaterialSymbolsRounded', 'MaterialSymbolsSharp',
+          }
+          families = [
+              family for family in families
+              if not (
+                  family['family'].startswith('packages/material_symbols_icons/')
+                  and family['family'].split('/')[-1] in unused_icon_faces
+                  and family['family'].split('/')[-1].encode('ascii') not in engine
+              )
+          ]
           families.append({'family': 'Roboto', 'fonts': [{'asset': font_asset}]})
           manifest.write_text(json.dumps(families, separators=(',', ':')), encoding='utf-8')
 

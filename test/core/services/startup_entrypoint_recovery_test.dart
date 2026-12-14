@@ -164,6 +164,22 @@ void main() {
     },
   );
 
+  test('web release skips only unused rounded and sharp icon faces', () {
+    final deploy = File('.github/workflows/deploy.yml').readAsStringSync();
+    expect(
+      deploy,
+      contains("'MaterialSymbolsRounded', 'MaterialSymbolsSharp'"),
+    );
+    expect(deploy, isNot(contains("'MaterialSymbolsOutlined'")));
+    expect(
+      deploy,
+      contains(
+        "family['family'].startswith('packages/material_symbols_icons/')",
+      ),
+    );
+    expect(deploy, contains("encode('ascii') not in engine"));
+  });
+
   test('completed runApp timing refreshes the existing diagnostic session', () {
     final mainSource = File('lib/main.dart').readAsStringSync();
     final diagnostics = File(
