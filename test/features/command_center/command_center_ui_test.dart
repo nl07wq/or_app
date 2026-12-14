@@ -1423,87 +1423,6 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('captures Daily Command console entry and scroll content', (
-    tester,
-  ) async {
-    await tester.runAsync(() async {
-      for (final (family, asset) in [
-        ('PressStart2P', 'PressStart2P-Regular.ttf'),
-        ('MPlus1Code', 'MPLUS1Code-wght.ttf'),
-      ]) {
-        await (FontLoader(
-          family,
-        )..addFont(rootBundle.load('assets/fonts/$asset'))).load();
-      }
-    });
-    final settings = DeviceSettingsController.instance;
-    final original = settings.value;
-    addTearDown(() => settings.resetForTesting(original));
-    settings.resetForTesting(
-      const DeviceSettings(
-        ambientProcessingEnabled: false,
-        reducedMotion: ReducedMotionPreference.off,
-      ),
-    );
-    final captureKey = GlobalKey();
-    await _pump(
-      tester,
-      width: 390,
-      height: 844,
-      baseCamp: true,
-      captureKey: captureKey,
-      settle: false,
-    );
-    final console = find.byType(DailyCommandConsole);
-    for (var frame = 0; frame < 12 && console.evaluate().isEmpty; frame++) {
-      await tester.pump();
-    }
-    expect(console, findsOneWidget);
-    await tester.pump();
-    for (var step = 0; step <= 4; step++) {
-      if (step != 0) await tester.pump(const Duration(milliseconds: 100));
-      await expectLater(
-        find.byKey(captureKey),
-        matchesGoldenFile(
-          'goldens/daily_command_console/entry_${step * 100}.png',
-        ),
-      );
-    }
-
-    await tester.scrollUntilVisible(
-      find.text('FINALIZE DAY'),
-      200,
-      scrollable: _dailyCommandScrollable(),
-    );
-    expect(find.text('FINALIZE BLOCKED'), findsOneWidget);
-    await expectLater(
-      find.byKey(captureKey),
-      matchesGoldenFile('goldens/daily_command_console/finalize.png'),
-    );
-
-    await tester.scrollUntilVisible(
-      find.text('BODY CONDITION'),
-      220,
-      scrollable: _dailyCommandScrollable(),
-    );
-    await tester.pumpAndSettle();
-    await expectLater(
-      find.byKey(captureKey),
-      matchesGoldenFile('goldens/daily_command_console/assessment.png'),
-    );
-
-    final position = tester
-        .state<ScrollableState>(_dailyCommandScrollable())
-        .position;
-    position.jumpTo(position.maxScrollExtent);
-    await tester.pump();
-    await expectLater(
-      find.byKey(captureKey),
-      matchesGoldenFile('goldens/daily_command_console/readiness.png'),
-    );
-    expect(tester.takeException(), isNull);
-  });
-
   testWidgets('BASE CAMP COMMAND CENTER route renderer evidence', (
     tester,
   ) async {
@@ -2892,6 +2811,128 @@ void main() {
       }
     });
   }
+  testWidgets(
+    'saved finalization uses the blue control while cycle reports recovery',
+    (tester) async {
+      final date = OperationLocalDate.parse('2026-08-01');
+      final now = DateTime.utc(2026, 8, 1);
+      database.seed(
+        IndexedDbStoreNames.operationState,
+        OperationState.canonicalId,
+        OperationState(
+          operationDate: date,
+          phase: OperationPhase.finalizedPendingBackup,
+          activeAttempt: OperationActiveAttempt(
+            idempotencyKey: 'daily-finalize:${date.value}',
+            targetLocalDate: date,
+            startedAt: now,
+            confirmationId: 'confirmation-1',
+            confirmationDigest: 'digest-1',
+          ),
+          createdAt: now,
+          updatedAt: now,
+        ).toRecord(),
+      );
+      await _pump(tester, width: 390, baseCamp: true);
+      expect(
+        find.bySemanticsLabel(RegExp('CYCLE STATE ERROR')),
+        findsOneWidget,
+      );
+      await tester.scrollUntilVisible(
+        find.text('FINALIZE DAY'),
+        180,
+        scrollable: _dailyCommandScrollable(),
+      );
+      expect(find.text('DAY FINALIZED'), findsOneWidget);
+      expect(
+        tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'FINALIZE DAY'))
+            .onPressed,
+        isNull,
+      );
+    },
+  );
+
+  testWidgets('captures Daily Command console entry and scroll content', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      for (final (family, asset) in [
+        ('PressStart2P', 'PressStart2P-Regular.ttf'),
+        ('MPlus1Code', 'MPLUS1Code-wght.ttf'),
+      ]) {
+        await (FontLoader(
+          family,
+        )..addFont(rootBundle.load('assets/fonts/$asset'))).load();
+      }
+    });
+    final settings = DeviceSettingsController.instance;
+    final original = settings.value;
+    addTearDown(() => settings.resetForTesting(original));
+    settings.resetForTesting(
+      const DeviceSettings(
+        ambientProcessingEnabled: false,
+        reducedMotion: ReducedMotionPreference.off,
+      ),
+    );
+    final captureKey = GlobalKey();
+    await _pump(
+      tester,
+      width: 390,
+      height: 844,
+      baseCamp: true,
+      captureKey: captureKey,
+      settle: false,
+    );
+    final console = find.byType(DailyCommandConsole);
+    for (var frame = 0; frame < 12 && console.evaluate().isEmpty; frame++) {
+      await tester.pump();
+    }
+    expect(console, findsOneWidget);
+    await tester.pump();
+    for (var step = 0; step <= 4; step++) {
+      if (step != 0) await tester.pump(const Duration(milliseconds: 100));
+      await expectLater(
+        find.byKey(captureKey),
+        matchesGoldenFile(
+          'goldens/daily_command_console/entry_${step * 100}.png',
+        ),
+      );
+    }
+
+    await tester.scrollUntilVisible(
+      find.text('FINALIZE DAY'),
+      200,
+      scrollable: _dailyCommandScrollable(),
+    );
+    expect(find.text('FINALIZE BLOCKED'), findsOneWidget);
+    await expectLater(
+      find.byKey(captureKey),
+      matchesGoldenFile('goldens/daily_command_console/finalize.png'),
+    );
+
+    await tester.scrollUntilVisible(
+      find.text('BODY CONDITION'),
+      220,
+      scrollable: _dailyCommandScrollable(),
+    );
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byKey(captureKey),
+      matchesGoldenFile('goldens/daily_command_console/assessment.png'),
+    );
+
+    final position = tester
+        .state<ScrollableState>(_dailyCommandScrollable())
+        .position;
+    position.jumpTo(position.maxScrollExtent);
+    await tester.pump();
+    await expectLater(
+      find.byKey(captureKey),
+      matchesGoldenFile('goldens/daily_command_console/readiness.png'),
+    );
+    expect(tester.takeException(), isNull);
+  });
 }
 
 void _expectBalancedBriefDebriefTabs(WidgetTester tester) {
