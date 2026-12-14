@@ -333,6 +333,10 @@ void main() {
         final dialog = tester.element(find.byType(DatePickerDialog));
         expect(DatePickerTheme.of(dialog).backgroundColor, consolePanel);
         expect(Theme.of(dialog).colorScheme.onPrimary, consolePanel);
+        expect(
+          TextButtonTheme.of(dialog).style?.foregroundColor?.resolve({}),
+          consolePeak,
+        );
         await tester.tap(find.text('Cancel'));
         await tester.pumpAndSettle();
       }

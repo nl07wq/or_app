@@ -635,6 +635,12 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
             headerForegroundColor: consolePeak,
           ),
           dialogTheme: const DialogThemeData(backgroundColor: consolePanel),
+          textButtonTheme: TextButtonThemeData(
+            style: TextButton.styleFrom(
+              foregroundColor: consolePeak,
+              disabledForegroundColor: consoleMuted,
+            ),
+          ),
         ),
       ),
       child: child!,
