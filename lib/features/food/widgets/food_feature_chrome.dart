@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../themes/base_camp/widgets/base_camp_save_terminal.dart';
+
 import '../../../core/widgets/presentation_capabilities.dart';
 
 import '../../../core/widgets/operation_app_bar.dart';
@@ -81,12 +83,14 @@ PreferredSizeWidget foodFeatureAppBar({
   List<Widget>? actions,
   FoodVfdScaleDisplayMode mode = FoodVfdScaleDisplayMode.normal,
   bool automaticallyImplyLeading = false,
+  bool saveFeedback = false,
 }) => _FoodFeatureAppBar(
   title: title,
   leading: leading,
   actions: actions,
   mode: mode,
   automaticallyImplyLeading: automaticallyImplyLeading,
+  saveFeedback: saveFeedback,
 );
 
 class _FoodFeatureAppBar extends StatelessWidget
@@ -97,6 +101,7 @@ class _FoodFeatureAppBar extends StatelessWidget
     required this.actions,
     required this.mode,
     required this.automaticallyImplyLeading,
+    required this.saveFeedback,
   });
 
   final String title;
@@ -104,6 +109,7 @@ class _FoodFeatureAppBar extends StatelessWidget
   final List<Widget>? actions;
   final FoodVfdScaleDisplayMode mode;
   final bool automaticallyImplyLeading;
+  final bool saveFeedback;
 
   @override
   Size get preferredSize => const Size.fromHeight(kToolbarHeight);
@@ -121,7 +127,13 @@ class _FoodFeatureAppBar extends StatelessWidget
       surfaceTintColor: Colors.transparent,
       scrolledUnderElevation: 0,
       title: baseCamp || PresentationCapabilities.staticAppBarOf(context)
-          ? Text(title)
+          ? (saveFeedback
+                ? baseCampSaveTitle(
+                    context,
+                    BaseCampSaveModule.food,
+                    Text(title),
+                  )
+                : Text(title))
           : FoodVfdScaleDisplayTitle(label: title, mode: mode),
     );
   }

@@ -12,6 +12,8 @@ import 'package:or_app/features/themes/base_camp/base_camp_dashboard_page.dart'
     show BaseCampLcdGrainPainter;
 import 'package:or_app/features/themes/base_camp/base_camp_facility_assets.dart';
 
+import 'widgets/base_camp_save_terminal.dart';
+
 export 'base_camp_facility_assets.dart'
     show
         baseCampActivityEntryAsset,
@@ -46,7 +48,29 @@ class BaseCampFacilityEntryPage extends StatelessWidget {
         foregroundColor: const Color(0xffe8e2c9),
         surfaceTintColor: Colors.transparent,
         titleSpacing: 16,
-        title: Text(title),
+        title: switch (title) {
+          'STATUS' => baseCampSaveTitle(
+            context,
+            BaseCampSaveModule.status,
+            Text(title),
+          ),
+          'ACTIVITY' => baseCampSaveTitle(
+            context,
+            BaseCampSaveModule.activity,
+            Text(title),
+          ),
+          'FOOD' => baseCampSaveTitle(
+            context,
+            BaseCampSaveModule.food,
+            Text(title),
+          ),
+          'TRAINING' => baseCampSaveTitle(
+            context,
+            BaseCampSaveModule.training,
+            Text(title),
+          ),
+          _ => Text(title),
+        },
       ),
       body: LayoutBuilder(
         builder: (context, constraints) {

@@ -44,6 +44,7 @@ class MorningSubmitService {
     required String memo,
     OperationDateService? operationDateService,
     String? operationLocalDate,
+    void Function()? onVerifying,
   }) async {
     // 必須入力チェック
 
@@ -170,6 +171,7 @@ class MorningSubmitService {
       final date = DateTime.parse(morningData.date);
       await DailyLogMutationGuard.assertDateMutable(date);
       await MorningRepository.update(morningData);
+      onVerifying?.call();
       final records = await MorningRepository.getAll();
       final localDate = morningData.date.substring(0, 10);
       final readBack = records.where(

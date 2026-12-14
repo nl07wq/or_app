@@ -610,6 +610,7 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
     return FoodFeatureScaffold(
       appBar: foodFeatureAppBar(
         title: 'FOOD RECORD',
+        saveFeedback: true,
         leading: Navigator.canPop(context)
             ? (PresentationCapabilities.staticAppBarOf(context)
                   ? const ClassicBackButton()

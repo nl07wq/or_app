@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../themes/base_camp/widgets/base_camp_save_terminal.dart';
+
 import '../themes/base_camp/base_camp_presentation.dart';
 import '../themes/base_camp/base_camp_retro_terminal.dart';
 import '../themes/base_camp/widgets/base_camp_operation_panel.dart';
@@ -331,6 +333,10 @@ class _ActivityEntryPageState extends State<ActivityEntryPage> {
       return;
     }
 
+    final save = BaseCampSaveOperation.begin(
+      context,
+      BaseCampSaveModule.activity,
+    );
     setState(() => _isBusy = true);
     final initial = _formalData!;
     final bowelMovement = _usesDigestiveEvents
@@ -353,15 +359,18 @@ class _ActivityEntryPageState extends State<ActivityEntryPage> {
     try {
       await saveActivity(updated);
     } on ConfirmedDailyLogException catch (error) {
+      save?.fail();
       if (mounted) {
         showConfirmedLogMessage(context, error);
         _showActivitySaveFailure(error.toString());
       }
       return;
     } on ArgumentError {
+      save?.fail();
       _showActivitySaveFailure('正式歩数は0以上で入力してください');
       return;
     } catch (_) {
+      save?.fail();
       if (mounted) _showActivitySaveFailure('ACTIVITYの保存に失敗しました');
       return;
     } finally {
@@ -370,7 +379,8 @@ class _ActivityEntryPageState extends State<ActivityEntryPage> {
 
     if (!mounted) return;
     ActionableFeedbackRegion.resolveDeferred(ActionableFeedbackResult.accepted);
-    FoodSavedFloatingHud.showFor(context, label: 'ACTIVITY');
+    save?.complete();
+    if (save == null) FoodSavedFloatingHud.showFor(context, label: 'ACTIVITY');
     if (widget.returnAfterSave) {
       Navigator.pop(context, true);
     } else {
@@ -384,12 +394,17 @@ class _ActivityEntryPageState extends State<ActivityEntryPage> {
       _showActivityDraftFailure('一時保存に失敗しました');
       return;
     }
+    final save = BaseCampSaveOperation.begin(
+      context,
+      BaseCampSaveModule.activity,
+    );
     setState(() => _isBusy = true);
     try {
       PersistenceAccess.requireWrite('activityDraft.save');
       await DailyLogMutationGuard.assertDateMutable(_date);
       final draft = _buildDraft();
       await AppRepositoryRegistry.container.activityDrafts.save(draft);
+      save?.verifying();
       final stored = await AppRepositoryRegistry.container.activityDrafts
           .findByDate(_date);
       if (!mounted) return;
@@ -397,8 +412,12 @@ class _ActivityEntryPageState extends State<ActivityEntryPage> {
       ActionableFeedbackRegion.resolveDeferred(
         ActionableFeedbackResult.accepted,
       );
-      FoodSavedFloatingHud.showFor(context, label: 'ACTIVITY DRAFT');
+      save?.complete();
+      if (save == null) {
+        FoodSavedFloatingHud.showFor(context, label: 'ACTIVITY DRAFT');
+      }
     } catch (_) {
+      save?.fail();
       if (mounted) _showActivityDraftFailure('一時保存に失敗しました');
     } finally {
       if (mounted) setState(() => _isBusy = false);
@@ -417,12 +436,17 @@ class _ActivityEntryPageState extends State<ActivityEntryPage> {
       return;
     }
 
+    final save = BaseCampSaveOperation.begin(
+      context,
+      BaseCampSaveModule.activity,
+    );
     setState(() => _isBusy = true);
     try {
       PersistenceAccess.requireWrite('activityDraft.finalize');
       await DailyLogMutationGuard.assertDateMutable(_date);
       final repository = AppRepositoryRegistry.container.activityDrafts;
       await repository.save(_buildDraft());
+      save?.verifying();
       final storedDraft = await repository.findByDate(_date);
       if (storedDraft == null) {
         throw StateError('Saved ACTIVITY Draft could not be reloaded.');
@@ -442,14 +466,19 @@ class _ActivityEntryPageState extends State<ActivityEntryPage> {
       ActionableFeedbackRegion.resolveDeferred(
         ActionableFeedbackResult.accepted,
       );
-      FoodSavedFloatingHud.showFor(context, label: 'ACTIVITY');
+      save?.complete();
+      if (save == null) {
+        FoodSavedFloatingHud.showFor(context, label: 'ACTIVITY');
+      }
       Navigator.popUntil(context, ModalRoute.withName(AppRoutes.activity));
     } on ConfirmedDailyLogException catch (error) {
+      save?.fail();
       if (mounted) {
         showConfirmedLogMessage(context, error);
         _showActivitySaveFailure(error.toString());
       }
     } catch (_) {
+      save?.fail();
       if (mounted) {
         _showActivitySaveFailure('${_formatDate(_date)}のActivity記録を確定できませんでした');
       }
@@ -710,7 +739,11 @@ class _ActivityEntryPageState extends State<ActivityEntryPage> {
                     : const ActivityMechanicalBackButton())
               : null,
           title: baseCamp || PresentationCapabilities.staticAppBarOf(context)
-              ? const Text('ACTIVITY ENTRY')
+              ? baseCampSaveTitle(
+                  context,
+                  BaseCampSaveModule.activity,
+                  const Text('ACTIVITY ENTRY'),
+                )
               : const ActivityMechanicalCounterTitle(
                   mode: ActivityMechanicalCounterMode.entry,
                 ),

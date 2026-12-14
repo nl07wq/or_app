@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../themes/base_camp/widgets/base_camp_save_terminal.dart';
+import '../themes/base_camp/base_camp_presentation.dart';
 
 import 'package:or_app/core/widgets/global_touch_ripple.dart';
 
@@ -79,7 +81,13 @@ class _TrainingHistoryPageState extends State<TrainingHistoryPage> {
                   ? const ClassicBackButton()
                   : const TrainingLedBackButton())
             : null,
-        title: PresentationCapabilities.staticAppBarOf(context)
+        title: BaseCampPresentation.isActive(context)
+            ? baseCampSaveTitle(
+                context,
+                BaseCampSaveModule.training,
+                const TrainingDotMatrixTitle(title: 'TRAINING RECORD'),
+              )
+            : PresentationCapabilities.staticAppBarOf(context)
             ? const Text('TRAINING RECORD')
             : const TrainingDotMatrixTitle(title: 'TRAINING RECORD'),
       ),

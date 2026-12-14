@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../themes/base_camp/widgets/base_camp_save_terminal.dart';
+
 import '../themes/base_camp/base_camp_presentation.dart';
 import '../themes/base_camp/base_camp_retro_terminal.dart';
 import '../themes/base_camp/widgets/base_camp_operation_panel.dart';
@@ -433,7 +435,11 @@ class _MorningFactPageState extends State<MorningFactPage> {
                     : const StatusCrtBackButton())
               : null,
           title: baseCamp || PresentationCapabilities.staticAppBarOf(context)
-              ? const Text('STATUS ENTRY')
+              ? baseCampSaveTitle(
+                  context,
+                  BaseCampSaveModule.status,
+                  const Text('STATUS ENTRY'),
+                )
               : const StatusCrtMonitorTitle(mode: StatusCrtMonitorMode.entry),
         ),
         ambient: (_) => baseCamp
@@ -539,9 +545,14 @@ class _MorningFactPageState extends State<MorningFactPage> {
                             : () async {
                                 if (_submitting) return;
                                 setState(() => _submitting = true);
+                                final save = BaseCampSaveOperation.begin(
+                                  context,
+                                  BaseCampSaveModule.status,
+                                );
                                 String? error;
                                 try {
                                   error = await MorningSubmitService.submit(
+                                    onVerifying: save?.verifying,
                                     existingData: widget.data,
                                     workType: selectedWorkType,
                                     weightText: weightController.text,
@@ -560,6 +571,7 @@ class _MorningFactPageState extends State<MorningFactPage> {
                                   if (!context.mounted) return;
 
                                   if (error != null) {
+                                    save?.fail();
                                     if (mounted) {
                                       setState(() => _submitting = false);
                                     }
@@ -570,13 +582,16 @@ class _MorningFactPageState extends State<MorningFactPage> {
                                   // Use the established bottom confirmation surface for
                                   // both a new STATUS record and a verified update. The
                                   // messenger survives the following route hand-off.
-                                  FoodSavedFloatingHud.showFor(
-                                    context,
-                                    label: 'STATUS',
-                                    successLabel: widget.isEdit
-                                        ? 'UPDATED'
-                                        : 'SAVED',
-                                  );
+                                  save?.complete();
+                                  if (save == null) {
+                                    FoodSavedFloatingHud.showFor(
+                                      context,
+                                      label: 'STATUS',
+                                      successLabel: widget.isEdit
+                                          ? 'UPDATED'
+                                          : 'SAVED',
+                                    );
+                                  }
 
                                   if (!widget.isEdit &&
                                       _operationLocalDate ==
@@ -602,12 +617,14 @@ class _MorningFactPageState extends State<MorningFactPage> {
                                 } on ConfirmedDailyLogException catch (
                                   exception
                                 ) {
+                                  save?.fail();
                                   if (context.mounted) {
                                     setState(() => _submitting = false);
                                     showConfirmedLogMessage(context, exception);
                                   }
                                   return;
                                 } catch (_) {
+                                  save?.fail();
                                   if (context.mounted) {
                                     setState(() => _submitting = false);
                                     _showError('Operation Dateを取得できませんでした。');

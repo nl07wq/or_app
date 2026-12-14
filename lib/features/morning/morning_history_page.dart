@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../themes/base_camp/widgets/base_camp_save_terminal.dart';
 
 import '../themes/base_camp/base_camp_presentation.dart';
 import '../themes/base_camp/base_camp_retro_terminal.dart';
@@ -101,7 +102,11 @@ class _MorningHistoryPageState extends State<MorningHistoryPage> {
                     : const StatusCrtBackButton())
               : null,
           title: baseCamp || PresentationCapabilities.staticAppBarOf(context)
-              ? const Text('STATUS RECORD')
+              ? baseCampSaveTitle(
+                  context,
+                  BaseCampSaveModule.status,
+                  const Text('STATUS RECORD'),
+                )
               : const StatusCrtMonitorTitle(title: 'STATUS RECORD'),
         ),
         ambient: (_) => baseCamp

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:or_app/features/themes/base_camp/widgets/base_camp_crt.dart';
 import 'package:or_app/core/services/device_settings_controller.dart';
 import 'package:or_app/core/state/app_initialization_state.dart';
 import 'package:or_app/core/widgets/boot_sequence.dart';
@@ -316,15 +317,10 @@ void main() {
     );
 
     expect(released, isTrue);
-    final housing = tester.widget<Opacity>(
-      find
-          .ancestor(
-            of: find.byKey(const ValueKey('base-camp-boot-housing')),
-            matching: find.byType(Opacity),
-          )
-          .first,
+    final crt = tester.widget<BaseCampBootCrt>(
+      find.byKey(const ValueKey('base-camp-boot-crt')),
     );
-    expect(housing.opacity, 1);
+    expect(crt.elapsedMs, 400);
     initialization.dispose();
   });
 

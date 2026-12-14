@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
+import '../themes/base_camp/widgets/base_camp_save_terminal.dart';
 import 'services/training_master_identity.dart';
 import '../../core/widgets/presentation_capabilities.dart';
 
@@ -166,6 +168,10 @@ class _TrainingEntryPageState extends State<TrainingEntryPage> {
 
   Future<void> _save() async {
     if (_isSaving || _hasSaved) return;
+    final save = BaseCampSaveOperation.begin(
+      context,
+      BaseCampSaveModule.training,
+    );
     setState(() => _isSaving = true);
     var saved = false;
     final previousEnd = _form.endTime;
@@ -203,6 +209,7 @@ class _TrainingEntryPageState extends State<TrainingEntryPage> {
       _hasSaved = true;
       saved = true;
     } on TrainingV2FormValidationException catch (error) {
+      save?.fail();
       _form.restoreDraftTimes(startTime: _form.startTime, endTime: previousEnd);
       _form.isPaused = previousPaused;
       _showError(error.message);
@@ -210,6 +217,7 @@ class _TrainingEntryPageState extends State<TrainingEntryPage> {
         ActionableFeedbackResult.unavailable,
       );
     } on ConfirmedDailyLogException catch (error) {
+      save?.fail();
       _form.restoreDraftTimes(startTime: _form.startTime, endTime: previousEnd);
       _form.isPaused = previousPaused;
       if (mounted) showConfirmedLogMessage(context, error);
@@ -217,6 +225,7 @@ class _TrainingEntryPageState extends State<TrainingEntryPage> {
         ActionableFeedbackResult.unavailable,
       );
     } catch (_) {
+      save?.fail();
       _form.restoreDraftTimes(startTime: _form.startTime, endTime: previousEnd);
       _form.isPaused = previousPaused;
       _draftWritesEnabled = true;
@@ -236,11 +245,14 @@ class _TrainingEntryPageState extends State<TrainingEntryPage> {
     }
     if (!saved || !mounted) return;
     ActionableFeedbackRegion.resolveDeferred(ActionableFeedbackResult.accepted);
-    FoodSavedFloatingHud.showFor(
-      context,
-      label: 'TRAINING',
-      successLabel: _isEditing ? 'UPDATED' : 'SAVED',
-    );
+    save?.complete();
+    if (save == null) {
+      FoodSavedFloatingHud.showFor(
+        context,
+        label: 'TRAINING',
+        successLabel: _isEditing ? 'UPDATED' : 'SAVED',
+      );
+    }
     final createReport = await showBaseCampOperationConfirmation(
       context,
       title: 'TRAINING REPORT',
@@ -549,7 +561,14 @@ class _TrainingEntryPageState extends State<TrainingEntryPage> {
       child: TrainingKineticScaffold(
         appBar: operationAppBar(
           context,
-          title: classic ? const Text('TRAINING') : null,
+          title: classic
+              ? const Text('TRAINING')
+              : baseCamp
+              ? const BaseCampSaveTerminal(
+                  module: BaseCampSaveModule.training,
+                  title: SizedBox.shrink(),
+                )
+              : null,
           leading: Navigator.canPop(context)
               ? (classic
                     ? const ClassicBackButton()
@@ -577,7 +596,11 @@ class _TrainingEntryPageState extends State<TrainingEntryPage> {
                   child: IgnorePointer(
                     child: Center(
                       child: baseCamp
-                          ? const Text('TRAINING')
+                          ? const BaseCampSaveTerminal(
+                              module: BaseCampSaveModule.training,
+                              title: Text('TRAINING'),
+                              idleOnly: true,
+                            )
                           : _TrainingAppBarTitle(
                               state: presentationState,
                               animateArrival:

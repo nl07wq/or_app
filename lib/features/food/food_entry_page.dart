@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../themes/base_camp/widgets/base_camp_save_terminal.dart';
+
 import '../../core/widgets/presentation_capabilities.dart';
 
 import '../../core/widgets/operation_app_bar.dart';
@@ -76,12 +78,15 @@ class _FoodEntryPageState extends State<FoodEntryPage> {
   Future<bool> save(MealData data) async {
     final localDate = _localDate;
     if (localDate == null) return false;
+    final save = BaseCampSaveOperation.begin(context, BaseCampSaveModule.food);
     try {
       await FoodSubmitService.save(data, operationLocalDate: localDate);
     } on ConfirmedDailyLogException catch (error) {
+      save?.fail();
       if (mounted) showConfirmedLogMessage(context, error);
       return false;
     } catch (_) {
+      save?.fail();
       if (mounted) {
         FoodSavedFloatingHud.showFor(
           context,
@@ -95,10 +100,13 @@ class _FoodEntryPageState extends State<FoodEntryPage> {
 
     if (!mounted) return true;
 
-    FoodSavedFloatingHud.showFor(
-      context,
-      label: data.isWaterEntry ? 'WATER' : 'MEAL',
-    );
+    save?.complete();
+    if (save == null) {
+      FoodSavedFloatingHud.showFor(
+        context,
+        label: data.isWaterEntry ? 'WATER' : 'MEAL',
+      );
+    }
 
     _returnToFood();
     return true;
@@ -114,6 +122,7 @@ class _FoodEntryPageState extends State<FoodEntryPage> {
     if (localDate == null || catalogSources.length != data.items.length) {
       return false;
     }
+    final save = BaseCampSaveOperation.begin(context, BaseCampSaveModule.food);
     try {
       await DailyLogMutationGuard.assertDateMutable(DateTime.parse(localDate));
       final timestamp = DateTime.now().toUtc();
@@ -131,16 +140,19 @@ class _FoodEntryPageState extends State<FoodEntryPage> {
       );
       await refreshFoodSummary(localDate: localDate);
     } on ConfirmedDailyLogException catch (error) {
+      save?.fail();
       if (mounted) showConfirmedLogMessage(context, error);
       return false;
     } catch (_) {
+      save?.fail();
       if (mounted) {
         FoodSavedFloatingHud.showFor(context, label: 'MEAL', failed: true);
       }
       return false;
     }
     if (!mounted) return true;
-    FoodSavedFloatingHud.show(context);
+    save?.complete();
+    if (save == null) FoodSavedFloatingHud.show(context);
     _returnToFood();
     return true;
   }
@@ -151,6 +163,7 @@ class _FoodEntryPageState extends State<FoodEntryPage> {
         sources.catalogSources.length != data.items.length) {
       return false;
     }
+    final save = BaseCampSaveOperation.begin(context, BaseCampSaveModule.food);
     try {
       await DailyLogMutationGuard.assertDateMutable(DateTime.parse(localDate));
       final timestamp = DateTime.now().toUtc();
@@ -168,16 +181,19 @@ class _FoodEntryPageState extends State<FoodEntryPage> {
       );
       await refreshFoodSummary(localDate: localDate);
     } on ConfirmedDailyLogException catch (error) {
+      save?.fail();
       if (mounted) showConfirmedLogMessage(context, error);
       return false;
     } catch (_) {
+      save?.fail();
       if (mounted) {
         FoodSavedFloatingHud.showFor(context, label: 'MEAL', failed: true);
       }
       return false;
     }
     if (!mounted) return true;
-    FoodSavedFloatingHud.show(context);
+    save?.complete();
+    if (save == null) FoodSavedFloatingHud.show(context);
     _returnToFood();
     return true;
   }
@@ -209,7 +225,11 @@ class _FoodEntryPageState extends State<FoodEntryPage> {
                   leading: Navigator.canPop(context)
                       ? const FoodVfdBackButton()
                       : null,
-                  title: const Text('FOOD ENTRY'),
+                  title: baseCampSaveTitle(
+                    context,
+                    BaseCampSaveModule.food,
+                    const Text('FOOD ENTRY'),
+                  ),
                 )
               : foodFeatureAppBar(
                   title: 'FOOD ENTRY',

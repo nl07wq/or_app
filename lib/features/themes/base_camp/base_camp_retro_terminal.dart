@@ -130,11 +130,13 @@ class BaseCampLcdSurface extends StatelessWidget {
     required this.palette,
     required this.child,
     this.padding = EdgeInsets.zero,
+    this.displayBuilder,
   });
 
   final BaseCampTerminalPalette palette;
   final Widget child;
   final EdgeInsetsGeometry padding;
+  final Widget Function(Widget content)? displayBuilder;
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
@@ -148,24 +150,26 @@ class BaseCampLcdSurface extends StatelessWidget {
       padding: const EdgeInsets.all(3),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(5),
-        child: Stack(
-          fit: StackFit.passthrough,
-          children: <Widget>[
-            Positioned.fill(child: ColoredBox(color: palette.background)),
-            Padding(padding: padding, child: child),
-            Positioned.fill(
-              child: IgnorePointer(
-                child: CustomPaint(
-                  key: const ValueKey('base-camp-terminal-lcd-grid'),
-                  painter: BaseCampLcdGrainPainter(
-                    negative: palette.negative,
-                    alpha: .08,
+        child:
+            displayBuilder?.call(Padding(padding: padding, child: child)) ??
+            Stack(
+              fit: StackFit.passthrough,
+              children: <Widget>[
+                Positioned.fill(child: ColoredBox(color: palette.background)),
+                Padding(padding: padding, child: child),
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: CustomPaint(
+                      key: const ValueKey('base-camp-terminal-lcd-grid'),
+                      painter: BaseCampLcdGrainPainter(
+                        negative: palette.negative,
+                        alpha: .08,
+                      ),
+                    ),
                   ),
                 ),
-              ),
+              ],
             ),
-          ],
-        ),
       ),
     ),
   );

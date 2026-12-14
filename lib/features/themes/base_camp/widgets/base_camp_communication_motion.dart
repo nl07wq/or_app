@@ -1,10 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../../core/widgets/presentation_capabilities.dart';
 import '../base_camp_dashboard_page.dart' show BaseCampLcdGrainPainter;
+import 'base_camp_crt.dart';
 
 enum BaseCampCommunicationKind {
   dailyBrief,
@@ -228,7 +230,52 @@ class BaseCampCommunicationMotion extends StatefulWidget {
 }
 
 class _BaseCampCommunicationMotionState
-    extends State<BaseCampCommunicationMotion> {
+    extends State<BaseCampCommunicationMotion>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  late final Ticker _crtTicker;
+  int _crtElapsed = 0;
+  int _crtOffset = 0;
+  bool _foreground = true;
+  bool _showMotion = false;
+
+  bool get _crt => switch (widget.kind) {
+    BaseCampCommunicationKind.dailyBrief ||
+    BaseCampCommunicationKind.dailyDebrief ||
+    BaseCampCommunicationKind.backup => true,
+    _ => false,
+  };
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _showMotion =
+        TickerMode.valuesOf(context).enabled &&
+        !MediaQuery.disableAnimationsOf(context) &&
+        !MediaQuery.of(context).accessibleNavigation;
+    _syncCrt();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    _syncCrt();
+  }
+
+  void _syncCrt() {
+    if (_crt &&
+        _foreground &&
+        _showMotion &&
+        (widget.phase == BaseCampCommunicationPhase.running ||
+            _crtElapsed < 200)) {
+      if (!_crtTicker.isActive) {
+        _crtOffset = _crtElapsed;
+        _crtTicker.start();
+      }
+    } else {
+      _crtTicker.stop();
+    }
+  }
+
   Timer? _connectingTimer;
   Timer? _transferTimer;
   int _frame = 0;
@@ -237,6 +284,19 @@ class _BaseCampCommunicationMotionState
   @override
   void initState() {
     super.initState();
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _foreground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
+    WidgetsBinding.instance.addObserver(this);
+    _crtTicker = createTicker((time) {
+      final elapsed = _crtOffset + time.inMilliseconds;
+      // Positions advance every 50 ms, while 40/80/120 ms trail
+      // samples move between those steps at multiples of ten.
+      final visualTime = elapsed ~/ 10 * 10;
+      if (visualTime != _crtElapsed) {
+        setState(() => _crtElapsed = visualTime);
+      }
+      _syncCrt();
+    });
     _syncTimer();
   }
 
@@ -244,7 +304,10 @@ class _BaseCampCommunicationMotionState
   void didUpdateWidget(BaseCampCommunicationMotion oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.phase != widget.phase || oldWidget.kind != widget.kind) {
+      _crtTicker.stop();
+      _crtElapsed = 0;
       _syncTimer();
+      _syncCrt();
     }
   }
 
@@ -258,6 +321,7 @@ class _BaseCampCommunicationMotionState
     }
     _connecting = true;
     _frame = 0;
+    if (_crt) return;
     _connectingTimer = Timer(baseCampCommunicationConnectingDuration, () {
       if (!mounted || widget.phase == BaseCampCommunicationPhase.success) {
         return;
@@ -279,19 +343,48 @@ class _BaseCampCommunicationMotionState
   void dispose() {
     _connectingTimer?.cancel();
     _transferTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    _crtTicker.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    const phosphor = Color(0xffb8cf72);
+    final phosphor = _crt ? BaseCampCrt.phosphor : const Color(0xffb8cf72);
     const housing = Color(0xff171d13);
     const frame = Color(0xff6e7b4c);
-    const lcd = Color(0xff232d1b);
+    final lcd = _crt ? BaseCampCrt.background : const Color(0xff232d1b);
     final complete = widget.phase == BaseCampCommunicationPhase.success;
-    final status = _connecting && !complete
+    final connecting = _crt
+        ? !complete && _showMotion && _crtElapsed < 300
+        : _connecting;
+    final transfer = _crtElapsed - 300;
+    final frameNumber = _crt
+        ? complete
+              ? 4
+              : !_showMotion || connecting
+              ? 0
+              : (transfer ~/ 200) % 4
+        : _frame;
+    final status = connecting && !complete
         ? 'CONNECTING...'
         : baseCampCommunicationStatus(widget.kind, widget.phase);
+    final visible = _crt && _showMotion;
+    final reveal = visible && !complete
+        ? BaseCampCrt.reveal(_crtElapsed, 200)
+        : 1.0;
+    final textAge = complete || connecting ? _crtElapsed : transfer;
+    final textSegment = connecting ? 300 : 1200;
+    final text = visible && !complete
+        ? status.characters
+              .take(
+                ((status.characters.length + textSegment ~/ 50 - 1) ~/
+                            (textSegment ~/ 50))
+                        .clamp(2, status.length) *
+                    (textAge ~/ 50),
+              )
+              .toString()
+        : status;
 
     return Material(
       color: const Color(0xe6080b07),
@@ -346,7 +439,7 @@ class _BaseCampCommunicationMotionState
                                         'base-camp-communication-title',
                                       ),
                                       textAlign: TextAlign.center,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         color: phosphor,
                                         fontFamily: 'PressStart2P',
                                         fontSize: 12,
@@ -357,7 +450,7 @@ class _BaseCampCommunicationMotionState
                                     const SizedBox(height: 18),
                                     SizedBox(
                                       key: ValueKey(
-                                        'base-camp-communication-frame-$_frame',
+                                        'base-camp-communication-frame-$frameNumber',
                                       ),
                                       height: 64,
                                       width: double.infinity,
@@ -365,16 +458,25 @@ class _BaseCampCommunicationMotionState
                                         kind: widget.kind,
                                         activeArrowCount: complete
                                             ? 3
-                                            : _connecting
-                                            ? 0
-                                            : _frame,
+                                            : frameNumber,
                                         complete: complete,
+                                        reveal: reveal,
+                                        elapsed:
+                                            visible && !complete && !connecting
+                                            ? transfer
+                                            : null,
                                       ),
                                     ),
                                     const SizedBox(height: 16),
                                     _CommunicationStatusStrip(
                                       complete: complete,
                                       status: status,
+                                      visibleText: text,
+                                      highlight:
+                                          visible &&
+                                          complete &&
+                                          _crtElapsed < 200,
+                                      crt: _crt,
                                     ),
                                     const SizedBox(height: 12),
                                     SizedBox(
@@ -393,14 +495,18 @@ class _BaseCampCommunicationMotionState
                                   ],
                                 ),
                               ),
-                              const Positioned.fill(
+                              Positioned.fill(
                                 child: IgnorePointer(
-                                  key: ValueKey(
+                                  key: const ValueKey(
                                     'base-camp-communication-lcd-grid',
                                   ),
-                                  child: CustomPaint(
-                                    painter: BaseCampLcdGrainPainter(
-                                      negative: true,
+                                  child: RepaintBoundary(
+                                    child: CustomPaint(
+                                      painter: _crt
+                                          ? const BaseCampCrtScanlines()
+                                          : const BaseCampLcdGrainPainter(
+                                              negative: true,
+                                            ),
                                     ),
                                   ),
                                 ),
@@ -426,55 +532,126 @@ class _CommunicationTransferDisplay extends StatelessWidget {
     required this.kind,
     required this.activeArrowCount,
     required this.complete,
+    required this.reveal,
+    this.elapsed,
   });
 
   final BaseCampCommunicationKind kind;
   final int activeArrowCount;
   final bool complete;
+  final double reveal;
+  final int? elapsed;
 
   @override
-  Widget build(BuildContext context) => Row(
-    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-    children: [
-      _CommunicationSvg(
-        key: const ValueKey('base-camp-communication-source'),
-        asset: baseCampCommunicationSourceAsset(kind),
-        size: 64,
-      ),
-      Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var index = 0; index < 3; index++) ...[
-            if (index > 0) const SizedBox(width: 6),
+  Widget build(BuildContext context) => ClipRect(
+    clipper: _TransferReveal(reveal),
+    child: Stack(
+      fit: StackFit.expand,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            _CommunicationSvg(
+              key: const ValueKey('base-camp-communication-source'),
+              asset: baseCampCommunicationSourceAsset(kind),
+              size: 64,
+            ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var index = 0; index < 3; index++) ...[
+                  if (index > 0) const SizedBox(width: 6),
+                  _CommunicationSvgSwitch(
+                    switchKey: 'base-camp-communication-arrow-$index',
+                    idleAsset: baseCampCommunicationArrowIdleAsset,
+                    activeAsset: baseCampCommunicationArrowActiveAsset,
+                    active: index < activeArrowCount,
+                    size: 20,
+                  ),
+                ],
+              ],
+            ),
             _CommunicationSvgSwitch(
-              switchKey: 'base-camp-communication-arrow-$index',
-              idleAsset: baseCampCommunicationArrowIdleAsset,
-              activeAsset: baseCampCommunicationArrowActiveAsset,
-              active: index < activeArrowCount,
-              size: 20,
+              switchKey: 'base-camp-communication-destination',
+              idleAsset: baseCampCommunicationDestinationIdleAsset(kind),
+              activeAsset: baseCampCommunicationDestinationCompleteAsset(kind),
+              active: complete,
+              size: 64,
             ),
           ],
-        ],
-      ),
-      _CommunicationSvgSwitch(
-        switchKey: 'base-camp-communication-destination',
-        idleAsset: baseCampCommunicationDestinationIdleAsset(kind),
-        activeAsset: baseCampCommunicationDestinationCompleteAsset(kind),
-        active: complete,
-        size: 64,
-      ),
-    ],
+        ),
+        if (elapsed case final int time)
+          Positioned.fill(
+            left: 64,
+            right: 64,
+            child: IgnorePointer(
+              child: RepaintBoundary(
+                child: CustomPaint(painter: _TransferPackets(time)),
+              ),
+            ),
+          ),
+      ],
+    ),
   );
+}
+
+class _TransferReveal extends CustomClipper<Rect> {
+  const _TransferReveal(this.fraction);
+  final double fraction;
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTWH(0, 0, size.width, size.height * fraction);
+
+  @override
+  bool shouldReclip(_TransferReveal oldClipper) =>
+      fraction != oldClipper.fraction;
+}
+
+class _TransferPackets extends CustomPainter {
+  const _TransferPackets(this.elapsed);
+  final int elapsed;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    for (var j = 0; j < 6; j++) {
+      Rect at(int ms) {
+        final u = (ms ~/ 50 * 50 + j * 200) % 1200 / 1200;
+        return Rect.fromLTWH(
+          (size.width * u - 2).roundToDouble(),
+          (size.height / 2 - 2).roundToDouble(),
+          4,
+          4,
+        );
+      }
+
+      BaseCampCrt.trail(canvas, elapsed, at);
+      BaseCampCrt.pixel(canvas, at(elapsed));
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_TransferPackets oldDelegate) =>
+      elapsed != oldDelegate.elapsed;
 }
 
 class _CommunicationStatusStrip extends StatelessWidget {
   const _CommunicationStatusStrip({
     required this.complete,
     required this.status,
+    required this.visibleText,
+    required this.highlight,
+    required this.crt,
   });
 
   final bool complete;
   final String status;
+  final String visibleText;
+  final bool highlight;
+  final bool crt;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -495,12 +672,25 @@ class _CommunicationStatusStrip extends StatelessWidget {
                 active: complete,
               ),
               Center(
-                child: Text(
-                  status,
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(text: visibleText),
+                      TextSpan(
+                        text: status.substring(visibleText.length),
+                        style: const TextStyle(color: Colors.transparent),
+                      ),
+                    ],
+                  ),
+                  semanticsLabel: status,
                   key: const ValueKey('base-camp-communication-status'),
                   style: TextStyle(
-                    color: complete
+                    color: highlight
+                        ? BaseCampCrt.highlight
+                        : complete
                         ? const Color(0xff17251a)
+                        : crt
+                        ? BaseCampCrt.phosphor
                         : const Color(0xffb8cf72),
                     fontFamily: 'PressStart2P',
                     fontSize: 10,

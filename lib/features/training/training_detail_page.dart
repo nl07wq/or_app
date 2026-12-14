@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../themes/base_camp/widgets/base_camp_save_terminal.dart';
+import '../themes/base_camp/base_camp_presentation.dart';
 
 import 'package:or_app/core/widgets/global_touch_ripple.dart';
 
@@ -29,12 +31,18 @@ class TrainingDetailPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final baseCamp = BaseCampPresentation.isActive(context);
     if (record.readModel.v2Data != null) {
       return TrainingKineticScaffold(
         appBar: operationAppBar(
           context,
           title: PresentationCapabilities.staticAppBarOf(context)
               ? const Text('TRAINING')
+              : baseCamp
+              ? const BaseCampSaveTerminal(
+                  module: BaseCampSaveModule.training,
+                  title: SizedBox.shrink(),
+                )
               : null,
           leading: Navigator.canPop(context)
               ? (PresentationCapabilities.staticAppBarOf(context)
@@ -45,13 +53,25 @@ class TrainingDetailPage extends StatelessWidget {
           // AppBar's remaining slot beside the analysis/edit actions.
           flexibleSpace: PresentationCapabilities.staticAppBarOf(context)
               ? null
-              : const SafeArea(
+              : SafeArea(
                   bottom: false,
                   child: IgnorePointer(
                     child: Center(
-                      child: TrainingDotMatrixTitle(
-                        titleKey: ValueKey('training-detail-appbar-title'),
-                      ),
+                      child: baseCamp
+                          ? const BaseCampSaveTerminal(
+                              module: BaseCampSaveModule.training,
+                              idleOnly: true,
+                              title: TrainingDotMatrixTitle(
+                                titleKey: ValueKey(
+                                  'training-detail-appbar-title',
+                                ),
+                              ),
+                            )
+                          : const TrainingDotMatrixTitle(
+                              titleKey: ValueKey(
+                                'training-detail-appbar-title',
+                              ),
+                            ),
                     ),
                   ),
                 ),
@@ -119,6 +139,11 @@ class TrainingDetailPage extends StatelessWidget {
         context,
         title: PresentationCapabilities.staticAppBarOf(context)
             ? const Text('TRAINING')
+            : baseCamp
+            ? const BaseCampSaveTerminal(
+                module: BaseCampSaveModule.training,
+                title: SizedBox.shrink(),
+              )
             : null,
         leading: Navigator.canPop(context)
             ? (PresentationCapabilities.staticAppBarOf(context)
@@ -127,13 +152,23 @@ class TrainingDetailPage extends StatelessWidget {
             : null,
         flexibleSpace: PresentationCapabilities.staticAppBarOf(context)
             ? null
-            : const SafeArea(
+            : SafeArea(
                 bottom: false,
                 child: IgnorePointer(
                   child: Center(
-                    child: TrainingDotMatrixTitle(
-                      titleKey: ValueKey('training-detail-appbar-title'),
-                    ),
+                    child: baseCamp
+                        ? const BaseCampSaveTerminal(
+                            module: BaseCampSaveModule.training,
+                            idleOnly: true,
+                            title: TrainingDotMatrixTitle(
+                              titleKey: ValueKey(
+                                'training-detail-appbar-title',
+                              ),
+                            ),
+                          )
+                        : const TrainingDotMatrixTitle(
+                            titleKey: ValueKey('training-detail-appbar-title'),
+                          ),
                   ),
                 ),
               ),

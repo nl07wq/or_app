@@ -96,6 +96,7 @@ class _MealAnalysisPageState extends State<MealAnalysisPage> {
     appBar: foodFeatureAppBar(
       leading: const ActionableBackButton(),
       title: 'MEAL ANALYSIS',
+      saveFeedback: true,
       actions: [
         IconButton(
           key: const ValueKey('meal-analysis-edit'),

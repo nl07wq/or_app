@@ -4,8 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:or_app/features/themes/base_camp/base_camp_dashboard_page.dart'
-    show BaseCampLcdGrainPainter;
+import 'package:or_app/features/themes/base_camp/widgets/base_camp_crt.dart';
 import 'package:or_app/features/themes/base_camp/widgets/base_camp_communication_motion.dart';
 
 void main() {
@@ -137,7 +136,7 @@ void main() {
       await _settleSvg(tester);
 
       expect(_frame(0), findsOneWidget);
-      expect(find.text('CONNECTING...'), findsOneWidget);
+      expect(find.bySemanticsLabel('CONNECTING...'), findsOneWidget);
       for (var index = 0; index < 3; index++) {
         expect(_switchOpacity(tester, 'arrow-$index', active: true), 0);
       }
@@ -145,9 +144,9 @@ void main() {
         baseCampCommunicationConnectingDuration -
             const Duration(milliseconds: 1),
       );
-      expect(find.text('CONNECTING...'), findsOneWidget);
+      expect(find.bySemanticsLabel('CONNECTING...'), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 1));
-      expect(find.text('RECEIVING...'), findsOneWidget);
+      expect(find.bySemanticsLabel('RECEIVING...'), findsOneWidget);
       expect(_frame(0), findsOneWidget);
 
       for (var frame = 1; frame <= 3; frame++) {
@@ -179,7 +178,7 @@ void main() {
     await _settleSvg(tester);
 
     expect(_frame(4), findsOneWidget);
-    expect(find.text('COMPLETE'), findsOneWidget);
+    expect(find.bySemanticsLabel('COMPLETE'), findsOneWidget);
     expect(_switchOpacity(tester, 'destination', active: false), 0);
     expect(_switchOpacity(tester, 'destination', active: true), 1);
     expect(_switchOpacity(tester, 'status-strip', active: false), 0);
@@ -217,7 +216,7 @@ void main() {
     expect(find.byType(BaseCampCommunicationMotion), findsNothing);
     task.complete('saved');
     await _pumpUntilMotion(tester);
-    expect(find.text('CONNECTING...'), findsOneWidget);
+    expect(find.bySemanticsLabel('CONNECTING...'), findsOneWidget);
     expect(find.text('RECEIVED'), findsNothing);
     expect(result, isNull);
 
@@ -258,12 +257,12 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 1));
     });
     await _pumpUntilMotion(tester);
-    expect(find.text('CONNECTING...'), findsOneWidget);
+    expect(find.bySemanticsLabel('CONNECTING...'), findsOneWidget);
     await tester.pump(
       baseCampCommunicationConnectingDuration +
           baseCampCommunicationTransferDuration,
     );
-    expect(find.text('COMPLETE'), findsOneWidget);
+    expect(find.bySemanticsLabel('COMPLETE'), findsOneWidget);
     await tester.pump(baseCampCommunicationCompletionHold);
     expect(find.byType(BaseCampCommunicationMotion), findsNothing);
   });
@@ -395,9 +394,7 @@ void main() {
           matching: find.byType(CustomPaint),
         ),
       );
-      expect(gridPaint.painter, isA<BaseCampLcdGrainPainter>());
-      expect(BaseCampLcdGrainPainter.pitch, 4);
-      expect(BaseCampLcdGrainPainter.opacity, .08);
+      expect(gridPaint.painter, isA<BaseCampCrtScanlines>());
       final vent = tester.widget<CustomPaint>(
         find.descendant(
           of: find.byKey(const ValueKey('base-camp-communication-vent')),

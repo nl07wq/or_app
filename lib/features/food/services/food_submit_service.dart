@@ -28,10 +28,14 @@ class FoodSubmitService {
     await refreshFoodSummary(localDate: localDate);
   }
 
-  static Future<void> update(MealData data) async {
+  static Future<void> update(
+    MealData data, {
+    void Function()? onVerifying,
+  }) async {
     final date = DateTime.parse(data.date);
     await DailyLogMutationGuard.assertDateMutable(date);
     await FoodRepository.update(data);
+    onVerifying?.call();
     final records = await FoodRepository.getAll();
     final readBack = records.where((record) => record.id == data.id);
     if (readBack.length != 1 ||
@@ -64,12 +68,16 @@ class FoodSubmitService {
     await refreshFoodSummary(localDate: meal.localDate);
   }
 
-  static Future<void> updateV2(DailyMealV2 meal) async {
+  static Future<void> updateV2(
+    DailyMealV2 meal, {
+    void Function()? onVerifying,
+  }) async {
     await DailyLogMutationGuard.assertDateMutable(
       DateTime.parse(meal.localDate),
     );
     final repository = AppRepositoryRegistry.container.dailyMealsV2;
     await repository.update(meal);
+    onVerifying?.call();
     final readBack = await repository.readById(meal.mealId);
     if (readBack == null ||
         readBack.mealId != meal.mealId ||

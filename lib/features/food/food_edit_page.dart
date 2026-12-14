@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../themes/base_camp/widgets/base_camp_save_terminal.dart';
+
 import '../../core/widgets/presentation_capabilities.dart';
 
 import '../../core/widgets/operation_app_bar.dart';
@@ -30,12 +32,15 @@ class FoodEditPage extends StatelessWidget {
   });
 
   Future<bool> _update(BuildContext context, MealData data) async {
+    final save = BaseCampSaveOperation.begin(context, BaseCampSaveModule.food);
     try {
-      await FoodSubmitService.update(data);
+      await FoodSubmitService.update(data, onVerifying: save?.verifying);
     } on ConfirmedDailyLogException catch (error) {
+      save?.fail();
       if (context.mounted) showConfirmedLogMessage(context, error);
       return false;
     } catch (_) {
+      save?.fail();
       if (context.mounted) {
         FoodSavedFloatingHud.showFor(
           context,
@@ -49,11 +54,14 @@ class FoodEditPage extends StatelessWidget {
 
     if (!context.mounted) return true;
 
-    FoodSavedFloatingHud.showFor(
-      context,
-      label: 'MEAL',
-      successLabel: 'UPDATED',
-    );
+    save?.complete();
+    if (save == null) {
+      FoodSavedFloatingHud.showFor(
+        context,
+        label: 'MEAL',
+        successLabel: 'UPDATED',
+      );
+    }
 
     if (returnAfterSave || data.isWaterEntry) {
       Navigator.pop(context, true);
@@ -68,6 +76,7 @@ class FoodEditPage extends StatelessWidget {
     return FoodFeatureScaffold(
       appBar: foodFeatureAppBar(
         title: 'EDIT FOOD',
+        saveFeedback: true,
         leading: Navigator.canPop(context)
             ? (PresentationCapabilities.staticAppBarOf(context)
                   ? const ClassicBackButton()
@@ -97,6 +106,7 @@ class DailyMealV2EditPage extends StatelessWidget {
     MealData data,
     FoodEntrySources sources,
   ) async {
+    final save = BaseCampSaveOperation.begin(context, BaseCampSaveModule.food);
     try {
       final updated = DailyMealV2Editor.update(
         original: meal,
@@ -104,11 +114,13 @@ class DailyMealV2EditPage extends StatelessWidget {
         sources: sources,
         timestamp: DateTime.now().toUtc(),
       );
-      await FoodSubmitService.updateV2(updated);
+      await FoodSubmitService.updateV2(updated, onVerifying: save?.verifying);
     } on ConfirmedDailyLogException catch (error) {
+      save?.fail();
       if (context.mounted) showConfirmedLogMessage(context, error);
       return false;
     } catch (_) {
+      save?.fail();
       if (context.mounted) {
         FoodSavedFloatingHud.showFor(
           context,
@@ -120,11 +132,14 @@ class DailyMealV2EditPage extends StatelessWidget {
       return false;
     }
     if (!context.mounted) return true;
-    FoodSavedFloatingHud.showFor(
-      context,
-      label: 'MEAL',
-      successLabel: 'UPDATED',
-    );
+    save?.complete();
+    if (save == null) {
+      FoodSavedFloatingHud.showFor(
+        context,
+        label: 'MEAL',
+        successLabel: 'UPDATED',
+      );
+    }
     Navigator.pop(context, true);
     return true;
   }
@@ -134,6 +149,7 @@ class DailyMealV2EditPage extends StatelessWidget {
     appBar: foodFeatureAppBar(
       leading: const ActionableBackButton(),
       title: 'EDIT MEAL',
+      saveFeedback: true,
     ),
     body: Padding(
       padding: const EdgeInsets.all(16),

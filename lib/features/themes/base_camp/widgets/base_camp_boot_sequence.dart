@@ -8,6 +8,7 @@ import '../../../../core/state/app_initialization_state.dart';
 import '../../../../core/widgets/boot_sequence.dart';
 import '../base_camp_retro_terminal.dart';
 import '../base_camp_retro_theme.dart';
+import 'base_camp_crt.dart';
 
 /// BASE CAMP-only startup presentation. Initialization remains entirely owned
 /// by [AppInitializationController]; this widget only renders verified state.
@@ -84,7 +85,10 @@ class _BaseCampBootSequenceGateState extends State<BaseCampBootSequenceGate>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _reducedMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    final media = MediaQuery.maybeOf(context);
+    _reducedMotion =
+        (media?.disableAnimations ?? false) ||
+        (media?.accessibleNavigation ?? false);
     if (_reducedMotion) {
       _pausePresentationTicker();
       return;
@@ -223,6 +227,9 @@ class _BaseCampBootSequenceGateState extends State<BaseCampBootSequenceGate>
                           initializationReady:
                               state.mode == PersistenceMode.indexedDbReadWrite,
                         ),
+                  elapsedMs: _reducedMotion
+                      ? 400
+                      : _presentationElapsed.inMilliseconds,
                   wakeProgress: _reducedMotion
                       ? 1
                       : (_presentationElapsed.inMicroseconds /
@@ -281,12 +288,14 @@ class _BaseCampBootTerminal extends StatelessWidget {
     required this.palette,
     required this.phase,
     required this.wakeProgress,
+    required this.elapsedMs,
   });
 
   final AppInitializationState state;
   final BaseCampTerminalPalette palette;
   final BaseCampBootPhase phase;
   final double wakeProgress;
+  final int elapsedMs;
 
   @override
   Widget build(BuildContext context) {
@@ -304,168 +313,152 @@ class _BaseCampBootTerminal extends StatelessWidget {
             padding: const EdgeInsets.all(12),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
-              child: Opacity(
-                opacity: _terminalOpacity(wakeProgress),
-                child: DecoratedBox(
-                  key: const ValueKey('base-camp-boot-housing'),
-                  decoration: BoxDecoration(
-                    color: const Color(0xff788a66),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: const Color(0xff273326),
-                      width: 3,
+              child: DecoratedBox(
+                key: const ValueKey('base-camp-boot-housing'),
+                decoration: BoxDecoration(
+                  color: const Color(0xff788a66),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: const Color(0xff273326), width: 3),
+                  boxShadow: const <BoxShadow>[
+                    BoxShadow(
+                      color: Color(0xaa0b0f09),
+                      blurRadius: 12,
+                      offset: Offset(0, 7),
                     ),
-                    boxShadow: const <BoxShadow>[
-                      BoxShadow(
-                        color: Color(0xaa0b0f09),
-                        blurRadius: 12,
-                        offset: Offset(0, 7),
-                      ),
-                    ],
-                  ),
-                  child: Stack(
-                    children: <Widget>[
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 15, 16, 14),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: <Widget>[
-                            _TerminalHeader(phase: phase),
-                            const SizedBox(height: 11),
-                            Opacity(
-                              opacity: _lcdOpacity(wakeProgress),
-                              child: BaseCampLcdSurface(
-                                palette: palette,
-                                padding: const EdgeInsets.fromLTRB(
-                                  15,
-                                  15,
-                                  15,
-                                  14,
-                                ),
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    minHeight: 318,
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: <Widget>[
-                                      Text(
-                                        'OPERATION REBOOT',
-                                        key: const ValueKey(
-                                          'base-camp-boot-identification',
-                                        ),
-                                        style: _lcdText(
-                                          palette.primaryText,
-                                          15,
-                                          height: 1.35,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 7),
-                                      Text(
-                                        'BASE CAMP / COMMAND TERMINAL',
-                                        style: _lcdText(
-                                          palette.auxiliaryText,
-                                          8,
-                                          height: 1.45,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 12),
-                                      _InitializationLines(
-                                        progress: wakeProgress,
-                                        palette: palette,
-                                      ),
-                                      const SizedBox(height: 14),
-                                      _CheckLine(
-                                        label: 'DATABASE',
-                                        state: database,
-                                        palette: palette,
-                                        visible: wakeProgress >= .37,
-                                      ),
-                                      const SizedBox(height: 9),
-                                      _CheckLine(
-                                        label: 'STATUS',
-                                        state: status,
-                                        palette: palette,
-                                        visible: wakeProgress >= .45,
-                                      ),
-                                      const SizedBox(height: 9),
-                                      _CheckLine(
-                                        label: 'SYSTEM',
-                                        state: system,
-                                        palette: palette,
-                                        visible: wakeProgress >= .52,
-                                      ),
-                                      const SizedBox(height: 24),
-                                      _LinkReadout(
-                                        phase: phase,
-                                        initializationReady:
-                                            state.mode ==
-                                            PersistenceMode.indexedDbReadWrite,
-                                        palette: palette,
-                                      ),
-                                      const SizedBox(height: 12),
-                                      _VerifiedProgress(
-                                        phase: phase,
-                                        palette: palette,
-                                      ),
-                                      if (phase ==
-                                              BaseCampBootPhase.systemReady &&
-                                          state.mode ==
-                                              PersistenceMode
-                                                  .indexedDbReadWrite) ...[
-                                        const SizedBox(height: 12),
-                                        Text(
-                                          'ALL SYSTEMS READY',
-                                          key: const ValueKey(
-                                            'base-camp-boot-all-systems-ready',
-                                          ),
-                                          style: _lcdText(
-                                            palette.primaryText,
-                                            8,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 5),
-                                        Text(
-                                          'BASE CAMP ONLINE',
-                                          key: const ValueKey(
-                                            'base-camp-boot-online',
-                                          ),
-                                          style: _lcdText(
-                                            palette.primaryText,
-                                            8,
-                                          ),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                ),
+                  ],
+                ),
+                child: Stack(
+                  children: <Widget>[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 15, 16, 14),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          _TerminalHeader(phase: phase),
+                          const SizedBox(height: 11),
+                          BaseCampLcdSurface(
+                            palette: palette,
+                            displayBuilder: (content) => BaseCampBootCrt(
+                              key: const ValueKey('base-camp-boot-crt'),
+                              elapsedMs: elapsedMs.clamp(0, 400),
+                              child: ColoredBox(
+                                color: palette.background,
+                                child: content,
                               ),
                             ),
-                            const SizedBox(height: 11),
-                            _TerminalFooter(powered: wakeProgress >= .12),
-                          ],
-                        ),
+                            padding: const EdgeInsets.fromLTRB(15, 15, 15, 14),
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: 318),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: <Widget>[
+                                  Text(
+                                    'OPERATION REBOOT',
+                                    key: const ValueKey(
+                                      'base-camp-boot-identification',
+                                    ),
+                                    style: _lcdText(
+                                      palette.primaryText,
+                                      15,
+                                      height: 1.35,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 7),
+                                  Text(
+                                    'BASE CAMP / COMMAND TERMINAL',
+                                    style: _lcdText(
+                                      palette.auxiliaryText,
+                                      8,
+                                      height: 1.45,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  _InitializationLines(
+                                    progress:
+                                        elapsedMs == 400 && wakeProgress == 1
+                                        ? 1
+                                        : (elapsedMs ~/ 50 * 50) /
+                                              _presentationEnd.inMilliseconds,
+                                    palette: palette,
+                                  ),
+                                  const SizedBox(height: 14),
+                                  _CheckLine(
+                                    label: 'DATABASE',
+                                    state: database,
+                                    palette: palette,
+                                    visible: wakeProgress >= .37,
+                                  ),
+                                  const SizedBox(height: 9),
+                                  _CheckLine(
+                                    label: 'STATUS',
+                                    state: status,
+                                    palette: palette,
+                                    visible: wakeProgress >= .45,
+                                  ),
+                                  const SizedBox(height: 9),
+                                  _CheckLine(
+                                    label: 'SYSTEM',
+                                    state: system,
+                                    palette: palette,
+                                    visible: wakeProgress >= .52,
+                                  ),
+                                  const SizedBox(height: 24),
+                                  _LinkReadout(
+                                    phase: phase,
+                                    initializationReady:
+                                        state.mode ==
+                                        PersistenceMode.indexedDbReadWrite,
+                                    palette: palette,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  _VerifiedProgress(
+                                    phase: phase,
+                                    palette: palette,
+                                  ),
+                                  if (phase == BaseCampBootPhase.systemReady &&
+                                      state.mode ==
+                                          PersistenceMode
+                                              .indexedDbReadWrite) ...[
+                                    const SizedBox(height: 12),
+                                    Text(
+                                      'ALL SYSTEMS READY',
+                                      key: const ValueKey(
+                                        'base-camp-boot-all-systems-ready',
+                                      ),
+                                      style: _lcdText(palette.primaryText, 8),
+                                    ),
+                                    const SizedBox(height: 5),
+                                    Text(
+                                      'BASE CAMP ONLINE',
+                                      key: const ValueKey(
+                                        'base-camp-boot-online',
+                                      ),
+                                      style: _lcdText(palette.primaryText, 8),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 11),
+                          _TerminalFooter(powered: wakeProgress >= .12),
+                        ],
                       ),
-                      const Positioned(left: 8, top: 8, child: _HousingScrew()),
-                      const Positioned(
-                        right: 8,
-                        top: 8,
-                        child: _HousingScrew(),
-                      ),
-                      const Positioned(
-                        left: 8,
-                        bottom: 8,
-                        child: _HousingScrew(),
-                      ),
-                      const Positioned(
-                        right: 8,
-                        bottom: 8,
-                        child: _HousingScrew(),
-                      ),
-                    ],
-                  ),
+                    ),
+                    const Positioned(left: 8, top: 8, child: _HousingScrew()),
+                    const Positioned(right: 8, top: 8, child: _HousingScrew()),
+                    const Positioned(
+                      left: 8,
+                      bottom: 8,
+                      child: _HousingScrew(),
+                    ),
+                    const Positioned(
+                      right: 8,
+                      bottom: 8,
+                      child: _HousingScrew(),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -474,18 +467,6 @@ class _BaseCampBootTerminal extends StatelessWidget {
       ),
     );
   }
-
-  double _terminalOpacity(double value) {
-    if (value < .04) return .04;
-    if (value < .08) return .68;
-    if (value < .12) return .18;
-    return (.18 + ((value - .12) / .16).clamp(0, 1) * .82)
-        .clamp(0, 1)
-        .toDouble();
-  }
-
-  double _lcdOpacity(double value) =>
-      ((value - .04) / .17).clamp(0, 1).toDouble();
 }
 
 class _InitializationLines extends StatelessWidget {
