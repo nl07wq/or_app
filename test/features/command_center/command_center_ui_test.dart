@@ -5,6 +5,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'package:or_app/core/engine/activity_summary.dart';
 import 'package:or_app/core/engine/food_summary.dart';
 import 'package:or_app/core/navigation/app_routes.dart';
+import 'package:or_app/core/services/daily_log_confirmation_validation.dart';
 import 'package:or_app/core/services/device_settings_controller.dart';
 import 'package:or_app/core/services/touch_ripple_audio.dart';
 import 'package:or_app/core/theme/app_spacing.dart';
@@ -17,6 +18,7 @@ import 'package:or_app/core/widgets/status_lamp.dart';
 import 'package:or_app/data/indexed_db/indexed_db_store_names.dart';
 import 'package:or_app/features/activity/models/activity_summary_state.dart';
 import 'package:or_app/features/command_center/pages/command_center_page.dart';
+import 'package:or_app/features/command_center/models/daily_assessment.dart';
 import 'package:or_app/features/command_center/models/daily_command_read_model.dart';
 import 'package:or_app/features/command_center/widgets/semantic_help_popover.dart';
 import 'package:or_app/features/command_center/widgets/daily_command_console.dart';
@@ -24,6 +26,7 @@ import 'package:or_app/features/command_center/widgets/brief_debrief_page.dart';
 import 'package:or_app/features/command_center/widgets/command_center_hud_sign.dart';
 import 'package:or_app/features/command_center/widgets/command_center_ambient_processing.dart';
 import 'package:or_app/features/dashboard/dashboard_page.dart';
+import 'package:or_app/features/dashboard/services/dynamic_daily_target_service.dart';
 import 'package:or_app/features/dashboard/widgets/daily_log_card.dart';
 import 'package:or_app/features/food/models/food_summary_state.dart';
 import 'package:or_app/features/morning/models/morning_fact.dart';
@@ -1297,7 +1300,7 @@ void main() {
           final selectedBox = tester.getRect(selectedFinder);
           final unselectedBox = tester.getRect(unselectedFinder);
           expect(selectedBox.bottom, unselectedBox.bottom);
-          expect(unselectedBox.top - selectedBox.top, 10);
+          expect(unselectedBox.top - selectedBox.top, 2);
           expect(unselectedBox.height, greaterThanOrEqualTo(44));
           expect(tabDecoration(selectedFinder).color, dailyCommandHousing);
           expect(
@@ -2896,6 +2899,220 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       await tester.pumpAndSettle();
+    }
+  });
+
+  testWidgets('CRT numeric reveals wait for their viewport and run once', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 630);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final settings = DeviceSettingsController.instance;
+    final original = settings.value;
+    addTearDown(() => settings.resetForTesting(original));
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    final assessment = DailyAssessment(
+      operationDate: '2026-08-01',
+      assessments: [
+        for (final (module, metric, value) in [
+          (
+            DailyAssessmentModule.recovery,
+            DailyAssessmentMetric.sleepTime,
+            480,
+          ),
+          (DailyAssessmentModule.workLoad, DailyAssessmentMetric.work, 8.0),
+          (
+            DailyAssessmentModule.calorieBalance,
+            DailyAssessmentMetric.calorieBalance,
+            -240,
+          ),
+          (
+            DailyAssessmentModule.nutrition,
+            DailyAssessmentMetric.protein,
+            92.0,
+          ),
+          (
+            DailyAssessmentModule.hydration,
+            DailyAssessmentMetric.hydration,
+            1600,
+          ),
+          (DailyAssessmentModule.recentLoad, DailyAssessmentMetric.steps, 5310),
+          (
+            DailyAssessmentModule.training,
+            DailyAssessmentMetric.trainingReadiness,
+            TrainingReadinessFacts(
+              lastTraining: const TrainingReadinessIntervalFact.hours(41),
+              last7DaysSessionCount: 3,
+              currentWeekSessionCount: 3,
+              consecutiveTrainingDays: 2,
+              recentIntervals: const [TrainingReadinessIntervalFact.hours(48)],
+            ),
+          ),
+        ])
+          DailyAssessmentItem(
+            module: module,
+            metric: metric,
+            rawValue: value,
+            specificAssessment: 'STABLE',
+            level: DailyAssessmentLevel.stable,
+          ),
+      ],
+      primaryConstraints: const [],
+      availableResources: const [],
+    );
+    final targets = DynamicDailyTargetEngine.evaluate(
+      operationDate: assessment.operationDate,
+      statusHistory: const [],
+      currentStatus: _status(),
+      currentCaloriesKcal: 1800,
+      currentProteinG: 92,
+      currentFatG: 60,
+      currentCarbohydrateG: 210,
+      currentWaterMl: 1600,
+      formalTrainingRecorded: false,
+      formalCardioAtLeast30Minutes: false,
+      trainingEnergyKcal: null,
+    );
+    final model = DailyCommandReadModel(
+      operationDate: assessment.operationDate,
+      persistentPhase: OperationPhase.open,
+      cycleState: DailyCommandCycleState.active,
+      operationStatus: null,
+      statusReason: '',
+      statusReasonSummary: '',
+      commanderIntent: null,
+      morningBriefSummary: null,
+      statusModuleState: DailyCommandModuleState.missing,
+      foodModuleState: DailyCommandModuleState.missing,
+      trainingModuleState: DailyCommandModuleState.optionalMissing,
+      activityModuleState: DailyCommandModuleState.missing,
+      validation: DailyLogConfirmationValidation.validate(
+        morning: null,
+        food: null,
+        training: null,
+        activity: const ActivitySummary.empty(),
+      ),
+      finalizeBlockingReasons: const [],
+      backupState: DailyCommandBackupState.notRequired,
+      lastUpdatedAt: DateTime(2026, 8, 1),
+      isHistoricalView: false,
+      estimatedTotalBurnKcal: null,
+    );
+    final work = find.byKey(const ValueKey('daily-command-metric-work'));
+    final training = find.byKey(
+      const ValueKey('daily-command-training-reveal'),
+    );
+    final hydration = find.byKey(
+      const ValueKey('daily-command-gauge-hydration'),
+    );
+    double gaugeProgress() {
+      final paint = tester.widget<CustomPaint>(
+        find.descendant(of: hydration, matching: find.byType(CustomPaint)),
+      );
+      final dynamic painter = paint.painter;
+      return (painter.entry as Animation<double>).value;
+    }
+
+    double opacity(Finder finder) => tester
+        .widget<FadeTransition>(
+          find
+              .descendant(of: finder, matching: find.byType(FadeTransition))
+              .first,
+        )
+        .opacity
+        .value;
+    for (final reduced in [false, true]) {
+      settings.resetForTesting(
+        original.copyWith(
+          reducedMotion: reduced
+              ? ReducedMotionPreference.on
+              : ReducedMotionPreference.off,
+          baseCampLcdNegative: reduced,
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DailyCommandConsole(
+              model: model,
+              assessment: assessment,
+              targets: targets,
+              debriefRecorded: false,
+              savedFinalization: false,
+              selected: true,
+              scrollController: controller,
+              cycleLabel: 'RUN',
+              cycleHelp: '',
+              onOpenReport: (_) {},
+              buildLog: (_) => const SizedBox(height: 260),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(opacity(training), reduced ? 1 : 0);
+      expect(gaugeProgress(), reduced ? 1 : 0);
+      await tester.ensureVisible(training);
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      if (!reduced) {
+        final current = opacity(training);
+        expect(current, inExclusiveRange(0, 1));
+        expect(gaugeProgress(), inExclusiveRange(0, 1));
+        controller.jumpTo(0);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(opacity(training), lessThan(1));
+      }
+      await tester.ensureVisible(training);
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(opacity(training), 1);
+      await tester.ensureVisible(work);
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(opacity(work), 1);
+      await tester.ensureVisible(training);
+      await tester.pump();
+      expect(opacity(training), 1);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+  });
+
+  testWidgets('BASE CAMP index tabs share a two pixel protrusion', (
+    tester,
+  ) async {
+    await _pump(tester, width: 390, baseCamp: true);
+    final labels = tester
+        .widgetList<DailyCommandIndexTab>(find.byType(DailyCommandIndexTab))
+        .map((tab) => tab.label)
+        .toList();
+    expect(labels, [
+      'PERIODIC REPORT',
+      'BRIEF / DEBRIEF',
+      'DAILY COMMAND',
+      'DATA CENTER',
+    ]);
+    final tabScroll = find.byKey(const ValueKey('command-center-tab-scroll'));
+    final height = tester.getSize(tabScroll).height;
+    for (final label in labels) {
+      await _tapCommandCenterTab(tester, label);
+      expect(tester.getSize(tabScroll).height, height);
+      for (final tab in tester.widgetList<DailyCommandIndexTab>(
+        find.byType(DailyCommandIndexTab),
+      )) {
+        final selected = tab.label == label;
+        expect(tab.selected, selected);
+        expect(tester.getSize(find.byKey(tab.key!)).height, selected ? 46 : 44);
+      }
     }
   });
 

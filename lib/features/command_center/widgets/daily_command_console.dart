@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../core/navigation/app_routes.dart';
@@ -90,7 +91,7 @@ class DailyCommandIndexTab extends StatelessWidget {
           ),
         ),
         child: SizedBox(
-          height: minimumHeight + (selected ? 10 : 0),
+          height: minimumHeight + (selected ? 2 : 0),
           child: TextButton(
             onPressed: onPressed,
             style: TextButton.styleFrom(
@@ -249,7 +250,7 @@ class _DailyCommandConsoleState extends State<DailyCommandConsole>
                             _Assessment(
                               assessment: widget.assessment,
                               targets: widget.targets,
-                              entry: _entry,
+                              selected: widget.selected,
                             ),
                           ],
                         ),
@@ -1480,15 +1481,187 @@ Color _severity(DailyAssessmentLevel? level) => switch (level) {
   null => _peak,
 };
 
+Widget _numericReveal({
+  Key? key,
+  required bool selected,
+  required bool available,
+  required Widget child,
+}) => available
+    ? _VisibleReveal(
+        key: key,
+        selected: selected,
+        builder: (entry) => FadeTransition(opacity: entry, child: child),
+      )
+    : child;
+
+/// Starts at half visibility, then pauses only if the region leaves the
+/// viewport. Completed reveals no longer listen to scrolling.
+class _VisibleReveal extends StatefulWidget {
+  const _VisibleReveal({
+    super.key,
+    required this.selected,
+    required this.builder,
+  });
+
+  final bool selected;
+  final Widget Function(Animation<double>) builder;
+
+  @override
+  State<_VisibleReveal> createState() => _VisibleRevealState();
+}
+
+class _VisibleRevealState extends State<_VisibleReveal>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _entry = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 400),
+  )..addStatusListener(_onStatus);
+  late final AppLifecycleListener _lifecycle = AppLifecycleListener(
+    onStateChange: (_) => _scheduleCheck(),
+  );
+  List<Listenable> _visibilityChanges = const [];
+  bool _listening = false;
+  bool _scheduled = false;
+  bool _started = false;
+  bool _routeCurrent = true;
+  bool _tickerEnabled = true;
+
+  @override
+  void initState() {
+    super.initState();
+    // Install the observer even if the widget first lays out offscreen.
+    _lifecycle;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _routeCurrent = ModalRoute.isCurrentOf(context) ?? true;
+    _tickerEnabled = TickerMode.valuesOf(context).enabled;
+    MediaQuery.sizeOf(context);
+    _listen(false);
+    _visibilityChanges = [
+      for (final axis in Axis.values)
+        if (Scrollable.maybeOf(context, axis: axis) case final scrollable?)
+          scrollable.position,
+      ?ModalRoute.of(context)?.animation,
+    ];
+    _listen();
+    _scheduleCheck();
+  }
+
+  @override
+  void didUpdateWidget(_VisibleReveal oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _scheduleCheck();
+  }
+
+  void _onStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed) _listen(false);
+  }
+
+  void _listen([bool enabled = true]) {
+    if (enabled == _listening || enabled && _entry.isCompleted) return;
+    _listening = enabled;
+    for (final source in _visibilityChanges) {
+      if (enabled) {
+        source.addListener(_scheduleCheck);
+      } else {
+        source.removeListener(_scheduleCheck);
+      }
+    }
+  }
+
+  void _scheduleCheck() {
+    if (_scheduled || _entry.isCompleted) return;
+    _scheduled = true;
+    final binding = WidgetsBinding.instance;
+    binding.addPostFrameCallback((_) {
+      _scheduled = false;
+      if (mounted) _checkVisibility();
+    });
+    binding.ensureVisualUpdate();
+  }
+
+  void _checkVisibility() {
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (!widget.selected ||
+        !_routeCurrent ||
+        !_tickerEnabled ||
+        lifecycle == AppLifecycleState.hidden ||
+        lifecycle == AppLifecycleState.paused ||
+        lifecycle == AppLifecycleState.detached) {
+      _entry.stop();
+      return;
+    }
+    final reduced = DeviceSettingsController.instance.value
+        .resolvesReducedMotion(MediaQuery.disableAnimationsOf(context));
+    if (reduced) {
+      _entry.value = 1;
+      return;
+    }
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.hasSize || box.size.isEmpty) return;
+    var visible = MatrixUtils.transformRect(
+      box.getTransformTo(null),
+      Offset.zero & box.size,
+    );
+    final screen = Offset.zero & MediaQuery.sizeOf(context);
+    var available = Size(
+      math.min(visible.width, screen.width),
+      math.min(visible.height, screen.height),
+    );
+    visible = visible.intersect(screen);
+    // The CRT clips vertically, and the outer PageView clips horizontally
+    // while switching tabs. Measure both in the same coordinate space.
+    for (
+      RenderObject? ancestor = box.parent;
+      ancestor != null;
+      ancestor = ancestor.parent
+    ) {
+      if (ancestor is! RenderAbstractViewport) continue;
+      final bounds = MatrixUtils.transformRect(
+        ancestor.getTransformTo(null),
+        ancestor.paintBounds,
+      );
+      available = Size(
+        math.min(available.width, bounds.width),
+        math.min(available.height, bounds.height),
+      );
+      visible = visible.intersect(bounds);
+    }
+    if (visible.isEmpty) {
+      _entry.stop();
+    } else if (!_entry.isAnimating &&
+        (_started ||
+            visible.width * visible.height >=
+                available.width * available.height * .5)) {
+      _started = true;
+      _entry.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    _listen(false);
+    _lifecycle.dispose();
+    _entry.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(_entry);
+}
+
 class _Assessment extends StatelessWidget {
   const _Assessment({
     required this.assessment,
     required this.targets,
-    required this.entry,
+    required this.selected,
   });
   final DailyAssessment assessment;
   final DynamicDailyTargetResult? targets;
-  final Animation<double> entry;
+  final bool selected;
 
   @override
   Widget build(BuildContext context) {
@@ -1539,6 +1712,7 @@ class _Assessment extends StatelessWidget {
                 DailyAssessmentMetric.work => 'WORK LOAD',
                 _ => metric.label,
               },
+              selected: selected,
               value: _assessmentValue(item, assessment),
               item: item,
             ),
@@ -1554,11 +1728,16 @@ class _Assessment extends StatelessWidget {
                 const SizedBox(height: 4),
                 Align(
                   alignment: Alignment.centerRight,
-                  child: _DigitalValue(
-                    _signed(item.rawValue as num?, 0),
-                    unit: 'kcal',
-                    height: 27,
-                    color: _severity(item.level),
+                  child: _numericReveal(
+                    selected: selected,
+                    available: item.rawValue != null,
+                    key: const ValueKey('daily-command-calorie-reveal'),
+                    child: _DigitalValue(
+                      _signed(item.rawValue as num?, 0),
+                      unit: 'kcal',
+                      height: 27,
+                      color: _severity(item.level),
+                    ),
                   ),
                 ),
                 Text(dailyAssessmentSpecificLabel(item), style: _prose(10)),
@@ -1583,13 +1762,14 @@ class _Assessment extends StatelessWidget {
               item: item,
               target: target,
               unit: unit,
-              entry: entry,
+              selected: selected,
             ),
           ],
         if (items[DailyAssessmentMetric.steps] case final item?) ...[
           const SizedBox(height: 8),
           _DiagnosticRow(
             title: 'RECENT LOAD / STEPS',
+            selected: selected,
             value: _assessmentValue(item, assessment),
             item: item,
             valueSize: 17,
@@ -1598,7 +1778,7 @@ class _Assessment extends StatelessWidget {
         const SizedBox(height: 14),
         _Training(
           item: items[DailyAssessmentMetric.trainingReadiness],
-          entry: entry,
+          selected: selected,
         ),
         const SizedBox(height: 14),
         _Output(
@@ -1608,7 +1788,7 @@ class _Assessment extends StatelessWidget {
           border: const Color(0xff766333),
           height: 43,
           size: 13,
-          entry: entry,
+          selected: selected,
           values: assessment.primaryConstraints.map(
             dailyAssessmentConstraintLabel,
           ),
@@ -1621,7 +1801,7 @@ class _Assessment extends StatelessWidget {
           border: _divider,
           height: 55,
           size: 11,
-          entry: entry,
+          selected: selected,
           values: assessment.availableResources.map(
             dailyAssessmentResourceLabel,
           ),
@@ -1652,10 +1832,14 @@ class _Assessment extends StatelessWidget {
       children: [
         Text(weight ? 'WEIGHT' : 'BODY FAT', style: _pixel(9)),
         const SizedBox(height: 5),
-        _DigitalValue(
-          valid ? value.toStringAsFixed(1) : null,
-          unit: weight ? 'kg' : '%',
-          height: 29,
+        _numericReveal(
+          selected: selected,
+          available: valid,
+          child: _DigitalValue(
+            valid ? value.toStringAsFixed(1) : null,
+            unit: weight ? 'kg' : '%',
+            height: 29,
+          ),
         ),
         if (weight && weightReference.valueKg != null && !valid)
           Text(
@@ -1732,11 +1916,13 @@ class _DiagnosticRow extends StatelessWidget {
     required this.title,
     required this.value,
     required this.item,
+    required this.selected,
     this.valueSize = 14,
   });
   final String title, value;
   final DailyAssessmentItem item;
   final double valueSize;
+  final bool selected;
   @override
   Widget build(BuildContext context) => _Instrument(
     height: 26,
@@ -1752,10 +1938,15 @@ class _DiagnosticRow extends StatelessWidget {
             const SizedBox(width: 6),
             Expanded(child: Text(title, style: _pixel(10))),
             Flexible(
-              child: Text(
-                value,
-                style: _prose(valueSize),
-                textAlign: TextAlign.end,
+              child: _numericReveal(
+                selected: selected,
+                available: item.isAvailable,
+                key: ValueKey('daily-command-metric-${item.metric.name}'),
+                child: Text(
+                  value,
+                  style: _prose(valueSize),
+                  textAlign: TextAlign.end,
+                ),
               ),
             ),
           ],
@@ -1775,12 +1966,12 @@ class _NutrientGauge extends StatelessWidget {
     required this.item,
     required this.target,
     required this.unit,
-    required this.entry,
+    required this.selected,
   });
   final DailyAssessmentItem item;
   final int? target;
   final String unit;
-  final Animation<double> entry;
+  final bool selected;
   @override
   Widget build(BuildContext context) {
     final actual = item.rawValue as num?;
@@ -1813,23 +2004,30 @@ class _NutrientGauge extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 4),
-          RepaintBoundary(
-            child: TweenAnimationBuilder<double>(
-              tween: Tween(end: fraction),
-              duration:
-                  DeviceSettingsController.instance.value.resolvesReducedMotion(
-                    MediaQuery.disableAnimationsOf(context),
-                  )
-                  ? Duration.zero
-                  : const Duration(milliseconds: 400),
-              builder: (context, value, _) => SizedBox(
-                height: 14,
-                child: CustomPaint(
-                  painter: _GaugePainter(
-                    fraction: value,
-                    target: target != null && target! > 0 ? 1 / maximum : null,
-                    color: color,
-                    entry: entry,
+          _VisibleReveal(
+            key: ValueKey('daily-command-gauge-${item.metric.name}'),
+            selected: selected,
+            builder: (entry) => RepaintBoundary(
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(begin: fraction, end: fraction),
+                duration:
+                    DeviceSettingsController.instance.value
+                        .resolvesReducedMotion(
+                          MediaQuery.disableAnimationsOf(context),
+                        )
+                    ? Duration.zero
+                    : const Duration(milliseconds: 400),
+                builder: (context, value, _) => SizedBox(
+                  height: 14,
+                  child: CustomPaint(
+                    painter: _GaugePainter(
+                      fraction: value,
+                      target: target != null && target! > 0
+                          ? 1 / maximum
+                          : null,
+                      color: color,
+                      entry: entry,
+                    ),
                   ),
                 ),
               ),
@@ -1901,9 +2099,9 @@ class _GaugePainter extends CustomPainter {
 }
 
 class _Training extends StatelessWidget {
-  const _Training({required this.item, required this.entry});
+  const _Training({required this.item, required this.selected});
   final DailyAssessmentItem? item;
-  final Animation<double> entry;
+  final bool selected;
   @override
   Widget build(BuildContext context) {
     final item = this.item;
@@ -1932,8 +2130,10 @@ class _Training extends StatelessWidget {
         if (facts == null)
           Text('NOT AVAILABLE', style: _pixel(9, _muted))
         else ...[
-          FadeTransition(
-            opacity: entry,
+          _numericReveal(
+            key: const ValueKey('daily-command-training-reveal'),
+            selected: selected,
+            available: true,
             child: IntrinsicHeight(
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1966,23 +2166,24 @@ class _Training extends StatelessWidget {
           if (facts.recentIntervals.isEmpty)
             Text('NOT AVAILABLE', style: _pixel(8, _muted))
           else
-            FadeTransition(
-              opacity: entry,
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final columns = math.min(
-                    3,
-                    math.max(1, (constraints.maxWidth / 70).floor()),
-                  );
-                  final width =
-                      (constraints.maxWidth - (columns - 1) * 4) / columns;
-                  return Wrap(
-                    spacing: 4,
-                    runSpacing: 4,
-                    children: [
-                      for (final interval in facts.recentIntervals)
-                        SizedBox(
-                          width: width,
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final columns = math.min(
+                  3,
+                  math.max(1, (constraints.maxWidth / 70).floor()),
+                );
+                final width =
+                    (constraints.maxWidth - (columns - 1) * 4) / columns;
+                return Wrap(
+                  spacing: 4,
+                  runSpacing: 4,
+                  children: [
+                    for (final interval in facts.recentIntervals)
+                      SizedBox(
+                        width: width,
+                        child: _numericReveal(
+                          selected: selected,
+                          available: true,
                           child: _Instrument(
                             height: 45,
                             radius: 2,
@@ -2000,10 +2201,10 @@ class _Training extends StatelessWidget {
                             ),
                           ),
                         ),
-                    ],
-                  );
-                },
-              ),
+                      ),
+                  ],
+                );
+              },
             ),
         ],
         const SizedBox(height: 10),
@@ -2034,13 +2235,13 @@ class _Output extends StatelessWidget {
     required this.border,
     required this.height,
     required this.size,
-    required this.entry,
+    required this.selected,
     required this.values,
   });
   final String title;
   final Color color, fill, border;
   final double height, size;
-  final Animation<double> entry;
+  final bool selected;
   final Iterable<String> values;
   @override
   Widget build(BuildContext context) => Column(
@@ -2058,13 +2259,16 @@ class _Output extends StatelessWidget {
               Text('NOT AVAILABLE', style: _prose(size, color))
             else
               for (final value in values)
-                _TypeReveal(
-                  text: value,
-                  style: _prose(
-                    size,
-                    title == 'AVAILABLE RESOURCE' ? _peak : color,
+                _VisibleReveal(
+                  selected: selected,
+                  builder: (entry) => _TypeReveal(
+                    text: value,
+                    style: _prose(
+                      size,
+                      title == 'AVAILABLE RESOURCE' ? _peak : color,
+                    ),
+                    entry: entry,
                   ),
-                  entry: entry,
                 ),
           ],
         ),
