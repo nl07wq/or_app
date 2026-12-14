@@ -75,6 +75,69 @@ void main() {
     );
   });
 
+  test(
+    'artwork stays static only during approved holds or unchanged typing',
+    () {
+      expect(
+        const BaseCampBootFrame(
+          150,
+        ).changesArtworkFrom(const BaseCampBootFrame(0)),
+        isFalse,
+      );
+      expect(
+        const BaseCampBootFrame(
+          350,
+        ).changesArtworkFrom(const BaseCampBootFrame(320)),
+        isTrue,
+      );
+      expect(
+        const BaseCampBootFrame(
+          600,
+        ).changesArtworkFrom(const BaseCampBootFrame(490)),
+        isFalse,
+      );
+      expect(
+        const BaseCampBootFrame(
+          850,
+        ).changesArtworkFrom(const BaseCampBootFrame(832)),
+        isTrue,
+      );
+      expect(
+        const BaseCampBootFrame(
+          3450,
+          systemReady: true,
+        ).changesArtworkFrom(const BaseCampBootFrame(3450)),
+        isTrue,
+      );
+      expect(
+        const BaseCampBootFrame(
+          4700,
+        ).changesArtworkFrom(const BaseCampBootFrame(4550)),
+        isFalse,
+      );
+      for (var ms = 1295; ms <= 3475; ms++) {
+        final frame = BaseCampBootFrame(
+          ms,
+          databaseReady: true,
+          statusReady: true,
+          systemReady: true,
+        );
+        expect(frame.visibleCharacterCount, frame.expectedCharacterCount);
+        expect(
+          frame.visibleCharacterCount,
+          List.generate(
+            22,
+            frame.logPrefix,
+          ).fold(0, (sum, text) => sum + text.length),
+        );
+      }
+      expect(
+        const BaseCampBootFrame(3475).visibleCharacterCount,
+        const BaseCampBootFrame(3475).expectedCharacterCount + 9,
+      );
+    },
+  );
+
   test('split reaches unequal measured inputs without geometry drift', () {
     const targets = BaseCampBootTargets(
       appBar: Rect.fromLTWH(0, 0, 390, 56),

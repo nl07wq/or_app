@@ -89,26 +89,83 @@ class BaseCampBootFrame {
       elapsedMs >= 3000 &&
       (complete || ((elapsedMs - 3000) ~/ 50 - index) % 24 < 5);
 
-  String logPrefix(int row) {
-    final raw = _typing.position(elapsedMs);
+  int _prefixLength(int row, double raw) {
     final (events, _, _) = _typing.rows[row];
-    var length = 0;
-    while (length < events.length && events[length] <= raw) {
-      length++;
-    }
+    if (events.isEmpty || raw < events.first) return 0;
+    if (raw >= events.last) return events.length;
+    final delay = const [3, 7, 9][baseCampBootLogs[row].$1];
+    return 1 + ((raw - events.first) / delay).floor();
+  }
+
+  bool _readyFor(int row) => switch (row) {
+    9 => databaseReady,
+    15 => statusReady,
+    21 => systemReady,
+    _ => true,
+  };
+
+  (bool, int) _visiblePrefix(int row, double raw) {
+    final length = _prefixLength(row, raw);
+    final full = baseCampBootLogs[row].$2.length;
+    if (_readyFor(row) || length <= full - 5) return (true, length);
+    return (false, length == full ? full + 3 : length);
+  }
+
+  String logPrefix(int row) {
+    final (ready, length) = _visiblePrefix(row, _typing.position(elapsedMs));
     final text = baseCampBootLogs[row].$2;
-    final ready = switch (row) {
-      9 => databaseReady,
-      15 => statusReady,
-      21 => systemReady,
-      _ => true,
-    };
-    if (ready || length < text.length - 4) return text.substring(0, length);
-    return text.substring(0, text.length - 5) +
-        ('CHECKING').substring(
-          0,
-          length == text.length ? 8 : length - text.length + 5,
-        );
+    return (ready ? text : _pendingText(text)).substring(0, length);
+  }
+
+  static String _pendingText(String text) =>
+      '${text.substring(0, text.length - 5)}CHECKING';
+
+  int get expectedCharacterCount {
+    final raw = _typing.position(elapsedMs);
+    var count = 0;
+    for (var row = 0; row < baseCampBootLogs.length; row++) {
+      count += _prefixLength(row, raw);
+    }
+    return count;
+  }
+
+  int get visibleCharacterCount {
+    final raw = _typing.position(elapsedMs);
+    var count = 0;
+    for (var row = 0; row < baseCampBootLogs.length; row++) {
+      count += _visiblePrefix(row, raw).$2;
+    }
+    return count;
+  }
+
+  /// Continuous effects use elapsed time. Holds and discrete console events
+  /// repaint only when their actual visible state changes.
+  bool changesArtworkFrom(BaseCampBootFrame previous) {
+    final t = elapsedMs;
+    final before = previous.elapsedMs;
+    if (t == before && this == previous) return false;
+    if (t < 210 && before < 210 ||
+        t >= 490 && t < 665 && before >= 490 && before < 665 ||
+        t >= 4550 && before >= 4550) {
+      return false;
+    }
+    if (t < 1295 || before < 1295 || t >= 4000 || before >= 4000) {
+      return t != before || this != previous;
+    }
+    if (complete != previous.complete ||
+        (t >= 3000) != (before >= 3000) ||
+        t >= 3000 && !complete && (t - 3000) ~/ 50 != (before - 3000) ~/ 50 ||
+        cursor != previous.cursor) {
+      return true;
+    }
+    final raw = _typing.position(t);
+    final oldRaw = _typing.position(before);
+    for (var row = 0; row < baseCampBootLogs.length; row++) {
+      if (_visiblePrefix(row, raw) != previous._visiblePrefix(row, oldRaw)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   (int, int)? get cursor {
@@ -116,7 +173,7 @@ class BaseCampBootFrame {
     final raw = _typing.position(elapsedMs);
     for (var i = 0; i < _typing.rows.length; i++) {
       final (_, newline, end) = _typing.rows[i];
-      if (raw < newline) return (i, logPrefix(i).length);
+      if (raw < newline) return (i, _visiblePrefix(i, raw).$2);
       if (raw < end) {
         final pauseMs = (raw - newline) * 2180 / _typing.total;
         return i + 1 < _typing.rows.length && (pauseMs ~/ 100).isEven
@@ -198,7 +255,7 @@ class BaseCampBootTargets {
       Object.hash(appBar, terminal, map, mapViewport, soldier, terminalContent);
 }
 
-class BaseCampBootTerminal extends StatelessWidget {
+class BaseCampBootTerminal extends StatefulWidget {
   const BaseCampBootTerminal({
     super.key,
     required this.frame,
@@ -209,6 +266,38 @@ class BaseCampBootTerminal extends StatelessWidget {
   final ValueListenable<BaseCampBootFrame> frame;
   final VoidCallback onSkip;
   final BaseCampBootTargets? targets;
+
+  @override
+  State<BaseCampBootTerminal> createState() => _BaseCampBootTerminalState();
+}
+
+class _BaseCampBootTerminalState extends State<BaseCampBootTerminal> {
+  _BootArtwork? _artwork;
+  _BootPainter? _painter;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.frame.addListener(_syncFrame);
+  }
+
+  @override
+  void didUpdateWidget(BaseCampBootTerminal oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.frame != widget.frame) {
+      oldWidget.frame.removeListener(_syncFrame);
+      widget.frame.addListener(_syncFrame);
+    }
+  }
+
+  void _syncFrame() => _painter?.syncFrame();
+
+  @override
+  void dispose() {
+    widget.frame.removeListener(_syncFrame);
+    _artwork?.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -228,6 +317,11 @@ class BaseCampBootTerminal extends StatelessWidget {
           rect.right - 18,
           rect.bottom - 37,
         );
+        if (_artwork?.housing != rect || _artwork?.screen != screen) {
+          _artwork?.dispose();
+          _artwork = _BootArtwork(rect, screen);
+        }
+        _painter = _BootPainter(widget.frame, _artwork!, widget.targets);
         return Stack(
           fit: StackFit.expand,
           children: [
@@ -242,18 +336,18 @@ class BaseCampBootTerminal extends StatelessWidget {
             RepaintBoundary(
               child: CustomPaint(
                 key: const ValueKey('base-camp-boot'),
-                painter: _BootPainter(frame, rect, screen, targets),
+                painter: _painter,
               ),
             ),
             Semantics(
               button: true,
               label: 'Skip boot animation',
-              onTap: onSkip,
+              onTap: widget.onSkip,
               child: GestureDetector(
                 key: const ValueKey('base-camp-boot-skip'),
                 behavior: HitTestBehavior.opaque,
                 excludeFromSemantics: true,
-                onTap: onSkip,
+                onTap: widget.onSkip,
               ),
             ),
           ],
@@ -308,17 +402,23 @@ final _glow = Paint()
   ..blendMode = BlendMode.plus;
 
 class _BootPainter extends CustomPainter {
-  _BootPainter(this.frame, this.housing, this.screen, this.targets)
-    : super(repaint: frame);
+  _BootPainter(this.frame, this.artwork, this.targets)
+    : super(repaint: artwork);
+
+  void syncFrame() {
+    final current = frame.value;
+    if (current.changesArtworkFrom(artwork.lastPainted)) artwork.invalidate();
+  }
 
   final ValueListenable<BaseCampBootFrame> frame;
-  final Rect housing, screen;
   final BaseCampBootTargets? targets;
-  late final artwork = _BootArtwork(housing, screen);
+  final _BootArtwork artwork;
+  Rect get housing => artwork.housing;
 
   @override
   void paint(Canvas canvas, Size size) {
     final current = frame.value;
+    artwork.lastPainted = current;
     final t = current.elapsedMs;
     final target = targets;
     if (target == null || t < 4000) {
@@ -436,12 +536,11 @@ class _BootPainter extends CustomPainter {
   @override
   bool shouldRepaint(_BootPainter oldDelegate) =>
       frame != oldDelegate.frame ||
-      housing != oldDelegate.housing ||
-      screen != oldDelegate.screen ||
+      artwork != oldDelegate.artwork ||
       targets != oldDelegate.targets;
 }
 
-class _BootArtwork {
+class _BootArtwork extends ChangeNotifier {
   _BootArtwork(this.housing, this.screen) {
     final unit = math.min(1.0, math.max(.1, (screen.height - 12) / 500));
     final width = screen.width - 28;
@@ -455,6 +554,10 @@ class _BootArtwork {
     ].reduce(math.max);
     scale = math.min(unit, width / widest);
     gap = math.max(0, (screen.height - 500 * scale) / 5);
+    logLayouts = [
+      for (var row = 0; row < baseCampBootLogs.length; row++)
+        (_line(baseCampBootLogs[row].$2, row), _pendingLine(row)),
+    ];
     final rect = Offset.zero & screen.size;
     raster = _picture((canvas) {
       canvas.clipRect(rect);
@@ -531,6 +634,36 @@ class _BootArtwork {
         right: true,
       );
     });
+  }
+
+  _BootLine _line(String text, int row) => _BootLine(
+    _label(text, 10 * scale, baseCampBootLogs[row].$1 == 2 ? _peak : _green),
+    text.length,
+  );
+
+  _BootLine? _pendingLine(int row) => switch (row) {
+    9 ||
+    15 ||
+    21 => _line(BaseCampBootFrame._pendingText(baseCampBootLogs[row].$2), row),
+    _ => null,
+  };
+
+  late final List<(_BootLine, _BootLine?)> logLayouts;
+
+  BaseCampBootFrame lastPainted = const BaseCampBootFrame(0);
+
+  void invalidate() => notifyListeners();
+
+  @override
+  void dispose() {
+    for (final painter in _glyphs.values) {
+      painter.dispose();
+    }
+    _foregroundPicture?.dispose();
+    for (final picture in [raster, scanlines, frame]) {
+      picture.dispose();
+    }
+    super.dispose();
   }
 
   final Rect housing, screen;
@@ -631,16 +764,63 @@ class _BootArtwork {
         Rect.fromLTWH(0, 0, rect.width, rect.height * _ramp(t, 1085, 1295)),
       );
       canvas.drawPicture(raster);
-      final foreground = _picture((local) => _foreground(local, boot));
-      canvas.saveLayer(rect.deflate(7), _glow);
+      final foreground = _foregroundPictureFor(boot);
+      canvas.saveLayer(_foregroundBounds(boot), _glow);
       canvas.drawPicture(foreground);
       canvas.restore();
       canvas.drawPicture(foreground);
-      foreground.dispose();
       canvas.restore();
     }
     canvas.drawPicture(scanlines);
     canvas.restore();
+  }
+
+  ui.Picture? _foregroundPicture;
+  BaseCampBootFrame? _foregroundFrame;
+
+  ui.Picture _foregroundPictureFor(BaseCampBootFrame boot) {
+    final before = _foregroundFrame;
+    final bothStabilizing =
+        before != null &&
+        before.elapsedMs >= 1085 &&
+        before.elapsedMs < 1295 &&
+        boot.elapsedMs >= 1085 &&
+        boot.elapsedMs < 1295;
+    if (before == null ||
+        !bothStabilizing &&
+            boot.changesArtworkFrom(before) &&
+            (boot.elapsedMs < 4000 ||
+                before.elapsedMs < 3600 ||
+                boot.complete != before.complete)) {
+      _foregroundPicture?.dispose();
+      _foregroundPicture = _picture((canvas) => _foreground(canvas, boot));
+      _foregroundFrame = boot;
+    }
+    return _foregroundPicture!;
+  }
+
+  Rect _foregroundBounds(BaseCampBootFrame boot) {
+    final headingY = 8 * scale + gap;
+    final logY = headingY + 50 * scale + gap;
+    final linkY = logY + 354 * scale + gap;
+    final raw = _typing.position(boot.elapsedMs);
+    var bottom = headingY + 44 * scale;
+    for (var row = 0; row < logLayouts.length; row++) {
+      if (boot._prefixLength(row, raw) != 0) {
+        bottom = logY + (row + 1) * 16 * scale;
+      }
+    }
+    if (boot.cursor case (final row, _)) {
+      bottom = math.max(bottom, logY + (row + 1) * 16 * scale);
+    }
+    if (boot.elapsedMs >= 3000) bottom = linkY + 38 * scale;
+    if (boot.complete) bottom = linkY + 84 * scale + gap;
+    return Rect.fromLTRB(
+      7,
+      math.max(7, headingY - 8),
+      screen.width - 7,
+      math.min(screen.height - 7, bottom + 8),
+    );
   }
 
   void _foreground(Canvas canvas, BaseCampBootFrame boot) {
@@ -664,31 +844,21 @@ class _BootArtwork {
       Offset(width - 14, headingY + 43 * scale),
       _paint(_divider),
     );
-    for (var i = 0; i < baseCampBootLogs.length; i++) {
-      final prefix = boot.logPrefix(i);
-      if (prefix.isEmpty) continue;
-      _text(
-        canvas,
-        prefix,
-        14,
-        logY + i * 16 * scale,
-        font,
-        baseCampBootLogs[i].$1 == 2 ? _peak : _green,
-        pixel: false,
-      );
+    final raw = _typing.position(boot.elapsedMs);
+    _BootLine layout(bool ready, int row) =>
+        ready ? logLayouts[row].$1 : logLayouts[row].$2!;
+    for (var i = 0; i < logLayouts.length; i++) {
+      final (ready, length) = boot._visiblePrefix(i, raw);
+      if (length == 0) continue;
+      layout(ready, i).paint(canvas, Offset(14, logY + i * 16 * scale), length);
     }
     if (boot.cursor case (final row, final column)) {
-      final text = boot.logPrefix(row);
-      final prefix = _label(
-        text.substring(0, math.min(text.length, column)),
-        font,
-        _green,
-        pixel: false,
-      );
+      final (ready, _) = boot._visiblePrefix(row, raw);
+      final advance = layout(ready, row).advances[column];
       final glyph = _label('|', font, _green, pixel: false);
       canvas.drawRect(
         Rect.fromLTWH(
-          14 + prefix.width,
+          14 + advance,
           logY + row * 16 * scale,
           math.max(1, glyph.width * .1),
           glyph.height,
@@ -733,5 +903,38 @@ class _BootArtwork {
         _green,
       );
     }
+  }
+}
+
+/// The approved log uses left-to-right ASCII in the bundled monospaced face.
+class _BootLine {
+  _BootLine(this.painter, int length)
+    : advances = [
+        0,
+        for (var i = 1; i < length; i++)
+          painter.getOffsetForCaret(TextPosition(offset: i), Rect.zero).dx,
+        if (length > 0) painter.width,
+      ];
+
+  final TextPainter painter;
+  final List<double> advances;
+
+  void paint(Canvas canvas, Offset origin, int count) {
+    if (count == advances.length - 1) {
+      painter.paint(canvas, origin);
+      return;
+    }
+    canvas.save();
+    canvas.clipRect(
+      Rect.fromLTWH(
+        origin.dx - 2,
+        origin.dy - 2,
+        advances[count] + 2,
+        painter.height + 4,
+      ),
+      doAntiAlias: false,
+    );
+    painter.paint(canvas, origin);
+    canvas.restore();
   }
 }
