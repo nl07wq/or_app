@@ -11,9 +11,12 @@ import 'package:or_app/core/engine/operation_status.dart';
 import 'package:or_app/core/engine/training_summary.dart';
 import 'package:or_app/core/navigation/app_routes.dart';
 import 'package:or_app/core/services/device_settings_controller.dart';
+import 'package:or_app/core/services/daily_log_confirmation_state.dart';
 import 'package:or_app/core/services/system_diagnostics.dart';
 import 'package:or_app/features/activity/models/activity_summary_state.dart';
 import 'package:or_app/features/command_center/models/daily_command_read_model.dart';
+import 'package:or_app/features/command_center/pages/command_center_page.dart';
+import 'package:or_app/features/command_center/widgets/brief_debrief_page.dart';
 import 'package:or_app/features/command_center/services/daily_command_read_model_builder.dart';
 import 'package:or_app/features/dashboard/dashboard_page.dart'
     show showDashboardQuickWaterInput;
@@ -36,6 +39,7 @@ import 'package:or_app/features/themes/base_camp/base_camp_asset_metrics.dart';
 import 'package:or_app/features/themes/base_camp/base_camp_facility_assets.dart';
 import 'package:or_app/features/themes/base_camp/soldier_live_motion_preview_page.dart';
 import 'package:or_app/features/themes/base_camp/widgets/base_camp_map.dart';
+import 'widgets/base_camp_expanded_progress.dart';
 import 'package:or_app/features/training/models/training_summary_state.dart';
 
 export 'base_camp_soldier_motion.dart';
@@ -63,6 +67,7 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
   Future<_TerminalSnapshot>? _snapshot;
   int? _sourceSignature;
   int _page = 0;
+  LocalHistoryEntry? _progressHistory;
   DateTime? _lastSlowFrameRecord;
   bool _initialSnapshotTraced = false;
 
@@ -71,6 +76,7 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
     super.initState();
     SchedulerBinding.instance.addTimingsCallback(_recordFrameTimings);
     formalRecordChangeNotifier.addListener(_handleFormalRecordChange);
+    dailyLogConfirmationNotifier.addListener(_refreshExpanded);
   }
 
   void _recordFrameTimings(List<FrameTiming> timings) {
@@ -110,12 +116,20 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
 
   @override
   void dispose() {
+    final history = _progressHistory;
+    _progressHistory = null;
+    history?.remove();
     _startupTrace.dispose();
     formalRecordChangeNotifier.removeListener(_handleFormalRecordChange);
+    dailyLogConfirmationNotifier.removeListener(_refreshExpanded);
     SchedulerBinding.instance.removeTimingsCallback(_recordFrameTimings);
     SystemDiagnostics.instance.record('BASE_CAMP', 'DASHBOARD_DISPOSE');
     _pages.dispose();
     super.dispose();
+  }
+
+  void _refreshExpanded() {
+    if (_progressHistory != null) setState(() => _snapshot = null);
   }
 
   void _handleFormalRecordChange() {
@@ -239,6 +253,72 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
     if (mounted) setState(() => _snapshot = null);
   }
 
+  void _openProgress() {
+    if (_progressHistory != null) return;
+    final route = ModalRoute.of(context);
+    if (route == null) return;
+    final entry = LocalHistoryEntry(
+      impliesAppBarDismissal: false,
+      onRemove: () {
+        if (!mounted || _progressHistory == null) return;
+        setState(() => _progressHistory = null);
+      },
+    );
+    route.addLocalHistoryEntry(entry);
+    setState(() => _progressHistory = entry);
+  }
+
+  Future<void> _openProgressRecord(int index) async {
+    if (index == 3 || index == 4) {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => CommandCenterPage(
+            showBaseCampEntry: false,
+            initialSection: CommandCenterSection.briefDebrief,
+            initialBriefDebriefTab: index == 3
+                ? BriefDebriefTab.dailyBrief
+                : BriefDebriefTab.dailyDebrief,
+          ),
+        ),
+      );
+    } else {
+      final route = switch (index) {
+        0 => AppRoutes.morning,
+        1 => AppRoutes.food,
+        2 => AppRoutes.activity,
+        5 => AppRoutes.training,
+        _ => AppRoutes.commandCenter,
+      };
+      await Navigator.of(context).pushNamed(route);
+    }
+    if (mounted) _refreshExpanded();
+  }
+
+  Widget _expandedProgress(_TerminalSnapshot snapshot) {
+    final command = snapshot.command;
+    const missing = DailyCommandModuleState.missing;
+    DailyCommandModuleState recorded(bool value) =>
+        value ? DailyCommandModuleState.recorded : missing;
+    return ValueListenableBuilder<DeviceSettings>(
+      valueListenable: DeviceSettingsController.instance,
+      builder: (context, settings, _) => BaseCampExpandedProgress(
+        key: const ValueKey('base-camp-expanded-progress'),
+        negative: settings.baseCampLcdNegative,
+        requiredStates: [
+          command?.statusCompletion.state ?? missing,
+          command?.foodCompletion.state ?? missing,
+          command?.activityCompletion.state ?? missing,
+          recorded(snapshot.briefRecorded),
+          recorded(snapshot.debriefRecorded),
+        ],
+        trainingState: command?.trainingCompletion.state ?? missing,
+        onShrink: () => _progressHistory?.remove(),
+        onRecord: _openProgressRecord,
+        onCommand: () => _openProgressRecord(-1),
+      ),
+    );
+  }
+
   void _openDetail(
     _TerminalPage page,
     _TerminalSnapshot snapshot,
@@ -247,6 +327,10 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
     TrainingSummary? training,
     ActivitySummary activity,
   ) {
+    if (page == _TerminalPage.progress) {
+      _openProgress();
+      return;
+    }
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -308,7 +392,8 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
                       if (snapshot.date.isNotEmpty) {
                         _startupTrace.dataReady('terminalSnapshot');
                       }
-                      return LayoutBuilder(
+                      final expanded = _progressHistory != null;
+                      final compact = LayoutBuilder(
                         builder: (context, viewport) {
                           final width = (viewport.maxWidth - 24).clamp(
                             0.0,
@@ -388,6 +473,19 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
                             ),
                           );
                         },
+                      );
+                      return Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Offstage(
+                            offstage: expanded,
+                            child: TickerMode(
+                              enabled: !expanded,
+                              child: compact,
+                            ),
+                          ),
+                          if (expanded) _expandedProgress(snapshot),
+                        ],
                       );
                     },
                   ),
@@ -1582,11 +1680,23 @@ class _DotMatrixClockState extends State<_DotMatrixClock>
   Set<int> _changedDigits = const <int>{};
   Timer? _dimResetTimer;
   bool _active = true;
+  bool _visible = true;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (_visible == visible && _timer != null) return;
+    _visible = visible;
+    _dimResetTimer?.cancel();
+    _changedDigits = const <int>{};
+    if (visible) _now = DateTime.now();
     _start();
   }
 
@@ -1604,7 +1714,8 @@ class _DotMatrixClockState extends State<_DotMatrixClock>
 
   void _start() {
     _timer?.cancel();
-    if (!_active) return;
+    _timer = null;
+    if (!_active || !_visible) return;
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       final next = DateTime.now();
       final previous = baseCampClockText(_now);
@@ -3032,39 +3143,7 @@ class _TerminalDetailSheet extends StatelessWidget {
   );
 
   List<Widget> _content() => switch (page) {
-    _TerminalPage.progress => [
-      _DetailRows(
-        rows: [
-          _row(
-            'STATUS',
-            snapshot.command?.statusCompletion.displayState ?? 'NO DATA',
-          ),
-          _row(
-            'FOOD',
-            snapshot.command?.foodCompletion.displayState ?? 'NO DATA',
-          ),
-          _row(
-            'TRAINING',
-            snapshot.command?.trainingCompletion.displayState ?? 'NO DATA',
-          ),
-          _row(
-            'ACTIVITY',
-            snapshot.command?.activityCompletion.displayState ?? 'NO DATA',
-          ),
-          _row(
-            'BRIEF / DEBRIEF',
-            '${snapshot.briefRecorded ? 1 : 0} / ${snapshot.debriefRecorded ? 1 : 0}',
-          ),
-        ],
-      ),
-      const SizedBox(height: 14),
-      _ActionRow(
-        actions: [
-          _action('STATUS', () => openRoute(AppRoutes.morning)),
-          _action('COMMAND CENTER', () => openRoute(AppRoutes.commandCenter)),
-        ],
-      ),
-    ],
+    _TerminalPage.progress => const [],
     _TerminalPage.morning => [
       _DetailRows(
         rows: [

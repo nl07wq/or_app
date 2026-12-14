@@ -8,6 +8,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:or_app/core/engine/operation_status.dart';
 import 'package:or_app/core/services/device_settings_controller.dart';
+import 'package:or_app/core/models/daily_log_confirmation_status.dart';
+import 'package:or_app/core/services/daily_log_confirmation_state.dart';
+import 'package:or_app/features/themes/base_camp/widgets/base_camp_expanded_progress.dart';
 import 'package:or_app/core/services/system_diagnostics.dart';
 import 'package:or_app/features/dashboard/widgets/operation_ambient_animation.dart';
 import 'package:or_app/features/report_sync/models/formal_record_change.dart';
@@ -708,6 +711,126 @@ void main() {
     expect(find.text('OPEN STATUS'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'progress expands in place and restores retained map on shrink and back',
+    (tester) async {
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: const BaseCampDashboardPage(),
+          routes: {
+            '/food': (_) => const Scaffold(body: Text('FOOD DESTINATION')),
+          },
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      final map = find.byType(BaseCampMap);
+      final retainedMap = tester.state(map);
+      final initialBounds = tester.getRect(map);
+      final page = find.byKey(
+        const ValueKey('base-camp-terminal-page-progress'),
+      );
+      final open = find.descendant(
+        of: page,
+        matching: find.byIcon(Icons.open_in_full),
+      );
+      final expanded = find.byKey(
+        const ValueKey('base-camp-expanded-progress'),
+      );
+
+      await tester.tap(open);
+      await tester.pump();
+      expect(expanded, findsOneWidget);
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.text('COMMAND TERMINAL'), findsOneWidget);
+      expect(map, findsNothing);
+      expect(
+        tester.state(find.byType(BaseCampMap, skipOffstage: false)),
+        same(retainedMap),
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey('base-camp-expanded-record-1')),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('FOOD DESTINATION'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump();
+      expect(expanded, findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('base-camp-shrink-progress')));
+      await tester.pump();
+      expect(expanded, findsNothing);
+      expect(tester.state(map), same(retainedMap));
+      expect(tester.getRect(map), initialBounds);
+      expect(page, findsOneWidget);
+      await tester.tap(open);
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(expanded, findsNothing);
+      expect(page, findsOneWidget);
+      expect(tester.state(map), same(retainedMap));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'open progress refreshes formal records and an operation-date change',
+    (tester) async {
+      final container = AppRepositoryRegistry.container;
+      final oldConfirmation = dailyLogConfirmationNotifier.value;
+      addTearDown(() => dailyLogConfirmationNotifier.value = oldConfirmation);
+      await container.morningBriefs.create(_brief('2026-11-01'));
+      await tester.pumpWidget(const MaterialApp(home: BaseCampDashboardPage()));
+      await tester.pump(const Duration(milliseconds: 300));
+      final page = find.byKey(
+        const ValueKey('base-camp-terminal-page-progress'),
+      );
+      await tester.tap(
+        find.descendant(of: page, matching: find.byIcon(Icons.open_in_full)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      final paint = find.byKey(const ValueKey('base-camp-expanded-meter'));
+      int percentage() =>
+          (tester.widget<CustomPaint>(paint).painter! as BaseCampMeterPainter)
+              .reading
+              .percentage;
+      expect(percentage(), 20);
+      final before = await container.operationState.requireCurrent();
+      final nextDate = before.operationDate.addDays(1);
+      await container.operationState.save(
+        before.copyWith(operationDate: nextDate),
+        expectedRevision: before.revision,
+      );
+      dailyLogConfirmationNotifier.value =
+          DailyLogConfirmationStatus.unconfirmed(
+            DateTime.parse(nextDate.value),
+          );
+      await tester.pump();
+      await tester.pump();
+      expect(percentage(), 20);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(percentage(), 10);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(percentage(), 0);
+      await container.morningBriefs.create(_brief(nextDate.value));
+      notifyFormalRecordChanged(
+        operationDate: nextDate.value,
+        kind: FormalRecordKind.dailyBrief,
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(percentage(), 20);
+    },
+  );
 
   testWidgets('progress preserves the original three-column grid on iPhone', (
     tester,
