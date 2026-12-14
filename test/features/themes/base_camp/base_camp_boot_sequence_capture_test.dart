@@ -52,7 +52,7 @@ void main() {
             key: key,
             child: BaseCampBootSequenceGate(
               initialization: ready,
-              fallbackBuilder: (_) => const SizedBox(),
+              dashboardContext: () => null,
               onPresentationReleased: () {},
             ),
           ),

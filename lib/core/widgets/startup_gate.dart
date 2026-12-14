@@ -17,7 +17,7 @@ typedef StartupBootPresentationBuilder =
     Widget Function(
       BuildContext context,
       ValueListenable<AppInitializationState> initialization,
-      Widget Function(AppInitializationState state) fallbackBuilder,
+      BuildContext? Function() dashboardContext,
       VoidCallback onPresentationReleased,
       BootSequenceEventListener? onEvent,
     );
@@ -42,6 +42,13 @@ class StartupGate extends StatefulWidget {
     this.bootPresentationBuilder,
   });
 
+  /// Whether an initial visual presentation is still blocking interaction.
+  static bool blocksDashboard(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<_StartupInteraction>()
+          ?.blocked ??
+      false;
+
   @override
   State<StartupGate> createState() => _StartupGateState();
 }
@@ -49,6 +56,8 @@ class StartupGate extends StatefulWidget {
 class _StartupGateState extends State<StartupGate> {
   late final bool _isInitialBootPresentation;
   late bool _bootPresentationMounted;
+  late final bool _layeredBoot;
+  final _dashboard = GlobalKey();
   bool _allowFontFallback = false;
   String? _lastDiagnosticPresentation;
 
@@ -70,6 +79,8 @@ class _StartupGateState extends State<StartupGate> {
         widget.showBootSequence &&
         widget.service.controller.claimInitialBootPresentation();
     _bootPresentationMounted = _isInitialBootPresentation;
+    _layeredBoot =
+        _bootPresentationMounted && widget.bootPresentationBuilder != null;
     SystemDiagnostics.instance.record(
       'STARTUP',
       _bootPresentationMounted
@@ -100,7 +111,8 @@ class _StartupGateState extends State<StartupGate> {
   @override
   void didUpdateWidget(covariant StartupGate oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.showBootSequence && !widget.showBootSequence) {
+    if (oldWidget.showBootSequence && !widget.showBootSequence ||
+        _layeredBoot && widget.bootPresentationBuilder == null) {
       _bootPresentationMounted = false;
     }
   }
@@ -127,20 +139,45 @@ class _StartupGateState extends State<StartupGate> {
       );
       return true;
     }());
-    // Startup owns the functional presentation.  Boot is an explicitly
-    // temporary presentation child: once it releases, it is disposed rather
-    // than being retained as a possible loading fallback.
-    if (_bootPresentationMounted) {
+    if (_layeredBoot) {
       final customBoot = widget.bootPresentationBuilder;
-      if (customBoot != null) {
-        return customBoot(
-          context,
-          widget.service.controller,
-          (state) => _stateChild(context, state),
-          _releaseBootPresentation,
-          widget.onBootEvent,
-        );
-      }
+      final active = _bootPresentationMounted && customBoot != null;
+      // The navigator stays at the same element before, during and after BOOT.
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          ValueListenableBuilder<AppInitializationState>(
+            valueListenable: widget.service.controller,
+            builder: (context, state, _) {
+              final blocked = active && state.mode != PersistenceMode.failed;
+              return _StartupInteraction(
+                key: _dashboard,
+                blocked: blocked,
+                child: ExcludeFocus(
+                  excluding: blocked,
+                  child: ExcludeSemantics(
+                    excluding: blocked,
+                    child: IgnorePointer(
+                      ignoring: blocked,
+                      child: _stateChild(context, state),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+          if (active)
+            customBoot(
+              context,
+              widget.service.controller,
+              () => _dashboard.currentContext,
+              _releaseBootPresentation,
+              widget.onBootEvent,
+            ),
+        ],
+      );
+    }
+    if (_bootPresentationMounted) {
       return BootSequenceGate(
         initialization: widget.service.controller,
         isInitialBootPresentation: _isInitialBootPresentation,
@@ -210,7 +247,9 @@ class _StartupGateState extends State<StartupGate> {
       );
 
   Widget _stateChild(BuildContext context, AppInitializationState state) {
-    _recordPresentation(_presentationFor(state));
+    if (!_layeredBoot || !_bootPresentationMounted) {
+      _recordPresentation(_presentationFor(state));
+    }
     return switch (state.mode) {
       PersistenceMode.initializing => _InitializingView(state: state),
       PersistenceMode.failed => _FailedView(
@@ -253,6 +292,20 @@ class _StartupGateState extends State<StartupGate> {
       );
     },
   );
+}
+
+class _StartupInteraction extends InheritedWidget {
+  const _StartupInteraction({
+    super.key,
+    required this.blocked,
+    required super.child,
+  });
+
+  final bool blocked;
+
+  @override
+  bool updateShouldNotify(_StartupInteraction oldWidget) =>
+      oldWidget.blocked != blocked;
 }
 
 class _MaintenanceView extends StatelessWidget {

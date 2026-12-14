@@ -407,7 +407,7 @@ void main() {
           key: key,
           child: BaseCampBootSequenceGate(
             initialization: init,
-            fallbackBuilder: (_) => const SizedBox(),
+            dashboardContext: () => null,
             onPresentationReleased: () {},
           ),
         ),

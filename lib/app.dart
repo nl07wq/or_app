@@ -275,16 +275,17 @@ class _OperationRebootAppState extends State<OperationRebootApp>
                           onBootEvent: widget.onBootEvent,
                           bootPresentationBuilder:
                               settings.presentationTheme ==
-                                  AppPresentationTheme.baseCamp
+                                      AppPresentationTheme.baseCamp &&
+                                  !_uriEvidenceE2eDiagnosticsRoute
                               ? (
                                   context,
                                   initialization,
-                                  fallbackBuilder,
+                                  dashboardContext,
                                   onPresentationReleased,
                                   onEvent,
                                 ) => BaseCampBootSequenceGate(
                                   initialization: initialization,
-                                  fallbackBuilder: fallbackBuilder,
+                                  dashboardContext: dashboardContext,
                                   onPresentationReleased:
                                       onPresentationReleased,
                                   onEvent: onEvent,

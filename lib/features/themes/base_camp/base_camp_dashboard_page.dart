@@ -10,6 +10,7 @@ import 'package:or_app/core/engine/food_summary.dart';
 import 'package:or_app/core/engine/operation_status.dart';
 import 'package:or_app/core/engine/training_summary.dart';
 import 'package:or_app/core/navigation/app_routes.dart';
+import 'package:or_app/core/widgets/startup_gate.dart';
 import 'package:or_app/core/services/device_settings_controller.dart';
 import 'package:or_app/core/services/daily_log_confirmation_state.dart';
 import 'package:or_app/core/services/system_diagnostics.dart';
@@ -63,8 +64,11 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
   late final _startupTrace = DashboardStartupTrace(
     renderer: 'baseCampTerminal',
     dataSources: const {'terminalSnapshot'},
-    isVisibleRoute: () => ModalRoute.of(context)?.isCurrent ?? true,
+    isVisibleRoute: () =>
+        !_startupInteractionBlocked &&
+        (ModalRoute.of(context)?.isCurrent ?? true),
   );
+  bool _startupInteractionBlocked = false;
   final _pages = PageController();
   final _soldierCompartmentKey = GlobalKey<_BreathingSoldierCompartmentState>();
   Future<_TerminalSnapshot>? _snapshot;
@@ -385,6 +389,7 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     ModalRoute.isCurrentOf(context);
+    _startupInteractionBlocked = StartupGate.blocksDashboard(context);
     _startupTrace.rendered(AppPresentationTheme.baseCamp);
   }
 
@@ -401,6 +406,7 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
               builder: (context, activity, _) => Scaffold(
                 backgroundColor: const Color(0xff11150f),
                 appBar: AppBar(
+                  key: const ValueKey('base-camp-dashboard-app-bar'),
                   backgroundColor: const Color(0xff1a2016),
                   foregroundColor: const Color(0xffe8e2c9),
                   surfaceTintColor: Colors.transparent,
@@ -499,7 +505,7 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
                           Offstage(
                             offstage: expanded,
                             child: TickerMode(
-                              enabled: !expanded,
+                              enabled: !expanded && !_startupInteractionBlocked,
                               child: compact,
                             ),
                           ),

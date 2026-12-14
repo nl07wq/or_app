@@ -148,9 +148,11 @@ class BaseCampBootTargets {
     required this.map,
     required this.mapViewport,
     required this.soldier,
+    this.terminalContent,
   });
 
   final Rect appBar, terminal, map, mapViewport, soldier;
+  final Rect? terminalContent;
 
   Map<String, Object> get diagnostics => {
     for (final (label, rect) in [
@@ -159,6 +161,7 @@ class BaseCampBootTargets {
       ('map', map),
       ('mapViewport', mapViewport),
       ('soldier', soldier),
+      if (terminalContent case final rect?) ('terminalContent', rect),
     ])
       label: [rect.left, rect.top, rect.width, rect.height],
     'panelGap': map.top - terminal.bottom,
@@ -187,10 +190,12 @@ class BaseCampBootTargets {
       terminal == other.terminal &&
       map == other.map &&
       mapViewport == other.mapViewport &&
-      soldier == other.soldier;
+      soldier == other.soldier &&
+      terminalContent == other.terminalContent;
 
   @override
-  int get hashCode => Object.hash(appBar, terminal, map, mapViewport, soldier);
+  int get hashCode =>
+      Object.hash(appBar, terminal, map, mapViewport, soldier, terminalContent);
 }
 
 class BaseCampBootTerminal extends StatelessWidget {
@@ -372,6 +377,8 @@ class _BootPainter extends CustomPainter {
       // The first split frame is still one continuous frame, with no seam.
       artwork.draw(canvas, current);
     } else {
+      // The two shells share a seam on departure. Keep the original border
+      // across that seam while it separates, then let both frames close.
       _box(
         canvas,
         upper,
@@ -388,6 +395,29 @@ class _BootPainter extends CustomPainter {
         Color.lerp(_outline, const Color(0xff888363), e)!,
         3 - 1.6 * e,
       );
+      if (e < .15) {
+        final seamFill = Path()
+          ..addRect(
+            Rect.fromLTRB(
+              upper.left + 3,
+              upper.bottom - 12,
+              upper.right - 3,
+              upper.bottom + 2,
+            ),
+          )
+          ..addRect(
+            Rect.fromLTRB(
+              lower.left + 3,
+              lower.top - 2,
+              lower.right - 3,
+              lower.top + 12,
+            ),
+          );
+        canvas.drawPath(
+          seamFill,
+          _paint(_housing.withValues(alpha: 1 - e / .15)),
+        );
+      }
       final opacity = 1 - _ramp(t, 4000, 4200);
       if (opacity > 0) {
         final shells = Path()
