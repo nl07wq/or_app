@@ -739,9 +739,10 @@ int baseCampRifleRegripIntervalMs(int Function(int max) nextInt) =>
 int baseCampRifleRegripIntervalAfterEventMs(int Function(int max) nextInt) =>
     baseCampRifleRegripIntervalMs(nextInt) + baseCampRifleRegripRemovedHoldMs;
 
-const _breathingCycleMs = 2400.0;
+const baseCampBreathingCycleMs = 2400.0;
 
 double baseCampBreathingOffset(double elapsedMs) {
-  final phase = (elapsedMs % _breathingCycleMs) / _breathingCycleMs;
+  final phase =
+      (elapsedMs % baseCampBreathingCycleMs) / baseCampBreathingCycleMs;
   return -.5 * (1 - math.cos(2 * math.pi * phase));
 }

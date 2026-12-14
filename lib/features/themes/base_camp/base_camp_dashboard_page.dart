@@ -49,7 +49,6 @@ import 'package:or_app/features/training/models/training_summary_state.dart';
 export 'base_camp_soldier_motion.dart';
 
 const _soldierViewportPadding = 4.0;
-const _breathingCycleMs = 2400.0;
 
 /// BASE CAMP owns its compact command-terminal presentation. It only reads
 /// the shared formal Dashboard projections; STANDARD keeps its own layout.
@@ -625,6 +624,7 @@ class _TacticalTerminal extends StatelessWidget {
                         ),
                         child: _BreathingSoldierCompartment(
                           key: soldierCompartmentKey,
+                          status: snapshot.command?.operationStatus,
                         ),
                       ),
                     ),
@@ -796,7 +796,9 @@ class _LcdPolaritySwitch extends StatelessWidget {
 }
 
 class _BreathingSoldierCompartment extends StatefulWidget {
-  const _BreathingSoldierCompartment({super.key});
+  const _BreathingSoldierCompartment({super.key, required this.status});
+
+  final OperationStatus? status;
 
   @override
   State<_BreathingSoldierCompartment> createState() =>
@@ -806,11 +808,15 @@ class _BreathingSoldierCompartment extends StatefulWidget {
 class _BreathingSoldierCompartmentState
     extends State<_BreathingSoldierCompartment>
     with TickerProviderStateMixin, WidgetsBindingObserver {
-  late final AnimationController _breathingController;
+  late final Ticker _breathingTicker;
+  final _breathingPhase = ValueNotifier(0.0);
+  Duration _lastBreathingTick = Duration.zero;
   late final AnimationController _specialController;
   final math.Random _random = math.Random();
   Timer? _specialTimer;
   bool _active = true;
+  bool _breathingVisible = true;
+  bool _reducedMotion = false;
   bool _rifleFramesReady = false;
   bool _riflePrecacheInFlight = false;
   bool _rifleManualPriorityRequested = false;
@@ -862,10 +868,7 @@ class _BreathingSoldierCompartmentState
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _breathingController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 2400),
-    )..repeat();
+    _breathingTicker = createTicker(_advanceBreathing);
     _specialController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: baseCampRifleRegripEventMs),
@@ -874,6 +877,45 @@ class _BreathingSoldierCompartmentState
     _deferredWarmupEpoch = baseCampDeferredAssetWarmupEpoch.value;
     baseCampDeferredAssetWarmupEpoch.addListener(_onDeferredAssetsReady);
     _scheduleSpecialEvent();
+  }
+
+  void _advanceBreathing(Duration elapsed) {
+    final delta = elapsed - _lastBreathingTick;
+    _lastBreathingTick = elapsed;
+    final multiplier = switch (widget.status) {
+      OperationStatus.yellow => 1.25,
+      OperationStatus.red => 1.60,
+      _ => 1.0,
+    };
+    _breathingPhase.value =
+        (_breathingPhase.value +
+            delta.inMicroseconds *
+                multiplier /
+                Duration.microsecondsPerMillisecond) %
+        baseCampBreathingCycleMs;
+  }
+
+  void _syncBreathing() {
+    final shouldRun =
+        _active &&
+        _breathingVisible &&
+        !_reducedMotion &&
+        !_specialController.isAnimating;
+    if (shouldRun && !_breathingTicker.isActive) {
+      // Ticker elapsed time starts at zero again. Keep the last visible phase.
+      _lastBreathingTick = Duration.zero;
+      _breathingTicker.start();
+    } else if (!shouldRun && _breathingTicker.isActive) {
+      _breathingTicker.stop();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _breathingVisible = TickerMode.valuesOf(context).enabled;
+    _reducedMotion = MediaQuery.disableAnimationsOf(context);
+    _syncBreathing();
   }
 
   void _onDeferredAssetsReady() {
@@ -1051,9 +1093,8 @@ class _BreathingSoldierCompartmentState
   void _onSpecialStatus(AnimationStatus status) {
     if (status != AnimationStatus.completed || !mounted) return;
     _specialController.value = 0;
-    _breathingController
-      ..value = 0
-      ..repeat();
+    _breathingPhase.value = 0;
+    _syncBreathing();
     if (_manualEvent) {
       _manualEvent = false;
       if (_automaticEventPending) {
@@ -1161,9 +1202,8 @@ class _BreathingSoldierCompartmentState
     _specialController.duration = Duration(
       milliseconds: _eventAlignment.eventDurationMs,
     );
-    _breathingController
-      ..stop()
-      ..value = 0;
+    _breathingTicker.stop();
+    _breathingPhase.value = 0;
     SystemDiagnostics.instance.record(
       'SOLDIER',
       'RIFLE_REGRIP_PLAYBACK_START',
@@ -1176,11 +1216,7 @@ class _BreathingSoldierCompartmentState
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _active = state == AppLifecycleState.resumed;
     if (_active) {
-      if (!_specialController.isAnimating) {
-        _breathingController
-          ..value = 0
-          ..repeat();
-      }
+      _syncBreathing();
       _scheduleSpecialEvent();
     } else {
       _specialTimer?.cancel();
@@ -1189,7 +1225,7 @@ class _BreathingSoldierCompartmentState
       _pendingManualRegrip = false;
       _rifleManualPriorityRequested = false;
       _manualEvent = false;
-      _breathingController.stop();
+      _syncBreathing();
       _specialController
         ..stop()
         ..value = 0;
@@ -1201,23 +1237,14 @@ class _BreathingSoldierCompartmentState
     WidgetsBinding.instance.removeObserver(this);
     baseCampDeferredAssetWarmupEpoch.removeListener(_onDeferredAssetsReady);
     _specialTimer?.cancel();
-    _breathingController.dispose();
+    _breathingTicker.dispose();
+    _breathingPhase.dispose();
     _specialController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final reduced = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
-    if (reduced && _breathingController.isAnimating) {
-      _breathingController.stop();
-    }
-    if (!reduced &&
-        _active &&
-        !_breathingController.isAnimating &&
-        !_specialController.isAnimating) {
-      _breathingController.repeat();
-    }
     return _TerminalPanel(
       child: RepaintBoundary(
         child: LayoutBuilder(
@@ -1248,7 +1275,7 @@ class _BreathingSoldierCompartmentState
                           _soldierViewportSize = soldierConstraints.biggest;
                           return AnimatedBuilder(
                             animation: Listenable.merge([
-                              _breathingController,
+                              _breathingPhase,
                               _specialController,
                             ]),
                             builder: (context, _) {
@@ -1301,11 +1328,10 @@ class _BreathingSoldierCompartmentState
                                   ),
                                 );
                               }
-                              final dy = reduced
+                              final dy = _reducedMotion
                                   ? 0.0
                                   : baseCampBreathingOffset(
-                                      _breathingController.value *
-                                          _breathingCycleMs,
+                                      _breathingPhase.value,
                                     );
                               return BaseCampBreathingSoldier(
                                 dy: dy,
