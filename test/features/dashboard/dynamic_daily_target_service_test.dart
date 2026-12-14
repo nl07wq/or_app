@@ -1,3 +1,4 @@
+import 'package:or_app/core/services/work_calculator.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:or_app/core/engine/activity_summary.dart';
 import 'package:or_app/core/engine/food_summary.dart';
@@ -143,6 +144,111 @@ void main() {
   });
 
   group('formal STATUS target resolution', () {
+    test('null measured weight retains six hours of same-day work', () async {
+      final container = AppRepositoryContainer.indexedDb(
+        FakeIndexedDbDatabase(),
+      );
+      await container.status.save(_status('2026-08-09', weight: 2124 / 22));
+      await container.status.save(
+        MorningData(
+          date: '2026-08-10T00:00:00',
+          weight: null,
+          bodyFat: null,
+          sleepScore: null,
+          sleepHours: 3 + 16 / 60,
+          footPain: 1,
+          workType: WorkType.work,
+          workStart: '11:00',
+          workEnd: '18:00',
+          workBreak: '01:00',
+          workHours: 6,
+          memo: '',
+        ),
+      );
+      final result =
+          await DynamicDailyTargetService(
+            statusRepository: container.status,
+            trainingRepository: container.training,
+          ).loadForOperationDate(
+            operationDate: '2026-08-10',
+            food: null,
+            activity: const ActivitySummary.empty(),
+            training: null,
+          );
+      expect(
+        (await container.status.findByLocalDate('2026-08-10'))!.weight,
+        isNull,
+      );
+      expect(result.referenceBody.weight.value, 2124 / 22);
+      expect(result.estimatedBaseBurnKcal, 2724);
+      expect(result.estimatedTotalBurnKcal, 2724);
+      expect(
+        DynamicDailyTargetPresentation.caloriesTargetKcal(result.calories),
+        2200,
+      );
+    });
+
+    test(
+      'recalculates canonical work and missing work independently of weight',
+      () async {
+        final container = AppRepositoryContainer.indexedDb(
+          FakeIndexedDbDatabase(),
+        );
+        final service = DynamicDailyTargetService(
+          statusRepository: container.status,
+          trainingRepository: container.training,
+        );
+        await container.status.save(_status('2026-08-09', weight: 2124 / 22));
+        Future<DynamicDailyTargetResult> load() => service.loadForOperationDate(
+          operationDate: '2026-08-10',
+          food: null,
+          activity: const ActivitySummary.empty(),
+          training: null,
+        );
+        for (final (start, end, rest, net) in [
+          ('22:00', '02:00', '00:00', 4.0),
+          ('08:00', '15:00', '01:00', 6.0),
+          ('15:00', '24:00', '01:00', 8.0),
+          ('18:00', '24:15', '00:30', 5.75),
+          ('08:00', '19:00', '01:00', 10.0),
+        ]) {
+          await container.status.save(
+            MorningData(
+              date: '2026-08-10T00:00:00',
+              weight: null,
+              bodyFat: null,
+              sleepScore: null,
+              sleepHours: 7,
+              footPain: 0,
+              workType: WorkType.work,
+              workStart: start,
+              workEnd: end,
+              workBreak: rest,
+              workHours: WorkCalculator.calculate(
+                start: start,
+                end: end,
+                workBreak: rest,
+              ),
+              memo: '',
+            ),
+          );
+          final persisted = await container.status.findByLocalDate(
+            '2026-08-10',
+          );
+          expect(persisted!.workHours, net);
+          expect((await load()).estimatedTotalBurnKcal, 2124 + net * 100);
+        }
+
+        await container.status.save(_status('2026-08-10', weight: null));
+        final holiday = await load();
+        expect(holiday.estimatedBaseBurnKcal, 2124);
+        expect(
+          DynamicDailyTargetPresentation.caloriesTargetKcal(holiday.calories),
+          1700,
+        );
+      },
+    );
+
     test(
       'uses the matching formal STATUS for the requested operation date',
       () async {
@@ -659,7 +765,9 @@ void main() {
       expect(result.water.trainingAdjustmentMl, 250);
       expect(result.water.cardioAdjustmentMl, 250);
       expect(result.water.finalTargetMl, 3200);
-      expect(result.estimatedTotalBurnKcal, 2180);
+      // A display summary cannot fill in energy missing from formal Training.
+      expect(result.estimatedBaseBurnKcal, 1980);
+      expect(result.estimatedTotalBurnKcal, isNull);
       expect(
         (await container.status.findByLocalDate('2026-08-10'))?.weight,
         90,
@@ -734,7 +842,7 @@ MorningData _status(
   sleepHours: null,
   sleepScore: null,
   footPain: 1,
-  workType: WorkType.holiday,
+  workType: workHours > 0 ? WorkType.work : WorkType.holiday,
   workStart: '',
   workEnd: '',
   workBreak: '',

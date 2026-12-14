@@ -2,12 +2,14 @@ import '../../../core/engine/activity_summary.dart';
 import '../../../core/engine/food_summary.dart';
 import '../../../core/engine/operation_engine.dart';
 import '../../../core/engine/training_summary.dart';
+import '../../../core/services/system_diagnostics.dart';
+import '../../../core/services/work_calculator.dart';
 import '../../../core/models/morning_data.dart';
 import '../../morning/models/morning_fact.dart';
 import '../../status/repositories/status_repository.dart';
 import '../../training/models/training_record_read_model.dart';
 import '../../training/repository/training_session_repository.dart';
-import '../../training/services/training_daily_summary_service.dart';
+import '../../training/services/training_energy_service.dart';
 import '../models/dynamic_daily_target.dart';
 
 class DynamicDailyTargetService {
@@ -19,82 +21,37 @@ class DynamicDailyTargetService {
   final StatusRepository statusRepository;
   final TrainingSessionRepository trainingRepository;
 
-  /// Resolves a date-bound target from the canonical formal STATUS record.
-  ///
-  /// Analysis surfaces use canonical formal STATUS data only. A valid
-  /// same-day record takes precedence; otherwise the latest valid record at
-  /// or before [operationDate] supplies the reference STATUS. This keeps the
-  /// baseline target available before today's STATUS has been entered without
-  /// treating a draft as formal data.
+  /// Keep the current day's work facts separate from body reference history.
   Future<DynamicDailyTargetResult> loadForOperationDate({
     required String operationDate,
     required FoodSummary? food,
     required ActivitySummary activity,
     required TrainingSummary? training,
+    String trigger = 'date_bound_target',
   }) async {
     final statusRecords = await statusRepository.findAllCanonical();
-    final referenceStatus = _referenceStatus(
-      operationDate,
-      statusRecords.values,
-    );
-    return _load(
-      operationDate: operationDate,
-      statusHistory: statusRecords.values,
-      currentStatus: referenceStatus == null
-          ? null
-          : _toMorningFact(referenceStatus),
-      food: food,
-      activity: activity,
-      training: training,
-    );
-  }
-
-  Future<DynamicDailyTargetResult> load({
-    required String operationDate,
-    required MorningFact? currentStatus,
-    required FoodSummary? food,
-    required ActivitySummary activity,
-    required TrainingSummary? training,
-  }) async {
-    final statusRecords = await statusRepository.findAllCanonical();
-    return _load(
-      operationDate: operationDate,
-      statusHistory: statusRecords.values,
-      currentStatus: currentStatus,
-      food: food,
-      activity: activity,
-      training: training,
-    );
-  }
-
-  Future<DynamicDailyTargetResult> _load({
-    required String operationDate,
-    required Iterable<MorningData> statusHistory,
-    required MorningFact? currentStatus,
-    required FoodSummary? food,
-    required ActivitySummary activity,
-    required TrainingSummary? training,
-  }) async {
-    final trainingRecords = await trainingRepository.findRecordsByLocalDate(
+    final history = statusRecords.values;
+    final current = statusRecords.records
+        .where((record) => record.localDate == operationDate)
+        .firstOrNull
+        ?.data;
+    final workHours = current == null
+        ? (statusRecords.hasIssues ? null : 0.0)
+        : WorkCalculator.canonicalNetHours(current);
+    final records = await trainingRepository.findRecordsByLocalDate(
       operationDate,
     );
-    final resolvedTraining =
-        training ??
-        TrainingDailySummaryService.calculate(
-          preferredRecords: trainingRecords,
-          localDate: operationDate,
-        ).toDashboardSummary();
-    final trainingEnergy = resolvedTraining?.trainingEstimatedCaloriesKcal;
-    final energyAvailable =
-        trainingRecords.isEmpty ||
-        (resolvedTraining?.totalEnergyCalculationStatus !=
-                TrainingEnergyCalculationStatus.notCalculated &&
-            trainingEnergy != null);
-
-    return DynamicDailyTargetEngine.evaluate(
+    final energy = TrainingEnergyService.summarize(
+      preferredRecords: records,
+      localDate: operationDate,
+    );
+    final exercise = energy.trainingEstimatedCaloriesKcal;
+    final result = DynamicDailyTargetEngine.evaluate(
       operationDate: operationDate,
-      statusHistory: statusHistory,
-      currentStatus: currentStatus,
+      statusHistory: history,
+      currentStatus: null,
+      formalWorkHours: workHours,
+      useFormalSources: true,
       currentCaloriesKcal: food == null || food.mealCount == 0
           ? null
           : food.calories,
@@ -106,25 +63,81 @@ class DynamicDailyTargetService {
           ? null
           : food.carbohydrates,
       currentWaterMl: food?.waterRecorded == true ? food!.hydrationMl : null,
-      formalTrainingRecorded: trainingRecords.isNotEmpty,
-      formalCardioAtLeast30Minutes: trainingRecords.any(_hasThirtyMinuteCardio),
-      trainingEnergyKcal: energyAvailable ? trainingEnergy ?? 0 : null,
+      formalTrainingRecorded: records.isNotEmpty,
+      formalCardioAtLeast30Minutes: records.any(_hasThirtyMinuteCardio),
+      trainingEnergyKcal: exercise,
+      trainingEnergyStatus: energy.status,
     );
+    final duration = current == null
+        ? null
+        : WorkCalculator.workDuration(
+            start: current.workStart,
+            end: current.workEnd,
+            workBreak: current.workBreak,
+          );
+    final target = DynamicDailyTargetPresentation.caloriesTargetKcal(
+      result.calories,
+    );
+    final weight = result.referenceBody.weight;
+    final breakdown = weight.value != null && workHours != null
+        ? const OperationEngine().burnContributions(
+            weightKg: weight.value!,
+            workHours: workHours,
+          )
+        : null;
+    SystemDiagnostics.instance.record(
+      'DAILY_TARGET',
+      'CALORIE_TARGET_RESOLVED',
+      fields: {
+        'release': const String.fromEnvironment(
+          'OR_APP_RELEASE_COMMIT',
+          defaultValue: 'local',
+        ),
+        'operationDate': operationDate,
+        'contract': result.ruleVersion,
+        'trigger': trigger,
+        'statusAvailable': current != null,
+        'statusReadIssues': statusRecords.hasIssues,
+        'workType': current?.workType.name,
+        'grossWorkMinutes': duration?.grossMinutes,
+        'breakMinutes': duration?.breakMinutes,
+        'canonicalNetWorkMinutes': current == null || workHours == null
+            ? null
+            : (workHours * 60).round(),
+        'weightSource': weight.sourceType.name,
+        'weightSourceDate': weight.sourceLocalDate,
+        'weightSampleCount': weight.sampleCount,
+        'referenceWeightKg': weight.value,
+        'baseWeightKcal': breakdown?.weightKcal,
+        'workKcal': breakdown?.workKcal,
+        'exerciseKcal': exercise,
+        'exerciseStatus': energy.status.name,
+        'baseBurnKcal': result.estimatedBaseBurnKcal,
+        'totalBurnKcal': result.estimatedTotalBurnKcal,
+        'calculatedTargetKcal': target,
+        'effectiveTargetKcal': target,
+        'reason': current == null
+            ? 'no_same_day_status'
+            : workHours == null
+            ? 'invalid_work_data'
+            : weight.sourceType.name,
+      },
+    );
+    return result;
   }
 
-  static MorningData? _referenceStatus(
-    String operationDate,
-    Iterable<MorningData> records,
-  ) {
-    final candidates = <MorningData>[
-      for (final record in records)
-        if (_localDate(record) case final String localDate)
-          if (localDate.compareTo(operationDate) <= 0)
-            if (record.weight case final double weight)
-              if (weight.isFinite && weight > 0) record,
-    ]..sort((first, second) => second.date.compareTo(first.date));
-    return candidates.isEmpty ? null : candidates.first;
-  }
+  Future<DynamicDailyTargetResult> load({
+    required String operationDate,
+    required MorningFact? currentStatus,
+    required FoodSummary? food,
+    required ActivitySummary activity,
+    required TrainingSummary? training,
+  }) => loadForOperationDate(
+    operationDate: operationDate,
+    food: food,
+    activity: activity,
+    training: training,
+  );
 
   static bool _hasThirtyMinuteCardio(TrainingRecordReadModel record) {
     final legacy = record.v1Data;
@@ -134,29 +147,6 @@ class DynamicDailyTargetService {
     return record.v2Data!.cardioEntries.any(
       (entry) => entry.durationSeconds >= 30 * 60,
     );
-  }
-
-  static MorningFact _toMorningFact(MorningData status) => MorningFact(
-    date: DateTime.parse(status.date),
-    weight: status.weight,
-    bodyFat: status.bodyFat,
-    sleepDuration: status.sleepHours == null
-        ? null
-        : Duration(minutes: (status.sleepHours! * 60).round()),
-    sleepScore: status.sleepScore,
-    workHours: status.workHours,
-    footPain: status.footPain,
-    condition: status.condition,
-    previousCarryoverConfirmed: status.previousCarryoverConfirmed,
-    medications: const [],
-    freeNotes: status.memo.isEmpty ? null : status.memo,
-  );
-
-  static String? _localDate(MorningData record) {
-    if (record.date.length < 10 || DateTime.tryParse(record.date) == null) {
-      return null;
-    }
-    return record.date.substring(0, 10);
   }
 }
 
@@ -173,19 +163,21 @@ abstract final class DynamicDailyTargetEngine {
     required bool formalTrainingRecorded,
     required bool formalCardioAtLeast30Minutes,
     required double? trainingEnergyKcal,
+    TrainingEnergyCalculationStatus? trainingEnergyStatus,
+    double? formalWorkHours,
+    bool useFormalSources = false,
   }) {
-    final referenceBody = _referenceBody(
+    final referenceBody = resolveReferenceBody(
       operationDate,
       statusHistory,
       referenceStatus: currentStatus,
+      allowLatestRecorded: useFormalSources,
     );
     final weight = referenceBody.weight.value;
-    final estimatedBaseBurn = currentStatus == null || weight == null
-        ? null
-        : const OperationEngine().estimateTDEEFromFacts(
-            weightKg: weight,
-            workHours: currentStatus.workHours,
-          );
+    final workHours = useFormalSources
+        ? formalWorkHours
+        : currentStatus?.workHours;
+    final estimatedBaseBurn = baseBurn(weight, workHours);
     final estimatedBurn =
         estimatedBaseBurn == null || trainingEnergyKcal == null
         ? null
@@ -204,6 +196,8 @@ abstract final class DynamicDailyTargetEngine {
       referenceBody: referenceBody,
       estimatedBaseBurnKcal: estimatedBaseBurn,
       estimatedTotalBurnKcal: estimatedBurn,
+      exerciseKcal: trainingEnergyKcal,
+      exerciseStatus: trainingEnergyStatus,
       calories: calories,
       protein: protein,
       fat: macroTargets.fat,
@@ -217,10 +211,19 @@ abstract final class DynamicDailyTargetEngine {
     );
   }
 
-  static ReferenceBodyState _referenceBody(
+  static double? baseBurn(double? weight, double? workHours) =>
+      weight == null || workHours == null
+      ? null
+      : const OperationEngine().estimateTDEEFromFacts(
+          weightKg: weight,
+          workHours: workHours,
+        );
+
+  static ReferenceBodyState resolveReferenceBody(
     String operationDate,
     Iterable<MorningData> history, {
-    required MorningFact? referenceStatus,
+    MorningFact? referenceStatus,
+    bool allowLatestRecorded = true,
   }) {
     final weight = _reference(
       operationDate,
@@ -237,13 +240,32 @@ abstract final class DynamicDailyTargetEngine {
     final fallbackIsHistorical =
         referenceStatus != null &&
         _localDate(referenceStatus.date) != operationDate;
+    final fallbackStatus = allowLatestRecorded
+        ? _latestWeightRecord(operationDate, history)
+        : null;
     final resolvedWeight = weight.value == null && fallbackIsHistorical
         ? _fallbackReference(referenceStatus.weight, (value) => value > 0)
+        : weight.value == null && allowLatestRecorded
+        ? _fallbackReference(
+            fallbackStatus?.weight,
+            (v) => v > 0,
+            date: fallbackStatus == null
+                ? null
+                : _statusLocalDate(fallbackStatus),
+          )
         : weight;
     final resolvedBodyFat = bodyFat.value == null && fallbackIsHistorical
         ? _fallbackReference(
             referenceStatus.bodyFat,
             (value) => value >= 0 && value <= 100,
+          )
+        : bodyFat.value == null && allowLatestRecorded
+        ? _fallbackReference(
+            fallbackStatus != null &&
+                    _statusLocalDate(fallbackStatus) != operationDate
+                ? fallbackStatus.bodyFat
+                : null,
+            (v) => v >= 0 && v <= 100,
           )
         : bodyFat;
     final leanMass =
@@ -257,16 +279,45 @@ abstract final class DynamicDailyTargetEngine {
     );
   }
 
+  static MorningData? _latestWeightRecord(
+    String operationDate,
+    Iterable<MorningData> history,
+  ) {
+    MorningData? latest;
+    for (final record in history) {
+      final date = _statusLocalDate(record);
+      final weight = record.weight;
+      if (date == null ||
+          date.compareTo(operationDate) > 0 ||
+          weight == null ||
+          !weight.isFinite ||
+          weight <= 0) {
+        continue;
+      }
+      if (latest == null || record.date.compareTo(latest.date) > 0) {
+        latest = record;
+      }
+    }
+    return latest;
+  }
+
+  static String? _statusLocalDate(MorningData record) =>
+      record.date.length >= 10 && DateTime.tryParse(record.date) != null
+      ? record.date.substring(0, 10)
+      : null;
+
   static DerivedBodyReference _fallbackReference(
     double? value,
-    bool Function(double value) valid,
-  ) {
+    bool Function(double value) valid, {
+    String? date,
+  }) {
     if (value == null || !value.isFinite || !valid(value)) {
       return const DerivedBodyReference.notAvailable();
     }
     return DerivedBodyReference(
       value: value,
       sourceType: BodyReferenceSourceType.latestRecordedFallback,
+      sourceLocalDate: date,
       sampleCount: 1,
       windowDays: 1,
     );
@@ -280,12 +331,16 @@ abstract final class DynamicDailyTargetEngine {
   ) {
     final target = DateTime.parse(operationDate);
     List<double> valuesFor(int days) {
-      final start = DateTime(target.year, target.month, target.day - days + 1);
+      final start = DateTime.utc(
+        target.year,
+        target.month,
+        target.day - days + 1,
+      ).toIso8601String().substring(0, 10);
       return [
         for (final record in history)
-          if (DateTime.tryParse(record.date) case final DateTime date)
-            if (!_dateOnly(date).isBefore(start) &&
-                !_dateOnly(date).isAfter(target))
+          if (_statusLocalDate(record) case final String date)
+            if (date.compareTo(start) >= 0 &&
+                date.compareTo(operationDate) <= 0)
               if (select(record) case final double value)
                 if (value.isFinite && valid(value)) value,
       ];
@@ -310,13 +365,13 @@ abstract final class DynamicDailyTargetEngine {
       );
     }
     for (final record in history) {
-      final date = DateTime.tryParse(record.date);
-      if (date == null || _localDate(date) != operationDate) continue;
+      if (_statusLocalDate(record) != operationDate) continue;
       final value = select(record);
       if (value != null && value.isFinite && valid(value)) {
         return DerivedBodyReference(
           value: value,
           sourceType: BodyReferenceSourceType.measuredToday,
+          sourceLocalDate: operationDate,
           sampleCount: 1,
           windowDays: 1,
         );
@@ -511,9 +566,6 @@ abstract final class DynamicDailyTargetEngine {
       '${value.year.toString().padLeft(4, '0')}-'
       '${value.month.toString().padLeft(2, '0')}-'
       '${value.day.toString().padLeft(2, '0')}';
-
-  static DateTime _dateOnly(DateTime value) =>
-      DateTime(value.year, value.month, value.day);
 }
 
 class _MacroTargets {

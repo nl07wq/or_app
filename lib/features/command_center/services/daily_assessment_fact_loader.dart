@@ -16,7 +16,10 @@ class DailyAssessmentFactLoader {
   final AppRepositoryContainer container;
   final DateTime Function() _clock;
 
-  Future<DailyAssessmentFacts> load(OperationState state) async {
+  Future<DailyAssessmentFacts> load(
+    OperationState state, {
+    ({double? value})? expenditure,
+  }) async {
     final operationDate = state.operationDate;
     final weightStart = operationDate.addDays(-27).value;
     final currentStatus = await container.status.findByLocalDate(
@@ -52,10 +55,12 @@ class DailyAssessmentFactLoader {
           dailyAggregateRepository: container.dailyAggregates,
         ).build(
           operationDate.value,
-          estimatedExpenditureKcal: await DailyEstimatedTotalBurnService(
-            statusRepository: container.status,
-            trainingRepository: container.training,
-          ).calculate(operationDate.value),
+          estimatedExpenditureKcal: expenditure != null
+              ? expenditure.value
+              : await DailyEstimatedTotalBurnService(
+                  statusRepository: container.status,
+                  trainingRepository: container.training,
+                ).calculate(operationDate.value),
         );
     final weightHistory = await BodyHistorySourceResolver(
       statusRepository: container.status,

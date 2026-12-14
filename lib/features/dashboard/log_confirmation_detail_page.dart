@@ -59,12 +59,12 @@ class _LogConfirmationDetailPageState extends State<LogConfirmationDetailPage> {
     final confirmation = await container.confirmation.findByLocalDate(
       localDate,
     );
-    await Future.wait<void>([
-      refreshMorningFact(localDate: localDate),
-      refreshFoodSummary(localDate: localDate),
-      refreshActivitySummary(localDate: localDate),
-      refreshTrainingSummary(localDate: localDate),
-    ]);
+    final (morning, food, activity, training) = await (
+      loadMorningFact(localDate: localDate),
+      loadFoodSummary(localDate: localDate),
+      loadActivitySummary(localDate: localDate),
+      loadTrainingSummary(localDate: localDate),
+    ).wait;
     final inspection = await DailyFinalizeUndoService(
       container.database,
     ).inspect();
@@ -72,10 +72,11 @@ class _LogConfirmationDetailPageState extends State<LogConfirmationDetailPage> {
       localDate: localDate,
       currentOperationDate: operationState.operationDate.value,
       finalizedAt: confirmation?.confirmedAt,
-      morningSummary: morningFactNotifier.value,
-      foodSummary: foodSummaryNotifier.value,
-      activitySummary: activitySummaryNotifier.value,
-      trainingSummary: trainingSummaryNotifier.value,
+      estimatedTotalBurnKcal: confirmation?.estimatedTotalBurnKcal,
+      morningSummary: morning,
+      foodSummary: food,
+      activitySummary: activity,
+      trainingSummary: training,
       undoInspection: inspection,
     );
   }
@@ -182,7 +183,7 @@ class _LogConfirmationDetailPageState extends State<LogConfirmationDetailPage> {
                     food: state.foodSummary,
                     activity: state.activitySummary,
                     training: state.trainingSummary,
-                    estimatedTotalBurnKcal: null,
+                    estimatedTotalBurnKcal: state.estimatedTotalBurnKcal,
                   ),
                 ],
               ),
@@ -243,6 +244,7 @@ class _LastFinalizeState {
     required this.localDate,
     required this.currentOperationDate,
     required this.finalizedAt,
+    required this.estimatedTotalBurnKcal,
     required this.morningSummary,
     required this.foodSummary,
     required this.activitySummary,
@@ -254,6 +256,7 @@ class _LastFinalizeState {
     : localDate = null,
       currentOperationDate = null,
       finalizedAt = null,
+      estimatedTotalBurnKcal = null,
       morningSummary = null,
       foodSummary = null,
       activitySummary = null,
@@ -263,6 +266,7 @@ class _LastFinalizeState {
   final String? localDate;
   final String? currentOperationDate;
   final DateTime? finalizedAt;
+  final double? estimatedTotalBurnKcal;
   final MorningFact? morningSummary;
   final FoodSummary? foodSummary;
   final ActivitySummary? activitySummary;

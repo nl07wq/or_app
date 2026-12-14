@@ -37,7 +37,6 @@ import 'package:or_app/features/themes/base_camp/base_camp_facility_assets.dart'
 import 'package:or_app/features/themes/base_camp/soldier_live_motion_preview_page.dart';
 import 'package:or_app/features/themes/base_camp/widgets/base_camp_map.dart';
 import 'package:or_app/features/training/models/training_summary_state.dart';
-import 'package:or_app/features/training/services/training_status_weight_resolver.dart';
 
 export 'base_camp_soldier_motion.dart';
 
@@ -168,16 +167,12 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
       final date = state.operationDate.value;
       final brief = await repositories.morningBriefs.readByLocalDate(date);
       final debrief = await repositories.dailyDebriefs.readByLocalDate(date);
-      final burnWeight = await TrainingStatusWeightResolver(
-        repository: repositories.status,
-      ).resolve(date);
       final command = DailyCommandReadModelBuilder.build(
         operationState: state,
         status: morning,
         food: food,
         training: training,
         activity: activity,
-        burnWeightKg: burnWeight,
         morningBrief: brief,
       );
       final values = await Future.wait<Object?>([
@@ -193,6 +188,7 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
           food: food,
           activity: activity,
           training: training,
+          trigger: 'base_camp_dashboard',
         ),
       ]);
       final snapshot = _TerminalSnapshot(
@@ -1972,10 +1968,7 @@ class _MorningPreview extends StatelessWidget {
       _Metric('WEIGHT', _weightText(morning)),
       _Metric('SLEEP', _sleepText(morning)),
       _Metric('BASE BURN', _kcalText(targets?.estimatedBaseBurnKcal)),
-      _Metric(
-        'EXERCISE',
-        baseCampExerciseDisplayText(training?.trainingEstimatedCaloriesKcal),
-      ),
+      _Metric('EXERCISE', baseCampExerciseDisplayText(targets?.exerciseKcal)),
       _Metric('TOTAL BURN', _kcalText(targets?.estimatedTotalBurnKcal)),
     ],
   );
@@ -3078,7 +3071,7 @@ class _TerminalDetailSheet extends StatelessWidget {
           _row('WEIGHT', _weightText(morning)),
           _row('SLEEP', _sleepText(morning)),
           _row('BASE BURN', _kcalText(snapshot.targets?.estimatedBaseBurnKcal)),
-          _row('EXERCISE', _kcalText(training?.trainingEstimatedCaloriesKcal)),
+          _row('EXERCISE', _kcalText(snapshot.targets?.exerciseKcal)),
           _row(
             'EST. TOTAL BURN',
             _kcalText(snapshot.targets?.estimatedTotalBurnKcal),

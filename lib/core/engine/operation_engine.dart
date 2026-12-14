@@ -25,13 +25,17 @@ class OperationEngine {
     required double weightKg,
     required double workHours,
   }) {
-    const bmrPerKilogram = 22.0;
-    const workCaloriesPerHour = 100.0;
-
-    final bmr = weightKg * bmrPerKilogram;
-    final workModifier = workHours * workCaloriesPerHour;
-    return bmr + workModifier;
+    final contributions = burnContributions(
+      weightKg: weightKg,
+      workHours: workHours,
+    );
+    return contributions.weightKcal + contributions.workKcal;
   }
+
+  ({double weightKcal, double workKcal}) burnContributions({
+    required double weightKg,
+    required double workHours,
+  }) => (weightKcal: weightKg * 22.0, workKcal: workHours * 100.0);
 
   OperationStatus generateOperationStatus(OperationInput input) {
     final sleepDuration = input.morning.sleepDuration;

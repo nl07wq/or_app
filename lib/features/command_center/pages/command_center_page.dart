@@ -32,7 +32,7 @@ import '../../operation_date/widgets/operation_date_nixie_display.dart';
 import '../../operation_date/widgets/operation_date_presentation_switcher.dart';
 import '../../repositories/app_repository_container.dart';
 import '../../training/models/training_summary_state.dart';
-import '../../training/services/training_status_weight_resolver.dart';
+import '../services/daily_estimated_total_burn_service.dart';
 import '../models/daily_command_read_model.dart';
 import '../core/daily_assessment_rule_engine.dart';
 import '../models/daily_assessment.dart';
@@ -476,9 +476,11 @@ class _DailyCommandPageState extends State<_DailyCommandPage> {
     final morningBrief = await AppRepositoryRegistry.container.morningBriefs
         .readByLocalDate(state.operationDate.value);
     final status = morningFactNotifier.value;
-    final burnWeight = await TrainingStatusWeightResolver(
-      repository: AppRepositoryRegistry.container.status,
-    ).resolve(state.operationDate.value);
+    final repositories = AppRepositoryRegistry.container;
+    final expenditure = await DailyEstimatedTotalBurnService(
+      statusRepository: repositories.status,
+      trainingRepository: repositories.training,
+    ).calculate(state.operationDate.value);
     final dailyDebriefFinalizeReady = await _dailyDebriefFinalizeReady(state);
     final model = DailyCommandReadModelBuilder.build(
       operationState: state,
@@ -487,12 +489,12 @@ class _DailyCommandPageState extends State<_DailyCommandPage> {
       training: trainingSummaryNotifier.value,
       activity: activitySummaryNotifier.value,
       morningBrief: morningBrief,
-      burnWeightKg: burnWeight,
+      estimatedTotalBurnKcal: expenditure,
       dailyDebriefFinalizeReady: dailyDebriefFinalizeReady,
     );
     final facts = await DailyAssessmentFactLoader(
       AppRepositoryRegistry.container,
-    ).load(state);
+    ).load(state, expenditure: (value: expenditure));
     return (
       model: model,
       assessment: const DailyAssessmentRuleEngine().evaluate(facts),

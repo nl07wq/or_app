@@ -10,6 +10,7 @@ import '../../core/widgets/section_header.dart';
 import '../dashboard/models/dynamic_daily_target.dart';
 import '../dashboard/services/dynamic_daily_target_service.dart';
 import '../morning/models/morning_fact_state.dart';
+import '../training/models/training_summary_state.dart';
 import '../repositories/app_repository_container.dart';
 import 'food_nutrition_formatter.dart';
 import 'widgets/food_feature_chrome.dart';
@@ -45,7 +46,9 @@ class _MealAnalysisPageState extends State<MealAnalysisPage> {
   void initState() {
     super.initState();
     _context = _loadContext();
-    morningFactNotifier.addListener(_refreshForStatusChange);
+    morningFactNotifier.addListener(_refreshTargets);
+    trainingSummaryNotifier.addListener(_refreshTargets);
+    foodSummaryNotifier.addListener(_refreshTargets);
   }
 
   @override
@@ -58,15 +61,13 @@ class _MealAnalysisPageState extends State<MealAnalysisPage> {
 
   @override
   void dispose() {
-    morningFactNotifier.removeListener(_refreshForStatusChange);
+    morningFactNotifier.removeListener(_refreshTargets);
+    trainingSummaryNotifier.removeListener(_refreshTargets);
+    foodSummaryNotifier.removeListener(_refreshTargets);
     super.dispose();
   }
 
-  void _refreshForStatusChange() {
-    final status = morningFactNotifier.value;
-    if (status == null || _localDate(status.date) != widget.record.localDate) {
-      return;
-    }
+  void _refreshTargets() {
     setState(() => _context = _loadContext());
   }
 
@@ -84,6 +85,7 @@ class _MealAnalysisPageState extends State<MealAnalysisPage> {
             food: summary,
             activity: const ActivitySummary.empty(),
             training: null,
+            trigger: 'food_analysis',
           );
     }
     return _MealAnalysisContext(summary: summary, targets: targets);
@@ -155,11 +157,6 @@ class _MealAnalysisPageState extends State<MealAnalysisPage> {
     ),
   );
 }
-
-String _localDate(DateTime value) =>
-    '${value.year.toString().padLeft(4, '0')}-'
-    '${value.month.toString().padLeft(2, '0')}-'
-    '${value.day.toString().padLeft(2, '0')}';
 
 class _MealAnalysisContext {
   const _MealAnalysisContext({this.summary, this.targets});

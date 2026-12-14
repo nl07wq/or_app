@@ -1,3 +1,4 @@
+import '../models/morning_data.dart';
 import '../models/operation_civil_time.dart';
 
 class WorkCalculator {
@@ -8,21 +9,49 @@ class WorkCalculator {
     required String end,
     required String workBreak,
   }) {
+    final duration = workDuration(start: start, end: end, workBreak: workBreak);
+    return duration == null ? 0 : duration.netMinutes / 60;
+  }
+
+  /// The stored workHours value is already net of breaks. Do not deduct again.
+  static double? canonicalNetHours(MorningData status) {
+    if (!status.workType.isWorking) return 0;
+    final hours = status.workHours;
+    if (!hours.isFinite || hours < 0) return null;
+    if (hours == 0 &&
+        workDuration(
+              start: status.workStart,
+              end: status.workEnd,
+              workBreak: status.workBreak,
+            ) ==
+            null) {
+      return null;
+    }
+    return hours;
+  }
+
+  static ({int grossMinutes, int breakMinutes, int netMinutes})? workDuration({
+    required String start,
+    required String end,
+    required String workBreak,
+  }) {
     final startClock = parseWorkStart(start);
     final endClock = parseWorkEnd(end);
     final breakDuration = parseBreak(workBreak);
     if (startClock == null || endClock == null || breakDuration == null) {
-      return 0;
+      return null;
     }
     final day = OperationCivilTime.infersNextDay(startClock, endClock)
         ? 1440
         : 0;
-    final minutes =
-        endClock.minutesFromBaseDate +
-        day -
-        startClock.minutesFromBaseDate -
-        breakDuration.inMinutes;
-    return minutes < 0 ? 0 : minutes / 60;
+    final gross =
+        endClock.minutesFromBaseDate + day - startClock.minutesFromBaseDate;
+    final net = gross - breakDuration.inMinutes;
+    return (
+      grossMinutes: gross,
+      breakMinutes: breakDuration.inMinutes,
+      netMinutes: net < 0 ? 0 : net,
+    );
   }
 
   static OperationCivilTime? parseWorkStart(String value) {

@@ -182,7 +182,7 @@ class MorningSubmitService {
       }
     }
 
-    await refreshMorningFact(localDate: morningData.date.substring(0, 10));
+    await refreshMorningFact();
 
     return null;
   }

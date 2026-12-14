@@ -1,8 +1,9 @@
-import '../../../core/engine/operation_engine.dart';
+import '../../../core/services/work_calculator.dart';
+import '../../dashboard/models/dynamic_daily_target.dart';
+import '../../dashboard/services/dynamic_daily_target_service.dart';
 import '../../status/repositories/status_repository.dart';
 import '../../training/repository/training_session_repository.dart';
 import '../../training/services/training_energy_service.dart';
-import '../../training/services/training_status_weight_resolver.dart';
 
 class DailyEstimatedTotalBurnResult {
   const DailyEstimatedTotalBurnResult({
@@ -11,22 +12,17 @@ class DailyEstimatedTotalBurnResult {
   });
 
   final double totalBurnKcal;
-  final TrainingStatusWeightResolution weight;
+  final DerivedBodyReference weight;
 }
 
 class DailyEstimatedTotalBurnService {
-  final StatusRepository _statusRepository;
-  final TrainingSessionRepository _trainingRepository;
-  final TrainingStatusWeightResolver _weightResolver;
+  final StatusRepository statusRepository;
+  final TrainingSessionRepository trainingRepository;
 
-  DailyEstimatedTotalBurnService({
-    required StatusRepository statusRepository,
-    required TrainingSessionRepository trainingRepository,
-  }) : _statusRepository = statusRepository,
-       _trainingRepository = trainingRepository,
-       _weightResolver = TrainingStatusWeightResolver(
-         repository: statusRepository,
-       );
+  const DailyEstimatedTotalBurnService({
+    required this.statusRepository,
+    required this.trainingRepository,
+  });
 
   Future<double?> calculate(String operationDate) async =>
       (await calculateWithSource(operationDate))?.totalBurnKcal;
@@ -34,11 +30,22 @@ class DailyEstimatedTotalBurnService {
   Future<DailyEstimatedTotalBurnResult?> calculateWithSource(
     String operationDate,
   ) async {
-    final status = await _statusRepository.findByLocalDate(operationDate);
+    final status = await statusRepository.findByLocalDate(operationDate);
     if (status == null) return null;
-    final weight = await _weightResolver.resolveWithSource(operationDate);
-    if (weight == null) return null;
-    final records = await _trainingRepository.findRecordsByLocalDate(
+    final history = await statusRepository.findAllCanonical();
+    final weight =
+        DynamicDailyTargetEngine.resolveReferenceBody(operationDate, [
+          status,
+          ...history.records
+              .where((record) => record.localDate != operationDate)
+              .map((record) => record.data),
+        ]).weight;
+    final base = DynamicDailyTargetEngine.baseBurn(
+      weight.value,
+      WorkCalculator.canonicalNetHours(status),
+    );
+    if (base == null) return null;
+    final records = await trainingRepository.findRecordsByLocalDate(
       operationDate,
     );
     final exercise = TrainingEnergyService.summarize(
@@ -46,10 +53,6 @@ class DailyEstimatedTotalBurnService {
       localDate: operationDate,
     ).trainingEstimatedCaloriesKcal;
     if (exercise == null) return null;
-    final base = const OperationEngine().estimateTDEEFromFacts(
-      weightKg: weight.weightKg,
-      workHours: status.workHours,
-    );
     return DailyEstimatedTotalBurnResult(
       totalBurnKcal: base + exercise,
       weight: weight,

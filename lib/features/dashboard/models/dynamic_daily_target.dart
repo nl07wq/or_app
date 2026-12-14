@@ -1,3 +1,5 @@
+import '../../../core/engine/training_summary.dart';
+
 enum DynamicTargetAvailability { available, partial, notAvailable }
 
 enum DynamicTargetState {
@@ -26,18 +28,21 @@ class DerivedBodyReference {
     required this.sourceType,
     required this.sampleCount,
     required this.windowDays,
+    this.sourceLocalDate,
   });
 
   const DerivedBodyReference.notAvailable()
     : value = null,
       sourceType = BodyReferenceSourceType.notAvailable,
       sampleCount = 0,
-      windowDays = 0;
+      windowDays = 0,
+      sourceLocalDate = null;
 
   final double? value;
   final BodyReferenceSourceType sourceType;
   final int sampleCount;
   final int windowDays;
+  final String? sourceLocalDate;
 
   bool get isAvailable => value != null;
 }
@@ -102,6 +107,8 @@ class DynamicDailyTargetResult {
     required this.referenceBody,
     required this.estimatedBaseBurnKcal,
     required this.estimatedTotalBurnKcal,
+    this.exerciseKcal,
+    this.exerciseStatus,
     required this.calories,
     required this.protein,
     required this.fat,
@@ -113,6 +120,8 @@ class DynamicDailyTargetResult {
   final ReferenceBodyState referenceBody;
   final double? estimatedBaseBurnKcal;
   final double? estimatedTotalBurnKcal;
+  final double? exerciseKcal;
+  final TrainingEnergyCalculationStatus? exerciseStatus;
   final DynamicRangeTarget calories;
   final DynamicRangeTarget protein;
   final DynamicRangeTarget fat;

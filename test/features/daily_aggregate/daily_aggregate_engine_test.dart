@@ -16,7 +16,7 @@ import 'package:or_app/features/status/repositories/status_repository.dart';
 import 'package:or_app/features/status/models/persisted_status_record.dart';
 import 'package:or_app/features/training/models/training_record_read_model.dart';
 import 'package:or_app/features/training/repository/training_session_repository.dart';
-import 'package:or_app/features/training/services/training_status_weight_resolver.dart';
+import 'package:or_app/features/dashboard/models/dynamic_daily_target.dart';
 
 void main() {
   const date = '2026-08-09';
@@ -172,8 +172,8 @@ void main() {
         trainingRepository: _TrainingRepository(const []),
       ).calculateWithSource('2026-08-10');
       expect(
-        result!.weight.source,
-        TrainingStatusWeightSource.latestRecordedFallback,
+        result!.weight.sourceType,
+        BodyReferenceSourceType.latestRecordedFallback,
       );
     },
   );
@@ -247,8 +247,8 @@ void main() {
 
     expect(result!.totalBurnKcal, closeTo(95.6 * 22, 0.000001));
     expect(
-      result.weight.source,
-      TrainingStatusWeightSource.latestRecordedFallback,
+      result.weight.sourceType,
+      BodyReferenceSourceType.latestRecordedFallback,
     );
   });
 

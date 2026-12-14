@@ -1,7 +1,5 @@
 import '../../../core/engine/activity_summary.dart';
 import '../../../core/engine/food_summary.dart';
-import '../../../core/engine/operation_engine.dart';
-import '../../../core/engine/operation_input.dart';
 import '../../../core/engine/operation_status.dart';
 import '../../../core/engine/training_summary.dart';
 import '../../../core/services/daily_log_confirmation_validation.dart';
@@ -17,7 +15,7 @@ abstract final class DailyCommandReadModelBuilder {
     required FoodSummary? food,
     required TrainingSummary? training,
     required ActivitySummary activity,
-    double? burnWeightKg,
+    double? estimatedTotalBurnKcal,
     MorningBriefRecord? morningBrief,
     bool dailyDebriefFinalizeReady = false,
     bool isHistoricalView = false,
@@ -28,15 +26,6 @@ abstract final class DailyCommandReadModelBuilder {
       training: training,
       activity: activity,
     );
-    final input = status == null
-        ? null
-        : OperationInput(
-            morning: status,
-            food: food,
-            training: training,
-            activity: activity,
-          );
-    final engine = const OperationEngine();
     final phase = operationState.phase;
     final currentMorningBrief =
         morningBrief?.localDate == operationState.operationDate.value
@@ -74,13 +63,7 @@ abstract final class DailyCommandReadModelBuilder {
           : DailyCommandBackupState.recoveryRequired,
       lastUpdatedAt: operationState.updatedAt,
       isHistoricalView: isHistoricalView,
-      estimatedTotalBurnKcal: input == null
-          ? null
-          : switch (engine.estimateTDEE(input, weightKg: burnWeightKg)) {
-              final double base =>
-                base + (training?.trainingCardioCaloriesKcal ?? 0),
-              null => null,
-            },
+      estimatedTotalBurnKcal: estimatedTotalBurnKcal,
     );
   }
 

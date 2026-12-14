@@ -11,8 +11,6 @@ import '../../core/widgets/operation_app_bar.dart';
 import '../../core/engine/activity_summary.dart';
 import '../../core/engine/food_summary.dart';
 import '../../core/engine/operation_status.dart';
-import '../../core/engine/operation_engine.dart';
-import '../../core/engine/operation_input.dart';
 import '../../core/engine/training_summary.dart';
 import '../../core/models/meal_data.dart';
 import '../../core/navigation/app_routes.dart';
@@ -47,7 +45,6 @@ import '../food/models/food_summary_state.dart';
 import '../activity/models/activity_summary_state.dart';
 
 import '../training/models/training_summary_state.dart';
-import '../training/services/training_status_weight_resolver.dart';
 import '../command_center/models/daily_command_read_model.dart';
 import '../command_center/services/daily_command_read_model_builder.dart';
 import '../command_center/widgets/daily_command_item.dart';
@@ -1060,19 +1057,6 @@ class _DashboardPageState extends State<DashboardPage> {
                     return ValueListenableBuilder<ActivitySummary>(
                       valueListenable: activitySummaryNotifier,
                       builder: (context, activitySummary, _) {
-                        final input = morningFact == null
-                            ? null
-                            : OperationInput(
-                                morning: morningFact,
-                                food: foodSummary,
-                                training: trainingSummary,
-                                activity: activitySummary,
-                              );
-                        final engine = const OperationEngine();
-                        final estimatedTDEE = input == null
-                            ? null
-                            : engine.estimateTDEE(input);
-
                         return Scaffold(
                           extendBodyBehindAppBar: true,
                           appBar: operationAppBar(
@@ -1226,8 +1210,6 @@ class _DashboardPageState extends State<DashboardPage> {
                                                       onDataReady: _startupTrace
                                                           .dataReady,
                                                       morningFact: morningFact,
-                                                      estimatedTDEE:
-                                                          estimatedTDEE,
                                                       foodSummary: foodSummary,
                                                       trainingSummary:
                                                           trainingSummary,
@@ -2269,7 +2251,6 @@ class _DashboardOperationOverview extends StatefulWidget {
   const _DashboardOperationOverview({
     required this.onDataReady,
     required this.morningFact,
-    required this.estimatedTDEE,
     required this.foodSummary,
     required this.trainingSummary,
     required this.activitySummary,
@@ -2281,7 +2262,6 @@ class _DashboardOperationOverview extends StatefulWidget {
 
   final ValueChanged<String> onDataReady;
   final MorningFact? morningFact;
-  final double? estimatedTDEE;
   final FoodSummary? foodSummary;
   final TrainingSummary? trainingSummary;
   final ActivitySummary activitySummary;
@@ -2366,7 +2346,6 @@ class _DashboardOperationOverviewState
           _ProgressCard(
             onDataReady: widget.onDataReady,
             morningFact: widget.morningFact,
-            estimatedTDEE: widget.estimatedTDEE,
             foodSummary: widget.foodSummary,
             trainingSummary: widget.trainingSummary,
             activitySummary: widget.activitySummary,
@@ -2386,9 +2365,6 @@ class _DashboardOperationOverviewState
     _loadedOperationDate = state.operationDate.value;
     final morningBrief = await AppRepositoryRegistry.container.morningBriefs
         .readByLocalDate(state.operationDate.value);
-    final burnWeight = await TrainingStatusWeightResolver(
-      repository: AppRepositoryRegistry.container.status,
-    ).resolve(state.operationDate.value);
     var dailyDebriefFinalizeReady = false;
     if (state.phase == OperationPhase.awaitingDebrief) {
       final debrief = await AppRepositoryRegistry.container.dailyDebriefs
@@ -2411,7 +2387,6 @@ class _DashboardOperationOverviewState
       training: widget.trainingSummary,
       activity: widget.activitySummary,
       morningBrief: morningBrief,
-      burnWeightKg: burnWeight,
       dailyDebriefFinalizeReady: dailyDebriefFinalizeReady,
     );
   }
@@ -2800,7 +2775,6 @@ class DailyCommandAmbientHudGeometry {
 class _ProgressCard extends StatefulWidget {
   final ValueChanged<String> onDataReady;
   final MorningFact? morningFact;
-  final double? estimatedTDEE;
   final FoodSummary? foodSummary;
   final TrainingSummary? trainingSummary;
   final ActivitySummary activitySummary;
@@ -2812,7 +2786,6 @@ class _ProgressCard extends StatefulWidget {
   const _ProgressCard({
     required this.onDataReady,
     required this.morningFact,
-    required this.estimatedTDEE,
     required this.foodSummary,
     required this.trainingSummary,
     required this.activitySummary,
@@ -2851,19 +2824,16 @@ class _ProgressCardState extends State<_ProgressCard> {
     final protein = widget.foodSummary?.protein ?? 0;
     final hydrationMl = widget.foodSummary?.hydrationMl ?? 0;
     final waterRecorded = widget.foodSummary?.waterRecorded == true;
-    final energyStatus =
-        widget.trainingSummary?.totalEnergyCalculationStatus ??
-        TrainingEnergyCalculationStatus.complete;
-    final exerciseCalories =
-        widget.trainingSummary?.trainingEstimatedCaloriesKcal ?? 0;
     return FutureBuilder<DynamicDailyTargetResult>(
       future: _targets,
       builder: (context, snapshot) {
         final targets = snapshot.data;
         if (snapshot.hasData) widget.onDataReady('targets');
-        final estimatedTotalBurn =
-            targets?.estimatedTotalBurnKcal ??
-            _estimatedTotalBurn(widget.estimatedTDEE, widget.trainingSummary);
+        final estimatedTotalBurn = targets?.estimatedTotalBurnKcal;
+        final exerciseCalories = targets?.exerciseKcal ?? 0;
+        final energyStatus =
+            targets?.exerciseStatus ??
+            TrainingEnergyCalculationStatus.notCalculated;
         return FutureBuilder<_BriefDebriefProgress>(
           future: _briefDebrief,
           builder: (context, briefSnapshot) {
@@ -2884,9 +2854,7 @@ class _ProgressCardState extends State<_ProgressCard> {
                           flex: 2,
                           child: _buildSummary(
                             context,
-                            estimatedBaseBurn:
-                                targets?.estimatedBaseBurnKcal ??
-                                widget.estimatedTDEE,
+                            estimatedBaseBurn: targets?.estimatedBaseBurnKcal,
                             exerciseCalories: exerciseCalories,
                             energyStatus: energyStatus,
                             estimatedTotalBurn: estimatedTotalBurn,
@@ -2917,9 +2885,7 @@ class _ProgressCardState extends State<_ProgressCard> {
                       children: [
                         _buildSummary(
                           context,
-                          estimatedBaseBurn:
-                              targets?.estimatedBaseBurnKcal ??
-                              widget.estimatedTDEE,
+                          estimatedBaseBurn: targets?.estimatedBaseBurnKcal,
                           exerciseCalories: exerciseCalories,
                           energyStatus: energyStatus,
                           estimatedTotalBurn: estimatedTotalBurn,
@@ -2963,6 +2929,7 @@ class _ProgressCardState extends State<_ProgressCard> {
       food: widget.foodSummary,
       activity: widget.activitySummary,
       training: widget.trainingSummary,
+      trigger: 'dashboard_progress',
     );
   }
 
@@ -3463,18 +3430,6 @@ class _OperationProgressWaterRegistration {
         : DailyCommandModuleState.missing,
     missingRequirements: isRecorded ? const [] : const ['WATER'],
   );
-}
-
-double? _estimatedTotalBurn(
-  double? baseBurn,
-  TrainingSummary? trainingSummary,
-) {
-  if (baseBurn == null) return null;
-  final status =
-      trainingSummary?.totalEnergyCalculationStatus ??
-      TrainingEnergyCalculationStatus.complete;
-  if (status == TrainingEnergyCalculationStatus.notCalculated) return null;
-  return baseBurn + (trainingSummary?.trainingEstimatedCaloriesKcal ?? 0);
 }
 
 class _ProgressSummaryMetric extends StatelessWidget {

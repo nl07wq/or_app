@@ -102,6 +102,7 @@ void main() {
         status: _status(),
         food: _food(),
         activity: _activity(),
+        estimatedTotalBurnKcal: 1760,
       );
 
       expect(model.cycleState, DailyCommandCycleState.reviewReady);
@@ -178,6 +179,7 @@ void main() {
 }
 
 DailyCommandReadModel _build({
+  double? estimatedTotalBurnKcal,
   MorningFact? status,
   FoodSummary? food,
   TrainingSummary? training,
@@ -201,6 +203,7 @@ DailyCommandReadModel _build({
           backupGeneratedAt: phase == OperationPhase.advancing ? now : null,
         );
   return DailyCommandReadModelBuilder.build(
+    estimatedTotalBurnKcal: estimatedTotalBurnKcal,
     operationState: OperationState(
       operationDate: date,
       phase: phase,
