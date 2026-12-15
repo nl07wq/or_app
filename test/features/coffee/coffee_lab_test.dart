@@ -4,6 +4,7 @@ import 'package:or_app/core/state/app_initialization_state.dart';
 import 'package:or_app/core/widgets/operation_app_bar.dart';
 import 'package:or_app/data/indexed_db/indexed_db_store_names.dart';
 import 'package:or_app/features/coffee/coffee_controller.dart';
+import 'package:or_app/features/coffee/coffee_art.dart';
 import 'package:or_app/features/coffee/coffee_lab.dart';
 import 'package:or_app/features/coffee/coffee_model.dart';
 import 'package:or_app/features/coffee/coffee_platform.dart';
@@ -77,6 +78,152 @@ class _Instrument extends CoffeePlatform {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   tearDown(AppRepositoryRegistry.resetForTesting);
+
+  testWidgets('brewing station shows real bean metadata and preferred target', (
+    tester,
+  ) async {
+    final c = CoffeeController(
+      CoffeeRepository(FakeIndexedDbDatabase()),
+      clock: () => stamp,
+    );
+    await c.load();
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(MaterialApp(home: CoffeeLabPage(controller: c)));
+    expect(find.text('NO BEAN SELECTED'), findsOneWidget);
+    expect(find.text('02:30'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is CustomPaint && w.painter is HandDripStationArt,
+      ),
+      findsOneWidget,
+    );
+    final recipe = {
+      ...CoffeeRecipe.example(false).json,
+      'id': 'custom',
+      'finish': 180,
+    };
+    await c.change((row) {
+      row['recipes'] = [recipe];
+      row['beans'] = [
+        {...bean(stock: 0), 'opening': '2026-11-01', 'hotRecipe': 'custom'},
+      ];
+      row['selected'] = 'bean-a';
+    });
+    await tester.pump();
+    expect(find.text('0 g'), findsOneWidget);
+    expect(find.text('開封から 0 日'), findsOneWidget);
+    expect(find.text('03:00'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    c.dispose();
+  });
+
+  testWidgets(
+    'shelf lays out seven active beans and separates archived beans',
+    (tester) async {
+      final c = CoffeeController(CoffeeRepository(FakeIndexedDbDatabase()));
+      await c.load();
+      await c.change((row) {
+        row['beans'] = [
+          for (var i = 0; i < 7; i++)
+            {...bean(), 'id': 'bean-$i', 'name': '長い豆の名前 $i', 'bag': i % 3},
+          {...bean(), 'id': 'archived', 'name': '保管確認', 'archived': true},
+        ];
+      });
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 568);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(MaterialApp(home: CoffeeLabPage(controller: c)));
+      final shelf = find.text('BEAN SHELF').hitTestable();
+      await tester.scrollUntilVisible(shelf, 240);
+      await tester.tap(shelf);
+      await tester.pumpAndSettle();
+      expect(find.text('07'), findsOneWidget);
+      final before = tester.getRect(find.text('長い豆の名前 0'));
+      expect(tester.getRect(find.text('長い豆の名前 1')).top, before.top);
+      expect(tester.getRect(find.text('長い豆の名前 2')).top, before.top);
+      expect(
+        tester.getRect(find.text('長い豆の名前 3')).top,
+        greaterThan(before.bottom),
+      );
+      final archive = find.text('保管済みの豆  1').hitTestable();
+      await tester.scrollUntilVisible(archive, 180);
+      await tester.tap(archive);
+      await tester.pumpAndSettle();
+      expect(find.text('保管確認'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      c.dispose();
+    },
+  );
+
+  testWidgets(
+    'latest taste panel selects the newest rated record and opens its detail',
+    (tester) async {
+      final repository = CoffeeRepository(FakeIndexedDbDatabase());
+      final c = CoffeeController(repository);
+      await c.load();
+      final entries = [
+        (
+          id: 'rated',
+          day: '2026-11-01',
+          start: 1000,
+          review: {'Acidity': 4, coffeeTaste[6]: 3},
+        ),
+        (
+          id: 'unrated',
+          day: '2026-11-02',
+          start: 3000,
+          review: <String, Object?>{},
+        ),
+      ];
+      await c.change((row) {
+        row['beans'] = [bean()];
+        row['logs'] = [
+          for (final entry in entries)
+            {
+              'id': entry.id,
+              'session': CoffeeSession(
+                entry.id,
+                brew(),
+                CoffeePhase.stopped,
+                entry.start,
+                0,
+                entry.start + 1000,
+                entry.start + 1000,
+                {},
+                operationDate: entry.day,
+              ).json,
+              'review': entry.review,
+            },
+        ];
+      });
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 768);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(MaterialApp(home: CoffeeLabPage(controller: c)));
+      final log = find.text('BREW LOG').hitTestable();
+      await tester.scrollUntilVisible(log, 250);
+      await tester.tap(log);
+      await tester.pumpAndSettle();
+      final summary = find.text('LATEST TASTE EVALUATION');
+      expect(summary, findsOneWidget);
+      expect(find.text('2026-11-01 · ${bean()['name']}'), findsOneWidget);
+      expect(find.text('雑味は数値が高いほど強い'), findsOneWidget);
+      await tester.tap(summary);
+      await tester.pumpAndSettle();
+      expect(find.text('BREW RECORD'), findsOneWidget);
+      expect(find.text('Acidity: 4'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      c.dispose();
+    },
+  );
 
   test('six preset totals and cumulative rounding conserve usable water', () {
     for (final (ice, ratio, hot, cold) in [
@@ -625,7 +772,8 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(MaterialApp(home: CoffeeLabPage(controller: c)));
-    await tester.tap(find.text('BEAN SHELF'));
+    await tester.scrollUntilVisible(find.text('BEAN SHELF').hitTestable(), 230);
+    await tester.tap(find.text('BEAN SHELF').hitTestable());
     await tester.pumpAndSettle();
     await tester.tap(find.text(bean()['name']! as String));
     await tester.pumpAndSettle();
@@ -691,7 +839,11 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       await tester.pumpWidget(MaterialApp(home: CoffeeLabPage(controller: c)));
-      await tester.tap(find.text('SELECT BEAN'));
+      await tester.scrollUntilVisible(
+        find.text('SELECT BEAN').hitTestable(),
+        230,
+      );
+      await tester.tap(find.text('SELECT BEAN').hitTestable());
       await tester.pumpAndSettle();
       await tester.tap(find.text('REGISTER BEAN'));
       await tester.pumpAndSettle();
@@ -777,7 +929,8 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(MaterialApp(home: CoffeeLabPage(controller: c)));
-    await tester.tap(find.text('BEAN SHELF'));
+    await tester.scrollUntilVisible(find.text('BEAN SHELF').hitTestable(), 230);
+    await tester.tap(find.text('BEAN SHELF').hitTestable());
     await tester.pumpAndSettle();
     final row = find.text(bean()['name']! as String);
     final save = find.text('登録・保存').hitTestable();

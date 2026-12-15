@@ -130,12 +130,15 @@ Widget _emblem({Color? bag}) => CustomPaint(
 Widget _housing(
   Widget child, {
   EdgeInsetsGeometry padding = const EdgeInsets.all(12),
+  bool station = false,
 }) => Container(
   decoration: BoxDecoration(
-    gradient: const LinearGradient(
+    gradient: LinearGradient(
       begin: Alignment.topCenter,
       end: Alignment.bottomCenter,
-      colors: [Color(0xff694937), Color(0xff2a1d17)],
+      colors: station
+          ? const [Color(0xff563c2d), Color(0xff493226)]
+          : const [Color(0xff694937), Color(0xff2a1d17)],
     ),
     border: Border.all(color: _border),
     borderRadius: BorderRadius.circular(12),
@@ -143,46 +146,53 @@ Widget _housing(
   padding: padding,
   child: child,
 );
-Widget _button(String text, VoidCallback? action, {bool selected = true}) =>
-    Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: selected
-                ? [const Color(0xffa77b53), const Color(0xff6e4931)]
-                : [const Color(0xff463125), _display],
-          ),
-          border: Border.all(color: _border),
-          borderRadius: BorderRadius.circular(5),
-        ),
-        child: TextButton(
-          onPressed: action,
-          style: TextButton.styleFrom(
-            foregroundColor: _text,
-            minimumSize: const Size(44, 44),
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(5),
-            ),
-          ),
-          child: Text(
-            text,
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontWeight: FontWeight.bold),
-          ),
-        ),
+Widget _button(
+  String text,
+  VoidCallback? action, {
+  bool selected = true,
+  bool station = false,
+}) => Padding(
+  padding: const EdgeInsets.symmetric(vertical: 3),
+  child: DecoratedBox(
+    decoration: BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: selected
+            ? [const Color(0xffa77b53), const Color(0xff6e4931)]
+            : [const Color(0xff463125), _display],
       ),
-    );
+      border: Border.all(color: station ? const Color(0xffb38c67) : _border),
+      borderRadius: BorderRadius.circular(5),
+    ),
+    child: TextButton(
+      onPressed: action,
+      style: TextButton.styleFrom(
+        foregroundColor: _text,
+        minimumSize: const Size(44, 44),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
+      ),
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        style: const TextStyle(fontWeight: FontWeight.bold),
+      ),
+    ),
+  ),
+);
 Widget _page(
   String title,
   List<Widget> children, {
   bool logo = false,
   Widget? footer,
+  bool station = false,
 }) => Theme(
-  data: _coffeeTheme(),
+  data: station
+      ? _coffeeTheme().copyWith(
+          scaffoldBackgroundColor: const Color(0xff211813),
+        )
+      : _coffeeTheme(),
   child: Scaffold(
     appBar: AppBar(
       title: Builder(
@@ -293,94 +303,536 @@ Widget _error(CoffeeController c) => c.error == null
     ? const SizedBox.shrink()
     : Text(c.error!, style: const TextStyle(color: Color(0xffffb495)));
 
+int? _openingDays(Object? value, DateTime now) {
+  if (value is! String || value.isEmpty) return null;
+  try {
+    final opened = DateTime.parse(coffeeDate(value));
+    final days = DateTime.utc(
+      now.year,
+      now.month,
+      now.day,
+    ).difference(DateTime.utc(opened.year, opened.month, opened.day)).inDays;
+    return days < 0 ? null : days;
+  } on FormatException {
+    return null;
+  }
+}
+
+String _beanStock(CoffeeJson? bean) {
+  final stock = bean?['stock'] as num?;
+  return stock == null
+      ? '--'
+      : '${stock.toString().replaceFirst(RegExp(r'\.0$'), '')} g';
+}
+
+CoffeeRecipe _preferredRecipe(CoffeeController c, CoffeeJson? bean, bool ice) {
+  final recipes = c.recipes(ice);
+  final id = bean?[ice ? 'iceRecipe' : 'hotRecipe'];
+  return recipes.where((recipe) => recipe.id == id).firstOrNull ??
+      recipes.first;
+}
+
+Widget _stationHeader(String label) => Text(
+  label,
+  style: const TextStyle(
+    color: Color(0xffd4b391),
+    fontWeight: FontWeight.bold,
+    letterSpacing: 1,
+  ),
+);
+
+Widget _stationPanel(List<Widget> content) => Padding(
+  padding: const EdgeInsets.only(bottom: 12),
+  child: _housing(_stack(content), station: true),
+);
+
+Widget _stationLcd(
+  String heading,
+  String value,
+  String caption,
+) => DecoratedBox(
+  decoration: BoxDecoration(
+    color: const Color(0xff160f0b),
+    borderRadius: BorderRadius.circular(6),
+    border: Border.all(color: _border),
+  ),
+  child: Padding(
+    padding: const EdgeInsets.all(8),
+    child: _stack([
+      Text(heading, style: const TextStyle(color: _secondary, fontSize: 11)),
+      Text(
+        value,
+        style: const TextStyle(
+          color: _warm,
+          fontSize: 24,
+          fontFeatures: [FontFeature.tabularFigures()],
+        ),
+      ),
+      Text(caption, style: const TextStyle(color: _secondary, fontSize: 11)),
+    ]),
+  ),
+);
+
 class CoffeeLabPage extends StatelessWidget {
   const CoffeeLabPage({super.key, required this.controller});
   final CoffeeController controller;
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: controller,
     builder: (context, _) {
       final c = controller;
-      return _page('COFFEE LAB', [
-        _housing(
-          _stack([
-            const Text('SELECTED BEAN', style: TextStyle(color: _secondary)),
-            Text(
-              c.selected?['name']?.toString() ?? 'NO BEAN SELECTED',
-              style: const TextStyle(fontSize: 22, color: _warm),
+      final bean = c.selected;
+      final days = _openingDays(
+        bean?['opening'],
+        DateTime.fromMillisecondsSinceEpoch(c.now),
+      );
+      final ready = c.data != null;
+      final grind = bean?['grind'] as String?;
+      return _page(
+        'COFFEE LAB',
+        [
+          const Padding(
+            padding: EdgeInsets.only(bottom: 12),
+            child: RepaintBoundary(
+              child: AspectRatio(
+                aspectRatio: 340 / 166,
+                child: CustomPaint(painter: HandDripStationArt()),
+              ),
             ),
+          ),
+          _stationPanel([
+            _stationHeader('SELECTED BEAN'),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                SizedBox(
+                  width: 58,
+                  height: 75,
+                  child: bean == null
+                      ? const Center(
+                          child: Opacity(
+                            opacity: .45,
+                            child: CustomPaint(
+                              size: Size(38, 38),
+                              painter: CoffeeArt(),
+                            ),
+                          ),
+                        )
+                      : RepaintBoundary(
+                          child: CustomPaint(
+                            painter: CoffeeShelfBagArt(
+                              Color(coffeeBagColors[bean['bag'] as int]),
+                            ),
+                          ),
+                        ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _stack([
+                    Text(
+                      bean?['name'] as String? ?? 'NO BEAN SELECTED',
+                      style: const TextStyle(
+                        fontSize: 21,
+                        color: _warm,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    if (bean case {
+                      'roast': final String roast,
+                    } when roast.isNotEmpty)
+                      Text(roast),
+                    if (bean != null)
+                      Text(
+                        days == null ? '開封日数 —' : '開封から $days 日',
+                        style: const TextStyle(color: _secondary),
+                      ),
+                  ]),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: _stationLcd(
+                    'GRIND',
+                    grind == null || grind.isEmpty ? '--' : grind,
+                    '推奨挽き目',
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(child: _stationLcd('STOCK', _beanStock(bean), '在庫量')),
+              ],
+            ),
+            const SizedBox(height: 8),
+            const Text('抽出するコーヒー豆を選択します。'),
             _button(
               'SELECT BEAN',
-              c.data == null ? null : () => _open(context, _BeanShelf(c)),
+              ready ? () => _open(context, _BeanShelf(c)) : null,
+              station: true,
             ),
+          ]),
+          _stationPanel([
+            _stationHeader('BREWING STATION'),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                _StationDial(
+                  c,
+                  target: _preferredRecipe(c, bean, false).finish,
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Text('抽出タイマー\n抽出条件を設定し、蒸らし・投湯・落ち切りまでガイドします。'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
             _button(
               c.session == null
                   ? 'BREW TIMER'
                   : c.active
                   ? 'RETURN TO COFFEE TIMER'
                   : 'REVIEW STOPPED BREW',
-              c.data == null
-                  ? null
-                  : () => _open(
+              ready
+                  ? () => _open(
                       context,
                       c.session == null
                           ? _BrewSettings(c)
                           : CoffeeTimerPage(controller: c),
-                    ),
+                    )
+                  : null,
+              station: true,
             ),
-            _button(
-              'BEAN SHELF',
-              c.data == null ? null : () => _open(context, _BeanShelf(c)),
-            ),
-            _button(
-              'BREW LOG',
-              c.data == null ? null : () => _open(context, _BrewLog(c)),
-            ),
-            if (c.error != null) _error(c),
-            if (c.data == null && c.error == null)
-              const Padding(
-                padding: EdgeInsets.all(8),
-                child: Text('LOADING COFFEE LAB…'),
-              ),
           ]),
-        ),
-      ], logo: true);
+          _stationLink(
+            'BEAN SHELF',
+            Symbols.inventory_2,
+            '豆の登録・焙煎日・開封日・在庫を管理します。',
+            ready ? () => _open(context, _BeanShelf(c)) : null,
+          ),
+          _stationLink(
+            'BREW LOG',
+            Symbols.menu_book,
+            '過去の抽出条件や味覚評価を確認します。',
+            ready ? () => _open(context, _BrewLog(c)) : null,
+          ),
+          if (c.error != null) _error(c),
+          if (!ready && c.error == null) const Text('LOADING COFFEE LAB…'),
+          const Text(
+            'OPERATION REBOOT / COFFEE LAB',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: Color(0xff98795e),
+              fontSize: 10,
+              letterSpacing: 1,
+            ),
+          ),
+        ],
+        logo: true,
+        station: true,
+      );
     },
   );
+}
+
+Widget _stationLink(
+  String action,
+  IconData icon,
+  String description,
+  VoidCallback? open,
+) => _stationPanel([
+  Row(
+    children: [
+      Container(
+        width: 44,
+        height: 44,
+        decoration: BoxDecoration(
+          color: const Color(0xff2c1e16),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: const Color(0xff8d694b)),
+        ),
+        child: Icon(icon, color: const Color(0xffd5b18a)),
+      ),
+      const SizedBox(width: 12),
+      Expanded(child: Text(description)),
+    ],
+  ),
+  const SizedBox(height: 8),
+  _button(action, open, station: true),
+]);
+
+class _StationDial extends StatelessWidget {
+  const _StationDial(this.c, {required this.target});
+  final CoffeeController c;
+  final int target;
+
+  @override
+  Widget build(BuildContext context) {
+    final isCurrent = ModalRoute.isCurrentOf(context) ?? true;
+    final session = c.session;
+    return SizedBox.square(
+      dimension: 80,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          const Positioned.fill(
+            child: RepaintBoundary(
+              child: CustomPaint(painter: CoffeeStationDialArt()),
+            ),
+          ),
+          if (isCurrent && session?.phase == CoffeePhase.running)
+            ValueListenableBuilder(
+              valueListenable: c.tick,
+              builder: (_, _, _) => _readout(session),
+            )
+          else
+            _readout(session),
+        ],
+      ),
+    );
+  }
+
+  Widget _readout(CoffeeSession? session) {
+    final seconds = session == null ? target : c.elapsed ~/ 1000;
+    final state = switch (session?.phase) {
+      null => 'TARGET',
+      CoffeePhase.running => session!.brew.stage(seconds).name,
+      CoffeePhase.paused => 'PAUSED',
+      CoffeePhase.stopped => 'STOPPED',
+    };
+    return Semantics(
+      label: '${coffeeTime(seconds)} $state',
+      excludeSemantics: true,
+      child: SizedBox(
+        width: 45,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                coffeeTime(seconds),
+                style: const TextStyle(
+                  color: _warm,
+                  fontSize: 14.4,
+                  height: 1,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+            const SizedBox(height: 3),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                state,
+                style: const TextStyle(
+                  color: _secondary,
+                  fontSize: 6.4,
+                  height: 1,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _BeanShelf extends StatelessWidget {
   const _BeanShelf(this.c);
   final CoffeeController c;
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: c,
-    builder: (context, _) => _page('BEAN SHELF', [
-      _button('REGISTER BEAN', () => _open(context, _BeanEditor(c))),
-      for (final bean in c.beans)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: _housing(
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: _emblem(bag: Color(coffeeBagColors[bean['bag'] as int])),
-              title: Text(bean['name'] as String),
-              subtitle: Text(
-                [
-                  bean['roast'],
-                  bean['grind'],
-                  if (bean['archived'] == true) '保管済み',
-                  if (c.selected?['id'] == bean['id']) '選択中',
-                ].whereType<String>().where((s) => s.isNotEmpty).join(' · '),
-              ),
-              trailing: const Icon(Symbols.chevron_right),
-              onTap: () => _open(context, _BeanEditor(c, bean: bean)),
+    builder: (context, _) {
+      final beans = c.beans;
+      final active = beans.where((bean) => bean['archived'] != true).toList();
+      final archived = beans.where((bean) => bean['archived'] == true).toList();
+      return _page('BEAN SHELF', [
+        const Text('コーヒー豆を登録し、焙煎日・開封日・在庫量を管理します。'),
+        const SizedBox(height: 8),
+        _button(
+          'REGISTER BEAN',
+          () => _open(context, _BeanEditor(c)),
+          station: true,
+        ),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: const Color(0xff3d2a20),
+            border: Border.all(color: const Color(0xff997553)),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: _stack([
+            Row(
+              children: [
+                Expanded(child: _stationHeader('ACTIVE BEANS')),
+                Text(
+                  active.length.toString().padLeft(2, '0'),
+                  style: const TextStyle(color: _warm, fontSize: 23),
+                ),
+              ],
             ),
+            const SizedBox(height: 8),
+            for (var i = 0; i < math.max(1, (active.length + 2) ~/ 3); i++)
+              _shelfRow(context, active.skip(i * 3).take(3).toList()),
+            if (active.isEmpty) const Text('コーヒー豆を登録してください。'),
+          ]),
+        ),
+        const SizedBox(height: 12),
+        _housing(
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            leading: const Icon(Symbols.inventory_2),
+            title: Text('保管済みの豆  ${archived.length}'),
+            children: [
+              for (final bean in archived)
+                ListTile(
+                  leading: _emblem(
+                    bag: Color(coffeeBagColors[bean['bag'] as int]),
+                  ),
+                  title: Text(bean['name'] as String),
+                  subtitle: Text(_beanStock(bean)),
+                  trailing: const Icon(Symbols.chevron_right),
+                  onTap: () => _open(context, _BeanEditor(c, bean: bean)),
+                ),
+            ],
           ),
         ),
-      _error(c),
-    ]),
+        _error(c),
+      ], station: true);
+    },
   );
+
+  Widget _shelfRow(BuildContext context, List<CoffeeJson> beans) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      ColoredBox(
+        color: const Color(0xff251a13),
+        child: Row(
+          children: [
+            for (var i = 0; i < 3; i++) ...[
+              if (i > 0) const SizedBox(width: 8),
+              Expanded(
+                child: SizedBox(
+                  height: 108,
+                  child: i >= beans.length
+                      ? TextButton(
+                          onPressed: () => _open(context, _BeanEditor(c)),
+                          child: const CustomPaint(
+                            painter: _EmptyShelfSlot(),
+                            child: SizedBox(
+                              width: 65,
+                              height: 82,
+                              child: Center(
+                                child: Icon(
+                                  Symbols.add,
+                                  color: Color(0xff977454),
+                                  semanticLabel: 'REGISTER BEAN',
+                                ),
+                              ),
+                            ),
+                          ),
+                        )
+                      : _slot(context, beans[i], art: true),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      Container(
+        height: 9,
+        decoration: const BoxDecoration(
+          color: Color(0xff916a48),
+          border: Border(top: BorderSide(color: Color(0xffc09b72), width: 2)),
+        ),
+      ),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var i = 0; i < 3; i++) ...[
+            if (i > 0) const SizedBox(width: 8),
+            Expanded(
+              child: i >= beans.length
+                  ? const SizedBox()
+                  : _slot(context, beans[i], art: false),
+            ),
+          ],
+        ],
+      ),
+      const SizedBox(height: 8),
+    ],
+  );
+
+  Widget _slot(BuildContext context, CoffeeJson bean, {required bool art}) =>
+      InkWell(
+        onTap: () => _open(context, _BeanEditor(c, bean: bean)),
+        child: art
+            ? Semantics(
+                label: bean['name'] as String,
+                button: true,
+                child: Center(
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      size: const Size(76, 108),
+                      painter: CoffeeShelfBagArt(
+                        Color(coffeeBagColors[bean['bag'] as int]),
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            : Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Column(
+                  children: [
+                    Text(
+                      bean['name'] as String,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                    ),
+                    Text(
+                      _beanStock(bean),
+                      style: const TextStyle(color: _secondary, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+      );
+}
+
+class _EmptyShelfSlot extends CustomPainter {
+  const _EmptyShelfSlot();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final edge = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(6)),
+      );
+    final paint = Paint()
+      ..color = const Color(0xff72533b)
+      ..style = PaintingStyle.stroke;
+    for (final metric in edge.computeMetrics()) {
+      for (var offset = 0.0; offset < metric.length; offset += 8) {
+        canvas.drawPath(
+          metric.extractPath(offset, math.min(offset + 4, metric.length)),
+          paint,
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_EmptyShelfSlot oldDelegate) => false;
 }
 
 class _BeanEditor extends StatefulWidget {
@@ -911,11 +1363,7 @@ class _BrewSettingsState extends State<_BrewSettings> {
   String? error;
   final _newId = coffeeId();
 
-  CoffeeRecipe _preferred() {
-    final recipes = widget.c.recipes(ice);
-    final id = bean?[ice ? 'iceRecipe' : 'hotRecipe'];
-    return recipes.where((r) => r.id == id).firstOrNull ?? recipes.first;
-  }
+  CoffeeRecipe _preferred() => _preferredRecipe(widget.c, bean, ice);
 
   String _preset() =>
       (widget.c.settings['ratio-$ice-$strength'] ??
@@ -1886,40 +2334,60 @@ class _BrewLogState extends State<_BrewLog> {
     listenable: widget.c,
     builder: (context, _) {
       final c = widget.c;
-      final entries = c.logs.where((row) {
-        final s = CoffeeSession.read(coffeeMap(row['session']));
+      final history = [
+        for (final row in c.logs)
+          (
+            row: row,
+            session: CoffeeSession.read(coffeeMap(row['session'])),
+            review: coffeeMap(row['review']),
+          ),
+      ];
+      final beans = {
+        '': 'ALL BEANS',
+        for (final b in c.beans) b['id'] as String: b['name'] as String,
+      };
+      for (final entry in history) {
+        final snapshot = entry.session.brew.bean;
+        beans.putIfAbsent(
+          snapshot['id'] as String,
+          () => snapshot['name'] as String,
+        );
+      }
+      final entries = history.where((entry) {
+        final s = entry.session;
         return (bean.isEmpty || s.brew.bean['id'] == bean) &&
             (mode.isEmpty || s.brew.recipe.ice == (mode == 'ICE'));
-      });
+      }).toList();
+      final latest = entries
+          .where((entry) => coffeeTaste.any((key) => entry.review[key] is int))
+          .firstOrNull;
       return _page('BREW LOG', [
-        _choice('BEAN', bean, {
-          '': 'ALL BEANS',
-          for (final b in c.beans) b['id'] as String: b['name'] as String,
-        }, (v) => setState(() => bean = v)),
+        _choice('BEAN', bean, beans, (v) => setState(() => bean = v)),
         _choice('MODE', mode, {
           '': 'ALL',
           'HOT': 'HOT',
           'ICE': 'ICE',
         }, (v) => setState(() => mode = v)),
-        for (final row in entries)
+        _latestTaste(
+          latest?.session,
+          latest?.review,
+          latest == null
+              ? null
+              : () => _open(context, _BrewDetail(c, latest.session.id)),
+        ),
+        for (final entry in entries)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: _housing(
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text(
-                  CoffeeSession.read(
-                        coffeeMap(row['session']),
-                      ).brew.bean['name']
-                      as String,
-                ),
+                title: Text(entry.session.brew.bean['name'] as String),
                 subtitle: Text(
-                  '${_brewLine(CoffeeSession.read(coffeeMap(row['session'])))}'
-                  '${coffeeMap(row['review'])['Overall satisfaction'] == null ? '' : ' · SAT ${coffeeMap(row['review'])['Overall satisfaction']}/5'}',
+                  '${_brewLine(entry.session)}'
+                  '${entry.review['Overall satisfaction'] == null ? '' : ' · SAT ${entry.review['Overall satisfaction']}/5'}',
                 ),
                 trailing: const Icon(Symbols.chevron_right),
-                onTap: () =>
-                    _open(context, _BrewDetail(c, row['id'] as String)),
+                onTap: () => _open(context, _BrewDetail(c, entry.session.id)),
               ),
             ),
           ),
@@ -1928,6 +2396,90 @@ class _BrewLogState extends State<_BrewLog> {
     },
   );
 }
+
+Widget _latestTaste(
+  CoffeeSession? session,
+  CoffeeJson? review,
+  VoidCallback? open,
+) {
+  final brew = session?.brew;
+  return Padding(
+    padding: const EdgeInsets.only(top: 8, bottom: 12),
+    child: _housing(
+      InkWell(
+        onTap: open,
+        child: _stack([
+          _stationHeader('LATEST TASTE EVALUATION'),
+          const Text('直近の味覚評価と抽出条件を確認します。'),
+          const SizedBox(height: 8),
+          if (session == null || brew == null || review == null)
+            const Text('味覚評価はまだありません。')
+          else ...[
+            Text(
+              '${session.operationDate} · ${brew.bean['name']}',
+              style: const TextStyle(color: _warm, fontWeight: FontWeight.bold),
+            ),
+            Text(
+              '${brew.recipe.ice ? 'ICE' : 'HOT'} · ${brew.grams} g · '
+              '${brew.grind.isEmpty ? 'GRIND --' : 'GRIND ${brew.grind}'} · '
+              '1:${brew.ratio} · ${coffeeTime(session.elapsed(0) ~/ 1000)}',
+            ),
+            const SizedBox(height: 8),
+            for (final (index, label) in const [
+              '酸味',
+              '苦味',
+              '甘味',
+              'コク',
+              '香り',
+              '余韻',
+              '雑味',
+            ].indexed)
+              _tasteRating(
+                label,
+                review[coffeeTaste[index]] as int?,
+                offFlavor: index == 6,
+              ),
+            const Text(
+              '雑味は数値が高いほど強い',
+              style: TextStyle(color: _secondary, fontSize: 11),
+            ),
+            const SizedBox(height: 5),
+            Text('全体のバランス  ${review['Overall balance'] ?? '--'}'),
+            Text('総合満足度  ${review['Overall satisfaction'] ?? '--'}'),
+          ],
+        ]),
+      ),
+    ),
+  );
+}
+
+Widget _tasteRating(String label, int? value, {required bool offFlavor}) =>
+    Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          SizedBox(width: 44, child: Text(label)),
+          for (var i = 1; i <= 5; i++) ...[
+            Expanded(
+              child: Container(
+                height: 6,
+                decoration: BoxDecoration(
+                  color: value != null && i <= value
+                      ? Color(offFlavor ? 0xffb98a54 : 0xffd3af85)
+                      : const Color(0xff463125),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+          ],
+          SizedBox(
+            width: 24,
+            child: Text(value?.toString() ?? '--', textAlign: TextAlign.right),
+          ),
+        ],
+      ),
+    );
 
 class _BrewDetail extends StatelessWidget {
   const _BrewDetail(this.c, this.id);
