@@ -475,8 +475,14 @@ class _BeanEditorState extends State<_BeanEditor> {
   InputDecoration _decoration(String label) => InputDecoration(
     labelText: label,
     floatingLabelBehavior: FloatingLabelBehavior.auto,
-    labelStyle: const TextStyle(fontSize: 12, color: _secondary),
-    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+    labelStyle: TextStyle(
+      fontSize: switch (label) {
+        '在庫量（g・任意）' || 'アイス用レシピ' || 'ホット用レシピ' => 11,
+        _ => 12,
+      },
+      color: _secondary,
+    ),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
   );
 
   Widget _fieldSlot(Widget child) => Padding(
@@ -519,6 +525,7 @@ class _BeanEditorState extends State<_BeanEditor> {
     DropdownButtonFormField<T>(
       initialValue: entries.containsKey(value) ? value : null,
       isExpanded: true,
+      icon: const Icon(Symbols.arrow_drop_down, size: 18),
       decoration: _decoration(label),
       selectedItemBuilder: (_) => [
         for (final text in entries.values)
