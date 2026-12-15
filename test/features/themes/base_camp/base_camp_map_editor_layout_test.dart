@@ -16,6 +16,7 @@ const _sectionLabels = <String>[
   'STATIC SOLDIER',
   'SOLDIER SIZE',
   'HELICOPTER',
+  'LIGHTING',
 ];
 
 Future<BaseCampMapConfigurationController> _pumpEditor(
@@ -62,7 +63,7 @@ void main() {
       Axis.horizontal,
     );
     final chips = find.descendant(of: tabs, matching: find.byType(ChoiceChip));
-    expect(chips, findsNWidgets(11));
+    expect(chips, findsNWidgets(_sectionLabels.length));
     expect(
       tester
           .widgetList<Text>(

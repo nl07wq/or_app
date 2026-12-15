@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/services/startup_diagnostic.dart';
 import 'base_camp_helicopter_configuration.dart';
+import 'base_camp_lighting_configuration.dart';
 import 'widgets/base_camp_map.dart';
 
 /// The single persisted source for BASE CAMP map calibration.  Normal map
@@ -25,6 +26,7 @@ class BaseCampMapConfiguration {
     this.compatibilityWaterFxV7 = const <String, BaseCampWaterFx>{},
     this.staticSoldiers = const <BaseCampStaticSoldier>[],
     this.helicopterAssembly = BaseCampHelicopterAssembly.defaults,
+    this.lighting,
   });
 
   static const schemaVersion = 8;
@@ -44,6 +46,7 @@ class BaseCampMapConfiguration {
   final Map<String, BaseCampWaterFx> compatibilityWaterFxV7;
   final List<BaseCampStaticSoldier> staticSoldiers;
   final BaseCampHelicopterAssembly helicopterAssembly;
+  final BaseCampLightingConfiguration? lighting;
 
   static const soldierScaleFull = 1.0;
   static const soldierScaleTwoThirds = 2 / 3;
@@ -87,6 +90,7 @@ class BaseCampMapConfiguration {
     Map<String, BaseCampWaterFx>? compatibilityWaterFxV7,
     List<BaseCampStaticSoldier>? staticSoldiers,
     BaseCampHelicopterAssembly? helicopterAssembly,
+    BaseCampLightingConfiguration? lighting,
   }) => BaseCampMapConfiguration(
     routes: routes ?? this.routes,
     facilityOutlines: facilityOutlines ?? this.facilityOutlines,
@@ -100,6 +104,7 @@ class BaseCampMapConfiguration {
         compatibilityWaterFxV7 ?? this.compatibilityWaterFxV7,
     staticSoldiers: staticSoldiers ?? this.staticSoldiers,
     helicopterAssembly: helicopterAssembly ?? this.helicopterAssembly,
+    lighting: lighting ?? this.lighting,
   );
 
   Map<String, Object?> toJson() => <String, Object?>{
@@ -124,6 +129,7 @@ class BaseCampMapConfiguration {
       ),
     'staticSoldiers': staticSoldiers.map((item) => item.toJson()).toList(),
     'helicopterAssembly': helicopterAssembly.toJson(),
+    if (lighting != null) 'lighting': lighting!.toJson(),
   };
 
   String encode() => jsonEncode(toJson());
@@ -219,6 +225,7 @@ class BaseCampMapConfiguration {
       compatibilityWaterFxV7: compatibilityWaterFxV7,
       staticSoldiers: staticSoldiers,
       helicopterAssembly: helicopterAssembly,
+      lighting: BaseCampLightingConfiguration.tryParse(raw['lighting']),
     );
   }
 
@@ -1703,6 +1710,11 @@ class BaseCampWaterDraftStore {
   }
 
   Future<void> save(BaseCampMapConfiguration configuration) async {
+    if (configuration.lighting case final lighting?) {
+      if (BaseCampLightingConfiguration.tryParse(lighting.toJson()) == null) {
+        throw const FormatException('Invalid BASE CAMP lighting configuration');
+      }
+    }
     final draft = BaseCampWaterDraft.fromConfiguration(configuration);
     final normalised = BaseCampWaterDraft.tryParse(draft.toJson());
     if (normalised == null) {
@@ -1984,11 +1996,16 @@ class BaseCampMapConfigurationController
         'Invalid Base Camp map configuration',
       );
     }
-    final saved = await (await _preferencesLoader()).setString(
-      storageKey,
-      normalised.encode(),
-    );
+    final preferences = await _preferencesLoader();
+    final payload = normalised.encode();
+    final saved = await preferences.setString(storageKey, payload);
     if (!saved) throw StateError('Base Camp map save was rejected');
+    if (configuration.lighting != null) {
+      await preferences.reload();
+      if (preferences.getString(storageKey) != payload) {
+        throw StateError('Base Camp map save readback mismatch');
+      }
+    }
     // Dashboard listeners must see the new configuration only after durable
     // storage succeeds. A failed SAVE therefore leaves production untouched.
     value = normalised;
@@ -2015,6 +2032,7 @@ class BaseCampMapConfigurationController
     final approvedAreas = approvedWater.effectiveAreas;
     await save(
       defaults.copyWith(
+        lighting: value.lighting,
         waterFx: <String, BaseCampWaterFx>{
           ...defaults.waterFx,
           'water': defaultWater.copyWith(

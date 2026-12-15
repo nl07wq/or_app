@@ -8,6 +8,9 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import 'base_camp_map_configuration.dart';
+import 'base_camp_lighting_configuration.dart';
+import 'base_camp_lighting_editor.dart';
+import 'widgets/base_camp_lighting_layer.dart';
 import 'base_camp_asset_import.dart';
 import 'base_camp_asset_store.dart';
 import 'base_camp_map_export.dart';
@@ -29,6 +32,7 @@ enum _BaseCampEditorSection {
   staticSoldiers,
   soldierSize,
   helicopter,
+  lighting,
 }
 
 enum _HelicopterPart { body, mainRotor, tailRotor }
@@ -347,6 +351,8 @@ class _BaseCampMapEditorPageState extends State<BaseCampMapEditorPage> {
   String? _staticSoldierId;
   int _pointIndex = 0;
   bool _loading = true;
+  BaseCampLightingEditor? _lightingEditor;
+  BaseCampLightingConfiguration? _lightingDefaults;
   Timer? _waterDraftDebounce;
   BaseCampMapConfiguration? _pendingWaterDraft;
   Future<void>? _waterDraftDrain;
@@ -384,6 +390,7 @@ class _BaseCampMapEditorPageState extends State<BaseCampMapEditorPage> {
     _waterDraftDebounce?.cancel();
     _sectionTabsController.dispose();
     _controlsScrollController.dispose();
+    _lightingEditor?.dispose();
     if (_pendingWaterDraft != null) {
       unawaited(_drainWaterDraftWrites().catchError((_) {}));
     }
@@ -392,10 +399,16 @@ class _BaseCampMapEditorPageState extends State<BaseCampMapEditorPage> {
 
   Future<void> _load() async {
     await _configurationController.load();
+    final lighting = BaseCampLightingConfiguration.defaults;
     final draftResult = await _waterDraftStore.load();
     if (!mounted) return;
     setState(() {
       _working = _clone(_configurationController.value);
+      _lightingDefaults = lighting;
+      _lightingEditor = BaseCampLightingEditor(
+        lighting,
+        _working.lighting ?? lighting,
+      );
       _loading = false;
     });
     if (draftResult.state != BaseCampWaterDraftState.missing && mounted) {
@@ -424,7 +437,39 @@ class _BaseCampMapEditorPageState extends State<BaseCampMapEditorPage> {
         ),
         staticSoldiers: List<BaseCampStaticSoldier>.of(source.staticSoldiers),
         helicopterAssembly: source.helicopterAssembly,
+        lighting: source.lighting,
       );
+
+  void _restoreLightingDraft() {
+    final editor = _lightingEditor;
+    if (editor == null) return;
+    editor.dispose();
+    _lightingEditor = BaseCampLightingEditor(
+      _lightingDefaults!,
+      _working.lighting ?? _lightingDefaults!,
+    );
+  }
+
+  Future<void> _importLighting() async {
+    try {
+      final file = await pickBaseCampWaterJsonFile();
+      if (!mounted || file == null) return;
+      final imported = file.bytes.lengthInBytes > 2 * 1024 * 1024
+          ? null
+          : BaseCampLightingControls.decode(utf8.decode(file.bytes));
+      if (imported == null) {
+        throw const FormatException('Invalid lighting JSON');
+      }
+      _lightingEditor?.jump(imported);
+    } on Object {
+      if (mounted) {
+        _showEditorNotice(
+          'INVALID LIGHTING JSON — EDITS RETAINED',
+          failure: true,
+        );
+      }
+    }
+  }
 
   void _selectSection(_BaseCampEditorSection section) {
     final helicopter = section == _BaseCampEditorSection.helicopter;
@@ -621,11 +666,19 @@ class _BaseCampMapEditorPageState extends State<BaseCampMapEditorPage> {
     );
   }
 
-  bool get _dirty =>
-      _working.encode() != _configurationController.value.encode();
+  bool get _dirty {
+    final lighting = _lightingEditor?.value;
+    final current = _configurationController.value;
+    return _working.encode() != current.encode() ||
+        (lighting != null &&
+            !identical(lighting, current.lighting ?? _lightingDefaults) &&
+            jsonEncode(lighting.toJson()) !=
+                jsonEncode(current.lighting?.toJson()));
+  }
 
-  String get _workingJson =>
-      const JsonEncoder.withIndent('  ').convert(_working.toJson());
+  String get _workingJson => const JsonEncoder.withIndent(
+    '  ',
+  ).convert(_working.copyWith(lighting: _lightingEditor?.value).toJson());
 
   bool get _waterDirty =>
       jsonEncode(_working.waterFx.map((id, fx) => MapEntry(id, fx.toJson()))) !=
@@ -1399,6 +1452,12 @@ class _BaseCampMapEditorPageState extends State<BaseCampMapEditorPage> {
   }
 
   Future<bool> _save() async {
+    final lighting = _lightingEditor?.value;
+    if (lighting != null &&
+        (!identical(lighting, _lightingDefaults) ||
+            _working.lighting != null)) {
+      _working = _working.copyWith(lighting: lighting);
+    }
     _waterDraftDebounce?.cancel();
     _waterDraftDebounce = null;
     if (_waterDirty) {
@@ -1437,7 +1496,9 @@ class _BaseCampMapEditorPageState extends State<BaseCampMapEditorPage> {
 
   void _undoLast() {
     if (_undo.isEmpty) return;
-    setState(() => _working = _undo.removeLast());
+    setState(
+      () => _working = _undo.removeLast().copyWith(lighting: _working.lighting),
+    );
     _scheduleWaterDraftSave();
   }
 
@@ -1463,6 +1524,7 @@ class _BaseCampMapEditorPageState extends State<BaseCampMapEditorPage> {
     if (mounted) {
       setState(() {
         _working = _clone(_configurationController.value);
+        _restoreLightingDraft();
         _undo.clear();
         _pointIndex = 0;
       });
@@ -1525,6 +1587,7 @@ class _BaseCampMapEditorPageState extends State<BaseCampMapEditorPage> {
       if (mounted) {
         setState(() {
           _working = _clone(_configurationController.value);
+          _restoreLightingDraft();
           _undo.clear();
           _waterDraftError = null;
         });
@@ -1712,6 +1775,7 @@ class _BaseCampMapEditorPageState extends State<BaseCampMapEditorPage> {
                                 'SOLDIER SIZE',
                               ),
                               (_BaseCampEditorSection.helicopter, 'HELICOPTER'),
+                              (_BaseCampEditorSection.lighting, 'LIGHTING'),
                             ]) ...[
                           SizedBox(
                             key: _sectionTabKeys[item.$1],
@@ -1744,6 +1808,7 @@ class _BaseCampMapEditorPageState extends State<BaseCampMapEditorPage> {
                           child: _BaseCampEditorCanvas(
                             key: _canvasKey,
                             configuration: _working,
+                            lightingEditor: _lightingEditor,
                             section: _section,
                             selectedRouteId: _routeId,
                             selectedFacilityId: _facilityId,
@@ -1934,6 +1999,13 @@ class _BaseCampMapEditorPageState extends State<BaseCampMapEditorPage> {
   }
 
   Widget _editorControls() {
+    if (_section == _BaseCampEditorSection.lighting &&
+        _lightingEditor != null) {
+      return BaseCampLightingControls(
+        _lightingEditor!,
+        onImport: _importLighting,
+      );
+    }
     if (_section == _BaseCampEditorSection.helicopter) {
       return _helicopterControls();
     }
@@ -3084,6 +3156,7 @@ class _BaseCampEditorCanvas extends StatefulWidget {
   const _BaseCampEditorCanvas({
     super.key,
     required this.configuration,
+    required this.lightingEditor,
     required this.section,
     required this.selectedRouteId,
     required this.selectedFacilityId,
@@ -3134,6 +3207,7 @@ class _BaseCampEditorCanvas extends StatefulWidget {
     required this.onHelicopterGestureUpdate,
   });
   final BaseCampMapConfiguration configuration;
+  final BaseCampLightingEditor? lightingEditor;
   final _BaseCampEditorSection section;
   final String selectedRouteId, selectedFacilityId, selectedObjectId;
   final int selectedPoint;
@@ -3353,6 +3427,7 @@ class _BaseCampEditorCanvasState extends State<_BaseCampEditorCanvas> {
           width: baseCampMapArtworkSize.width,
           height: baseCampMapArtworkSize.height,
           child: _BaseCampEditorSourceMap(
+            lightingEditor: widget.lightingEditor,
             key: _sourceKey,
             configuration: widget.configuration,
             section: widget.section,
@@ -3512,6 +3587,7 @@ class _BaseCampEditorSourceMap extends StatelessWidget {
   const _BaseCampEditorSourceMap({
     super.key,
     required this.configuration,
+    required this.lightingEditor,
     required this.section,
     required this.selectedRouteId,
     required this.selectedFacilityId,
@@ -3562,6 +3638,7 @@ class _BaseCampEditorSourceMap extends StatelessWidget {
     required this.onHelicopterGestureUpdate,
   });
   final BaseCampMapConfiguration configuration;
+  final BaseCampLightingEditor? lightingEditor;
   final _BaseCampEditorSection section;
   final String selectedRouteId, selectedFacilityId, selectedObjectId;
   final int selectedPoint;
@@ -3644,11 +3721,36 @@ class _BaseCampEditorSourceMap extends StatelessWidget {
       fit: StackFit.expand,
       children: [
         const Image(image: AssetImage(baseCampMapAsset), fit: BoxFit.contain),
-        IgnorePointer(
-          child: BaseCampObjectLayer(
-            configuration: configuration,
-            geometry: geometry,
+        if (lightingEditor case final lighting?)
+          ListenableBuilder(
+            listenable: lighting,
+            builder: (context, _) => BaseCampLightingLayer(
+              configuration: lighting.value,
+              source: baseCampMapImageProvider,
+              target: 'terrain',
+              expectedSize: baseCampMapArtworkSize,
+              preview: section == _BaseCampEditorSection.lighting
+                  ? lighting.preview
+                  : BaseCampLightingPreview.auto,
+            ),
           ),
+        IgnorePointer(
+          child: lightingEditor == null
+              ? BaseCampObjectLayer(
+                  configuration: configuration,
+                  geometry: geometry,
+                )
+              : ListenableBuilder(
+                  listenable: lightingEditor!,
+                  builder: (context, _) => BaseCampObjectLayer(
+                    configuration: configuration,
+                    geometry: geometry,
+                    lighting: lightingEditor!.value,
+                    lightingPreview: section == _BaseCampEditorSection.lighting
+                        ? lightingEditor!.preview
+                        : BaseCampLightingPreview.auto,
+                  ),
+                ),
         ),
         RepaintBoundary(
           key: const ValueKey('base-camp-editor-ambient-preview-boundary'),
@@ -3682,6 +3784,12 @@ class _BaseCampEditorSourceMap extends StatelessWidget {
             geometry: geometry,
           ),
         ),
+        if (section == _BaseCampEditorSection.lighting &&
+            lightingEditor != null)
+          BaseCampLightingHandles(
+            lightingEditor!,
+            BaseCampLightCoordinates(configuration, geometry),
+          ),
         if (section == _BaseCampEditorSection.helicopter)
           _HelicopterEditorOverlay(
             assembly: configuration.helicopterAssembly,
@@ -4237,7 +4345,8 @@ class _BaseCampEditorGuidePainter extends CustomPainter {
   final String selectedId;
   @override
   void paint(Canvas canvas, Size size) {
-    if (section == _BaseCampEditorSection.soldierSize ||
+    if (section == _BaseCampEditorSection.lighting ||
+        section == _BaseCampEditorSection.soldierSize ||
         section == _BaseCampEditorSection.objects ||
         section == _BaseCampEditorSection.smokeOrigin ||
         section == _BaseCampEditorSection.labels ||

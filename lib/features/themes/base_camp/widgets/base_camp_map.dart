@@ -11,6 +11,8 @@ import 'package:or_app/features/themes/base_camp/base_camp_asset_metrics.dart';
 import 'package:or_app/features/themes/base_camp/base_camp_asset_store.dart';
 import 'package:or_app/features/themes/base_camp/base_camp_facility_assets.dart';
 import 'package:or_app/features/themes/base_camp/base_camp_map_configuration.dart';
+import '../base_camp_lighting_configuration.dart';
+import 'base_camp_lighting_layer.dart';
 import 'package:or_app/features/themes/base_camp/base_camp_map_editor_page.dart';
 
 import 'base_camp_water_surface_v3b.dart';
@@ -568,6 +570,7 @@ class _BaseCampMapState extends State<BaseCampMap>
   final Set<String> _resolvedFacilityObjects = <String>{};
   final Set<String> _displayedFacilityObjects = <String>{};
   bool _configurationReady = false;
+  BaseCampLightingConfiguration? _defaultLighting;
   bool _dependenciesReady = false;
   bool _facilityBatchStarted = false;
   bool _facilityPreparationStartedBeforeMapDisplay = false;
@@ -1195,6 +1198,7 @@ class _BaseCampMapState extends State<BaseCampMap>
       if (!mounted) return;
       _helicopterInteractive.value = true;
       widget.onNavigationReady?.call();
+      setState(() => _defaultLighting = BaseCampLightingConfiguration.defaults);
     });
   }
 
@@ -1489,6 +1493,18 @@ class _BaseCampMapState extends State<BaseCampMap>
                             return const SizedBox.expand();
                           },
                         ),
+                        if ((_defaultLighting == null
+                                ? null
+                                : configuration.lighting ?? _defaultLighting)
+                            case final lighting?)
+                          BaseCampLightingLayer(
+                            configuration: lighting,
+                            source: baseCampMapImageProvider,
+                            target: 'terrain',
+                            preview: BaseCampLightingPreview.auto,
+                            expectedSize: baseCampMapArtworkSize,
+                            clock: widget.now,
+                          ),
                         if (_waterFxInitialized && _waterConfigured)
                           IgnorePointer(
                             key: const ValueKey('base-camp-water-fx'),
@@ -1546,6 +1562,11 @@ class _BaseCampMapState extends State<BaseCampMap>
                                                     2);
                                   return BaseCampObjectLayer(
                                     configuration: configuration,
+                                    lighting: _defaultLighting == null
+                                        ? null
+                                        : configuration.lighting ??
+                                              _defaultLighting,
+                                    lightingClock: widget.now,
                                     geometry: geometry,
                                     assetResolver: _assetResolver,
                                     onObjectResolved:
@@ -2138,6 +2159,9 @@ class BaseCampObjectLayer extends StatelessWidget {
     this.onObjectResolved,
     this.highlightedObjectId,
     this.highlightOpacity = 0,
+    this.lighting,
+    this.lightingPreview = BaseCampLightingPreview.auto,
+    this.lightingClock,
   });
 
   final BaseCampMapConfiguration configuration;
@@ -2147,6 +2171,9 @@ class BaseCampObjectLayer extends StatelessWidget {
   onObjectResolved;
   final String? highlightedObjectId;
   final double highlightOpacity;
+  final BaseCampLightingConfiguration? lighting;
+  final BaseCampLightingPreview lightingPreview;
+  final DateTime Function()? lightingClock;
 
   @override
   Widget build(BuildContext context) {
@@ -2161,6 +2188,9 @@ class BaseCampObjectLayer extends StatelessWidget {
             object: object,
             geometry: geometry,
             assetResolver: assetResolver,
+            lighting: lighting,
+            lightingPreview: lightingPreview,
+            lightingClock: lightingClock,
             onResolved: onObjectResolved == null
                 ? null
                 : (displayed) => onObjectResolved!(object, displayed),
@@ -2429,12 +2459,18 @@ class _BaseCampMapObjectPositioned extends StatelessWidget {
     this.assetResolver,
     this.onResolved,
     this.highlightOpacity = 0,
+    this.lighting,
+    required this.lightingPreview,
+    this.lightingClock,
   });
   final BaseCampMapObject object;
   final BaseCampMapGeometry geometry;
   final BaseCampMapAssetResolver? assetResolver;
   final ValueChanged<bool>? onResolved;
   final double highlightOpacity;
+  final BaseCampLightingConfiguration? lighting;
+  final BaseCampLightingPreview lightingPreview;
+  final DateTime Function()? lightingClock;
 
   @override
   Widget build(BuildContext context) {
@@ -2456,14 +2492,29 @@ class _BaseCampMapObjectPositioned extends StatelessWidget {
           object.anchor.dx * 2 - 1,
           object.anchor.dy * 2 - 1,
         ),
-        child: BaseCampMapObjectImage(
-          assetId: object.assetId,
-          bundledAsset: asset,
-          storedAsset: asset == null
-              ? assetResolver?.read(object.assetId)
-              : null,
-          onFirstFrameResolved: onResolved,
-          highlightOpacity: highlightOpacity,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            BaseCampMapObjectImage(
+              assetId: object.assetId,
+              bundledAsset: asset,
+              storedAsset: asset == null
+                  ? assetResolver?.read(object.assetId)
+                  : null,
+              onFirstFrameResolved: onResolved,
+              highlightOpacity: highlightOpacity,
+            ),
+            if (lighting != null &&
+                asset != null &&
+                baseCampLightingTargets.contains(object.assetId))
+              BaseCampLightingLayer(
+                source: AssetImage(asset),
+                configuration: lighting,
+                target: object.assetId,
+                preview: lightingPreview,
+                clock: lightingClock,
+              ),
+          ],
         ),
       ),
     );
