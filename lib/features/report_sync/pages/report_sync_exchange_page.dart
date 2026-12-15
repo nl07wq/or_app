@@ -38,10 +38,13 @@ import '../widgets/report_sync_action_bar.dart';
 import '../../themes/base_camp/base_camp_retro_terminal.dart';
 import '../../themes/base_camp/base_camp_presentation.dart';
 import '../../themes/base_camp/widgets/base_camp_operation_panel.dart';
+import '../../food/widgets/food_design.dart';
 
 typedef ReportSyncClipboardWriter = Future<void> Function(String text);
 typedef ReportSyncPageScaffoldBuilder =
     Widget Function({PreferredSizeWidget? appBar, required Widget body});
+
+enum ReportSyncPresentationVariant { standard, food }
 
 enum StatusSourceVisualState { success, failure, neutral }
 
@@ -106,6 +109,7 @@ class ReportSyncExchangePage extends StatelessWidget {
     this.appBarTitleBuilder,
     this.appBarLeadingBuilder,
     this.scaffoldBuilder,
+    this.presentation = ReportSyncPresentationVariant.standard,
   });
 
   final ReportSyncExchangeType exchangeType;
@@ -120,6 +124,7 @@ class ReportSyncExchangePage extends StatelessWidget {
   final WidgetBuilder? appBarTitleBuilder;
   final WidgetBuilder? appBarLeadingBuilder;
   final ReportSyncPageScaffoldBuilder? scaffoldBuilder;
+  final ReportSyncPresentationVariant presentation;
 
   @override
   Widget build(BuildContext context) {
@@ -147,7 +152,9 @@ class ReportSyncExchangePage extends StatelessWidget {
       initialTargetDate: initialTargetDate,
       currentOperationDateValidation: currentOperationDateValidation,
     );
-    final body = exchangeType == ReportSyncExchangeType.food
+    final body =
+        exchangeType == ReportSyncExchangeType.food &&
+            presentation == ReportSyncPresentationVariant.standard
         ? BaseCampTerminalDisplay(
             margin: const EdgeInsets.fromLTRB(8, 6, 8, 8),
             child: panel,
@@ -156,6 +163,12 @@ class ReportSyncExchangePage extends StatelessWidget {
     final page =
         scaffoldBuilder?.call(appBar: appBar, body: body) ??
         Scaffold(appBar: appBar, body: body);
+    if (presentation == ReportSyncPresentationVariant.food) {
+      final theme = classic
+          ? foodPantryTheme(Theme.of(context))
+          : foodFieldTheme(Theme.of(context));
+      return Theme(data: theme, child: page);
+    }
     return BaseCampRetroTerminalScreen(
       screenKey: 'report-sync-${exchangeType.name}',
       child: page,

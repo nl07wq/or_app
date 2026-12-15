@@ -28,6 +28,7 @@ class FoodSyncCard extends StatelessWidget {
                   MaterialPageRoute(
                     builder: (_) => const ReportSyncExchangePage(
                       exchangeType: ReportSyncExchangeType.food,
+                      presentation: ReportSyncPresentationVariant.food,
                     ),
                   ),
                 );

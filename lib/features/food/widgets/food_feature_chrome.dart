@@ -8,9 +8,9 @@ import '../../../core/widgets/operation_app_bar.dart';
 
 import '../../../core/widgets/operation_card.dart';
 import '../../themes/base_camp/base_camp_presentation.dart';
-import '../../themes/base_camp/base_camp_retro_terminal.dart';
 import 'food_ambient_comparison.dart';
 import 'food_vfd_scale_display_title.dart';
+import 'food_design.dart';
 
 /// Feature-local FOOD chrome. It keeps one shared Continuous Circulation
 /// world behind each FOOD route while allowing each route to retain its
@@ -30,6 +30,8 @@ class FoodFeatureScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final baseCamp = BaseCampPresentation.isActive(context);
+    final classic =
+        !baseCamp && PresentationCapabilities.staticAppBarOf(context);
     final showAmbient =
         !baseCamp && PresentationCapabilities.decorationsOf(context);
     final appBarHeight =
@@ -47,22 +49,13 @@ class FoodFeatureScaffold extends StatelessWidget {
             const RepaintBoundary(child: FoodAmbientComparison()),
           Padding(
             padding: EdgeInsets.only(top: appBarHeight),
-            child: baseCamp
-                ? BaseCampTerminalDisplay(
-                    margin: const EdgeInsets.fromLTRB(8, 6, 8, 8),
-                    child: body,
-                  )
-                : body,
+            child: body,
           ),
         ],
       ),
     );
-    if (baseCamp) {
-      return BaseCampRetroTerminalScreen(
-        screenKey: 'food-feature',
-        child: scaffold,
-      );
-    }
+    if (baseCamp) return Theme(data: foodFieldTheme(base), child: scaffold);
+    if (classic) return Theme(data: foodPantryTheme(base), child: scaffold);
     return Theme(
       data: base.copyWith(
         extensions: <ThemeExtension<dynamic>>[

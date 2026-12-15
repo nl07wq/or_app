@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/widgets/presentation_capabilities.dart';
 
@@ -16,6 +17,10 @@ import 'widgets/food_feature_chrome.dart';
 import 'widgets/food_manual_card.dart';
 import 'widgets/food_sync_card.dart';
 import 'widgets/food_vfd_back_button.dart';
+import 'widgets/food_design.dart';
+import 'widgets/food_summary_card.dart';
+import 'models/food_summary_state.dart';
+import '../../core/engine/food_summary.dart';
 import 'food_catalog_page.dart';
 import '../coffee/coffee_lab.dart';
 import '../themes/base_camp/base_camp_facility_entry_page.dart';
@@ -33,6 +38,9 @@ class _FoodPageState extends State<FoodPage> {
   Widget build(BuildContext context) {
     if (BaseCampPresentation.maybeOf(context)?.screen == BaseCampScreen.food) {
       return _buildBaseCampEntry(context);
+    }
+    if (PresentationCapabilities.staticAppBarOf(context)) {
+      return _buildClassicEntry(context);
     }
     return FoodFeatureScaffold(
       appBar: foodFeatureAppBar(
@@ -125,39 +133,83 @@ class _FoodPageState extends State<FoodPage> {
     );
   }
 
-  Widget _buildBaseCampEntry(BuildContext context) => BaseCampFacilityEntryPage(
-    title: 'FOOD',
-    imageAsset: baseCampFoodEntryAsset,
-    actions: [
-      const BaseCampFacilityEntryAction(
-        description: '食品を検索または手入力して、食事を記録します。',
-        child: FoodManualCard(),
+  Widget _buildBaseCampEntry(BuildContext context) =>
+      _FoodBaseCampEntry(coffeeEntry: _coffeeEntry(context));
+
+  Widget _buildClassicEntry(BuildContext context) => Theme(
+    data: foodPantryTheme(Theme.of(context)),
+    child: Scaffold(
+      backgroundColor: foodPantryBackground,
+      appBar: operationAppBar(
+        context,
+        centerTitle: true,
+        title: const Text('FOOD'),
+        leading: Navigator.canPop(context) ? const ClassicBackButton() : null,
       ),
-      const BaseCampFacilityEntryAction(
-        description: '保存済みの食事履歴を確認・編集します。',
-        child: FoodHistoryButton(),
-      ),
-      BaseCampFacilityEntryAction(
-        description: '食品・商品情報と栄養データを登録して再利用します。',
-        child: OperationButton(
-          icon: Icons.storage_outlined,
-          text: 'FOOD DATABASE',
-          frostedGradient: true,
-          onPressed: () => Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const FoodCatalogPage()),
+      body: ListView(
+        padding: const EdgeInsets.all(12),
+        children: [
+          const Text(
+            'MODERN PANTRY',
+            style: TextStyle(color: foodPantrySecondary, letterSpacing: 1.5),
           ),
-        ),
+          const SizedBox(height: 10),
+          ValueListenableBuilder<FoodSummary?>(
+            valueListenable: foodSummaryNotifier,
+            builder: (_, summary, __) => summary == null
+                ? const SizedBox.shrink()
+                : FoodSummaryCard(summary: summary),
+          ),
+          const SizedBox(height: 8),
+          FoodMenuCard(
+            title: 'FOOD ENTRY',
+            description: '食品を検索または手入力して、食事を記録します。',
+            icon: Icons.edit_note,
+            classic: true,
+            child: const FoodManualCard(),
+          ),
+          const SizedBox(height: 8),
+          FoodMenuCard(
+            title: 'RECORD',
+            description: '保存済みの食事履歴を確認・編集します。',
+            icon: Icons.history,
+            classic: true,
+            child: const FoodHistoryButton(),
+          ),
+          const SizedBox(height: 8),
+          FoodMenuCard(
+            title: 'FOOD DATABASE',
+            description: '食品・商品情報と栄養データを登録して再利用します。',
+            icon: Icons.storage_outlined,
+            classic: true,
+            child: OperationButton(
+              icon: Icons.storage_outlined,
+              text: 'OPEN',
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const FoodCatalogPage()),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          FoodMenuCard(
+            title: 'SYNC FOOD',
+            description: 'ChatGPTから食事記録を取り込みます。',
+            icon: Icons.sync,
+            classic: true,
+            child: const FoodSyncCard(),
+          ),
+          const SizedBox(height: 8),
+          FoodMenuCard(
+            title: 'COFFEE LAB',
+            description: 'コーヒーの抽出、豆の管理、テイスティング記録。',
+            icon: Icons.coffee_outlined,
+            classic: true,
+            child: _coffeeEntry(context),
+          ),
+        ],
       ),
-      const BaseCampFacilityEntryAction(
-        description: 'ChatGPTから食事記録を取り込みます。',
-        child: FoodSyncCard(),
-      ),
-      BaseCampFacilityEntryAction(
-        description: 'コーヒーの抽出、豆の管理、テイスティング記録。',
-        child: _coffeeEntry(context),
-      ),
-    ],
+    ),
   );
 
   Widget _coffeeEntry(BuildContext context) {
@@ -174,4 +226,141 @@ class _FoodPageState extends State<FoodPage> {
             ),
     );
   }
+}
+
+class _FoodBaseCampEntry extends StatefulWidget {
+  const _FoodBaseCampEntry({required this.coffeeEntry});
+  final Widget coffeeEntry;
+
+  @override
+  State<_FoodBaseCampEntry> createState() => _FoodBaseCampEntryState();
+}
+
+class _FoodBaseCampEntryState extends State<_FoodBaseCampEntry> {
+  static const _key = 'foodFacilityPresentation';
+  bool _illustration = false;
+  bool _loaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    SharedPreferences.getInstance().then((prefs) {
+      if (!mounted) return;
+      setState(() {
+        _illustration = prefs.getBool(_key) ?? false;
+        _loaded = true;
+      });
+    });
+  }
+
+  Future<void> _toggle() async {
+    final next = !_illustration;
+    setState(() => _illustration = next);
+    await (await SharedPreferences.getInstance()).setBool(_key, next);
+  }
+
+  @override
+  Widget build(BuildContext context) => Theme(
+    data: foodFieldTheme(Theme.of(context)),
+    child: Scaffold(
+      backgroundColor: foodFieldBackground,
+      appBar: AppBar(
+        backgroundColor: foodFieldHeader,
+        foregroundColor: const Color(0xffe5dbc2),
+        title: const Text('FOOD'),
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+            child: GestureDetector(
+              onTap: _loaded ? _toggle : null,
+              child: AnimatedCrossFade(
+                duration: const Duration(milliseconds: 200),
+                firstChild: _facilityImage(),
+                secondChild: Container(
+                  decoration: BoxDecoration(
+                    color: foodFieldPanel,
+                    border: Border.all(color: foodFieldBorder),
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  child: const FoodFacilityIllustration(),
+                ),
+                crossFadeState: _illustration
+                    ? CrossFadeState.showSecond
+                    : CrossFadeState.showFirst,
+              ),
+            ),
+          ),
+          ValueListenableBuilder<FoodSummary?>(
+            valueListenable: foodSummaryNotifier,
+            builder: (_, summary, __) => summary == null
+                ? const SizedBox.shrink()
+                : Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: FoodSummaryCard(summary: summary),
+                  ),
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 20),
+              children: [
+                FoodMenuCard(
+                  title: 'FOOD ENTRY',
+                  description: '食品を検索または手入力して、食事を記録します。',
+                  icon: Icons.edit_note,
+                  child: const FoodManualCard(),
+                ),
+                const SizedBox(height: 8),
+                FoodMenuCard(
+                  title: 'RECORD',
+                  description: '保存済みの食事履歴を確認・編集します。',
+                  icon: Icons.history,
+                  child: const FoodHistoryButton(),
+                ),
+                const SizedBox(height: 8),
+                FoodMenuCard(
+                  title: 'FOOD DATABASE',
+                  description: '食品・商品情報と栄養データを登録して再利用します。',
+                  icon: Icons.storage_outlined,
+                  child: OperationButton(
+                    icon: Icons.storage_outlined,
+                    text: 'OPEN',
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const FoodCatalogPage(),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                FoodMenuCard(
+                  title: 'SYNC FOOD',
+                  description: 'ChatGPTから食事記録を取り込みます。',
+                  icon: Icons.sync,
+                  child: const FoodSyncCard(),
+                ),
+                const SizedBox(height: 8),
+                FoodMenuCard(
+                  title: 'COFFEE LAB',
+                  description: 'コーヒーの抽出、豆の管理、テイスティング記録。',
+                  icon: Icons.coffee_outlined,
+                  child: widget.coffeeEntry,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _facilityImage() => ClipRRect(
+    borderRadius: BorderRadius.circular(5),
+    child: AspectRatio(
+      aspectRatio: 336 / 151,
+      child: Image.asset(baseCampFoodEntryAsset, fit: BoxFit.cover),
+    ),
+  );
 }

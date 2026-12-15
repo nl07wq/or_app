@@ -209,69 +209,66 @@ class _FoodEntryPageState extends State<FoodEntryPage> {
 
   @override
   Widget build(BuildContext context) {
-    return BaseCampRetroTerminalScreen(
-      screenKey: 'food-entry',
-      child: PopScope(
-        onPopInvokedWithResult: (didPop, _) {
-          if (didPop) FocusScope.of(context).unfocus();
-        },
-        child: FoodFeatureScaffold(
-          appBar: BaseCampPresentation.isActive(context)
-              ? AppBar(
-                  centerTitle: true,
-                  backgroundColor: BaseCampTerminalPalette.housing,
-                  foregroundColor: const Color(0xffaeb894),
-                  surfaceTintColor: Colors.transparent,
-                  scrolledUnderElevation: 0,
-                  leading: Navigator.canPop(context)
-                      ? const FoodVfdBackButton()
-                      : null,
-                  title: coffeeToolbarTitle(
+    return PopScope(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) FocusScope.of(context).unfocus();
+      },
+      child: FoodFeatureScaffold(
+        appBar: BaseCampPresentation.isActive(context)
+            ? AppBar(
+                centerTitle: true,
+                backgroundColor: BaseCampTerminalPalette.housing,
+                foregroundColor: const Color(0xffaeb894),
+                surfaceTintColor: Colors.transparent,
+                scrolledUnderElevation: 0,
+                leading: Navigator.canPop(context)
+                    ? const FoodVfdBackButton()
+                    : null,
+                title: coffeeToolbarTitle(
+                  context,
+                  baseCampSaveTitle(
                     context,
-                    baseCampSaveTitle(
-                      context,
-                      BaseCampSaveModule.food,
-                      const Text('FOOD ENTRY'),
-                    ),
-                  ),
-                )
-              : foodFeatureAppBar(
-                  title: 'FOOD ENTRY',
-                  leading: Navigator.canPop(context)
-                      ? (PresentationCapabilities.staticAppBarOf(context)
-                            ? const ClassicBackButton()
-                            : const FoodVfdBackButton())
-                      : null,
-                  mode: FoodVfdScaleDisplayMode.entry,
-                ),
-          body: _localDate == null && _dateLoadError == null
-              ? const Center(child: CircularProgressIndicator())
-              : _dateLoadError != null
-              ? const Center(child: Text('Operation Dateを取得できませんでした。'))
-              : Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: SingleChildScrollView(
-                    controller: _scrollController,
-                    child: Column(
-                      children: [
-                        FoodInputForm(
-                          onSave: save,
-                          onSaveWithCatalog: saveWithCatalog,
-                          onSaveWithSources: saveWithSources,
-                          scrollController: _scrollController,
-                        ),
-                        const SizedBox(height: 20),
-                        ValueListenableBuilder(
-                          valueListenable: foodSummaryNotifier,
-                          builder: (context, summary, _) => summary == null
-                              ? const SizedBox.shrink()
-                              : FoodSummaryCard(summary: summary),
-                        ),
-                      ],
-                    ),
+                    BaseCampSaveModule.food,
+                    const Text('FOOD ENTRY'),
                   ),
                 ),
-        ),
+              )
+            : foodFeatureAppBar(
+                title: 'FOOD ENTRY',
+                leading: Navigator.canPop(context)
+                    ? (PresentationCapabilities.staticAppBarOf(context)
+                          ? const ClassicBackButton()
+                          : const FoodVfdBackButton())
+                    : null,
+                mode: FoodVfdScaleDisplayMode.entry,
+              ),
+        body: _localDate == null && _dateLoadError == null
+            ? const Center(child: CircularProgressIndicator())
+            : _dateLoadError != null
+            ? const Center(child: Text('Operation Dateを取得できませんでした。'))
+            : Padding(
+                padding: const EdgeInsets.all(16),
+                child: SingleChildScrollView(
+                  controller: _scrollController,
+                  child: Column(
+                    children: [
+                      FoodInputForm(
+                        onSave: save,
+                        onSaveWithCatalog: saveWithCatalog,
+                        onSaveWithSources: saveWithSources,
+                        scrollController: _scrollController,
+                      ),
+                      const SizedBox(height: 20),
+                      ValueListenableBuilder(
+                        valueListenable: foodSummaryNotifier,
+                        builder: (context, summary, _) => summary == null
+                            ? const SizedBox.shrink()
+                            : FoodSummaryCard(summary: summary),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
       ),
     );
   }
