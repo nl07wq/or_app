@@ -24,6 +24,13 @@ import 'widgets/training_manual_card.dart';
 import 'widgets/training_sync_card.dart';
 import 'training_plan_import_page.dart';
 import 'training_edit_page.dart';
+import 'training_entry_page.dart';
+import 'training_history_page.dart';
+import 'widgets/training_kinetic_scaffold.dart';
+import '../../core/services/daily_state_restore_service.dart';
+import '../../core/state/app_initialization_state.dart';
+import '../../features/report_sync/models/report_sync_envelope.dart';
+import '../../features/report_sync/pages/report_sync_exchange_page.dart';
 import 'training_design.dart';
 
 const _trainingEditDescription = 'トレーニングで使用する種目・器具を登録・編集・管理します。';
@@ -381,90 +388,54 @@ class _TrainingBaseCampEntryState extends State<_TrainingBaseCampEntry> {
       foregroundColor: trainingIndustrialText,
       title: const Text('TRAINING'),
     ),
-    body: LayoutBuilder(
-      builder: (context, constraints) => Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-            child: Semantics(
-              button: true,
-              label: 'TRAINING facility presentation toggle',
-              child: GestureDetector(
-                onTap: _loaded ? _togglePresentation : null,
-                child: AnimatedCrossFade(
-                  duration: const Duration(milliseconds: 180),
-                  firstChild: const TrainingFacilityPlate(),
-                  secondChild: _facilityImage(),
-                  crossFadeState: _showImage
-                      ? CrossFadeState.showSecond
-                      : CrossFadeState.showFirst,
+    body: SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(8, 8, 8, 16),
+        child: TrainingSvgMenu(
+          showFacilityImage: _showImage,
+          onDisplayTap: _loaded ? _togglePresentation : () {},
+          facilityImage: _facilityImage(),
+          onAction: [
+            () => Navigator.push<void>(
+              context,
+              MaterialPageRoute(builder: (_) => const TrainingEntryPage()),
+            ),
+            () => Navigator.push<void>(
+              context,
+              MaterialPageRoute(builder: (_) => const TrainingPlanImportPage()),
+            ),
+            () => Navigator.push<void>(
+              context,
+              MaterialPageRoute(builder: (_) => const TrainingHistoryPage()),
+            ),
+            () => Navigator.push<void>(
+              context,
+              MaterialPageRoute(builder: (_) => const TrainingAnalysisPage()),
+            ),
+            () => Navigator.push<void>(
+              context,
+              MaterialPageRoute(builder: (_) => const TrainingEditPage()),
+            ),
+            () async {
+              if (appInitializationController.value.isReadOnly) return;
+              await Navigator.push<void>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ReportSyncExchangePage(
+                    exchangeType: ReportSyncExchangeType.training,
+                    appBarTitleBuilder: (_) => const TrainingDotMatrixTitle(
+                      title: 'TRAINING REPORT SYNC',
+                    ),
+                    appBarLeadingBuilder: (_) => const TrainingLedBackButton(),
+                    scaffoldBuilder: ({appBar, required body}) =>
+                        TrainingKineticScaffold(appBar: appBar, body: body),
+                  ),
                 ),
-              ),
-            ),
-          ),
-          Expanded(
-            child: SingleChildScrollView(
-              padding: EdgeInsets.fromLTRB(
-                12,
-                4,
-                12,
-                MediaQuery.paddingOf(context).bottom + 20,
-              ),
-              child: TrainingIndustrialMenu(
-                children: [
-                  TrainingIndustrialAction(
-                    title: 'TRAINING ENTRY',
-                    description: '本日のトレーニング内容を記録します。',
-                    child: const TrainingManualCard(),
-                  ),
-                  TrainingIndustrialAction(
-                    title: 'PLAN',
-                    description: '記録をもとに次回のプランを作成します。',
-                    child: OperationButton(
-                      icon: Icons.event_note_outlined,
-                      text: 'PLAN',
-                      onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const TrainingPlanImportPage(),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const TrainingIndustrialAction(
-                    title: 'RECORD',
-                    description: '保存済みの履歴を確認・編集します。',
-                    child: TrainingHistoryButton(),
-                  ),
-                  TrainingIndustrialAction(
-                    title: 'ANALYSIS REPORT',
-                    description: 'トレーニング記録を分析します。',
-                    child: OperationButton(
-                      icon: Icons.analytics_outlined,
-                      text: 'REPORT',
-                      onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const TrainingAnalysisPage(),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const TrainingIndustrialAction(
-                    title: 'TRAINING EDIT',
-                    description: _trainingEditDescription,
-                    child: _TrainingEditButton(),
-                  ),
-                  const TrainingIndustrialAction(
-                    title: 'SYNC TRAINING',
-                    description: 'ChatGPTからトレーニング記録を取り込みます。',
-                    child: TrainingSyncCard(),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
+              );
+              await DailyStateRestoreService.restore(force: true);
+            },
+          ],
+        ),
       ),
     ),
   );

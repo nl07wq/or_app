@@ -241,3 +241,286 @@ class TrainingClassicMenuCard extends StatelessWidget {
     ),
   );
 }
+
+/// Exact vector translation of the approved TRAINING SVG menu source.
+/// The painter owns only static decoration; the six switches remain real
+/// semantic Flutter controls layered over the painted menu rows.
+class TrainingSvgMenu extends StatelessWidget {
+  const TrainingSvgMenu({
+    super.key,
+    required this.onDisplayTap,
+    required this.onAction,
+    required this.showFacilityImage,
+    required this.facilityImage,
+  });
+
+  final VoidCallback onDisplayTap;
+  final List<VoidCallback> onAction;
+  final bool showFacilityImage;
+  final Widget facilityImage;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final width = constraints.maxWidth;
+      final scale = width / 526;
+      final height = 742 * scale;
+      return SizedBox(
+        width: width,
+        height: height,
+        child: Stack(
+          children: [
+            Positioned.fill(child: CustomPaint(painter: _TrainingSvgPainter())),
+            Positioned(
+              left: 37 * scale,
+              top: 99 * scale,
+              width: 452 * scale,
+              height: 192 * scale,
+              child: Semantics(
+                button: true,
+                label: 'TRAINING facility presentation toggle',
+                child: GestureDetector(
+                  onTap: onDisplayTap,
+                  child: AnimatedOpacity(
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 180),
+                    opacity: showFacilityImage ? 1 : 0,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(10 * scale),
+                      child: facilityImage,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            for (var i = 0; i < 6; i++)
+              Positioned(
+                left: 37 * scale,
+                top:
+                    (312 + i * 65) * scale -
+                    ((44 - 56 * scale).clamp(0, 44).toDouble() / 2),
+                width: 452 * scale,
+                height: (56 * scale).clamp(44, double.infinity).toDouble(),
+                child: Semantics(
+                  button: true,
+                  label: _labels[i],
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(
+                      onTap: onAction[i],
+                      splashColor: Colors.white10,
+                      highlightColor: Colors.white.withValues(alpha: .04),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    },
+  );
+
+  static const _labels = <String>[
+    'TRAINING ENTRY',
+    'PLAN',
+    'RECORD',
+    'ANALYSIS REPORT',
+    'TRAINING EDIT',
+    'SYNC TRAINING',
+  ];
+}
+
+class _TrainingSvgPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final scale = size.width / 526;
+    canvas.save();
+    canvas.scale(scale);
+    final p = Paint()..isAntiAlias = true;
+
+    p.color = const Color(0xff242622);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(0, 0, 526, 742),
+        const Radius.circular(24),
+      ),
+      p,
+    );
+    p
+      ..color = const Color(0xff77786e)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(15, 15, 495, 711),
+        const Radius.circular(16),
+      ),
+      p,
+    );
+
+    _drawText(
+      canvas,
+      'TRAINING',
+      const Offset(263, 68),
+      36,
+      const Color(0xffe0ded4),
+      weight: FontWeight.w700,
+      align: TextAlign.center,
+      letterSpacing: 1,
+    );
+
+    p
+      ..style = PaintingStyle.fill
+      ..color = const Color(0xff131613);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(37, 99, 452, 192),
+        const Radius.circular(10),
+      ),
+      p,
+    );
+    p
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..color = const Color(0xff65685e);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(37, 99, 452, 192),
+        const Radius.circular(10),
+      ),
+      p,
+    );
+    p
+      ..style = PaintingStyle.fill
+      ..color = const Color(0xff333630);
+    canvas.drawCircle(const Offset(263, 189), 74, p);
+    p
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 6
+      ..color = const Color(0xff838779);
+    canvas.drawCircle(const Offset(263, 189), 74, p);
+    p
+      ..style = PaintingStyle.fill
+      ..color = const Color(0xff242622);
+    canvas.drawCircle(const Offset(263, 189), 56, p);
+    p
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 10
+      ..color = const Color(0xff51544a);
+    canvas.drawCircle(const Offset(263, 189), 56, p);
+    p
+      ..style = PaintingStyle.fill
+      ..color = const Color(0xff131613);
+    canvas.drawCircle(const Offset(263, 189), 16, p);
+    p
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..color = const Color(0xff838779);
+    canvas.drawCircle(const Offset(263, 189), 16, p);
+    _drawText(
+      canvas,
+      '20 KG',
+      const Offset(263, 164),
+      21,
+      const Color(0xffc7c8be),
+      align: TextAlign.center,
+    );
+
+    p
+      ..style = PaintingStyle.fill
+      ..color = const Color(0xffbca16b);
+    for (var i = 0; i < 12; i++) {
+      final x = 47 + 37 * i;
+      final path = Path()
+        ..moveTo(x.toDouble(), 281)
+        ..lineTo(x + 12, 265)
+        ..lineTo(x + 28, 265)
+        ..lineTo(x + 16, 281)
+        ..close();
+      canvas.drawPath(path, p);
+    }
+
+    const titles = [
+      'TRAINING ENTRY',
+      'PLAN',
+      'RECORD',
+      'ANALYSIS REPORT',
+      'TRAINING EDIT',
+      'SYNC TRAINING',
+    ];
+    for (var i = 0; i < titles.length; i++) {
+      final y = 312 + i * 65.0;
+      p
+        ..color = i == 0 ? const Color(0xff504939) : const Color(0xff333630)
+        ..style = PaintingStyle.fill;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(37, y, 452, 56),
+          const Radius.circular(6),
+        ),
+        p,
+      );
+      p
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3
+        ..color = i == 0 ? const Color(0xffbca16b) : const Color(0xff65685e);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(37, y, 452, 56),
+          const Radius.circular(6),
+        ),
+        p,
+      );
+      p
+        ..style = PaintingStyle.fill
+        ..color = i == 0 ? const Color(0xffe6b76a) : const Color(0xff838779);
+      canvas.drawRect(Rect.fromLTWH(55, y + 15, 10, 25), p);
+      _drawText(
+        canvas,
+        titles[i],
+        Offset(87, y + 37),
+        24,
+        const Color(0xffe0ded4),
+        weight: FontWeight.w700,
+        letterSpacing: .6,
+      );
+    }
+    canvas.restore();
+  }
+
+  void _drawText(
+    Canvas canvas,
+    String value,
+    Offset centerOrBaseline,
+    double fontSize,
+    Color color, {
+    FontWeight weight = FontWeight.normal,
+    TextAlign align = TextAlign.left,
+    double letterSpacing = 0,
+  }) {
+    final tp = TextPainter(
+      text: TextSpan(
+        text: value,
+        style: TextStyle(
+          color: color,
+          fontSize: fontSize,
+          fontWeight: weight,
+          letterSpacing: letterSpacing,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      textAlign: align,
+    )..layout();
+    final offset = align == TextAlign.center
+        ? Offset(
+            centerOrBaseline.dx - tp.width / 2,
+            centerOrBaseline.dy - tp.height,
+          )
+        : Offset(centerOrBaseline.dx, centerOrBaseline.dy - tp.height);
+    tp.paint(canvas, offset);
+  }
+
+  @override
+  bool shouldRepaint(covariant _TrainingSvgPainter oldDelegate) => false;
+}
