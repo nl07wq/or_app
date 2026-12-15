@@ -2687,10 +2687,13 @@ class _FoodInputFormState extends State<FoodInputForm> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const SectionHeader(
-              icon: Icons.tune_outlined,
-              title: 'RECIPE CONFIRM / ADJUST',
-            ),
+            if (isFoodSupply(context))
+              const FoodSupplyStrip('RECIPE CONFIRM / ADJUST')
+            else
+              const SectionHeader(
+                icon: Icons.tune_outlined,
+                title: 'RECIPE CONFIRM / ADJUST',
+              ),
             AppSpacing.gapSM,
             Text(recipe.name, style: Theme.of(context).textTheme.titleMedium),
             if (isFoodSupply(context) &&
@@ -2807,10 +2810,13 @@ class _FoodInputFormState extends State<FoodInputForm> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SectionHeader(
-            icon: Icons.fact_check_outlined,
-            title: 'CONFIRM QUANTITY',
-          ),
+          if (isFoodSupply(context))
+            const FoodSupplyStrip('CONFIRM QUANTITY')
+          else
+            const SectionHeader(
+              icon: Icons.fact_check_outlined,
+              title: 'CONFIRM QUANTITY',
+            ),
           AppSpacing.gapSM,
           Text(
             _pendingName(pending),
@@ -2984,10 +2990,13 @@ class _FoodInputFormState extends State<FoodInputForm> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SectionHeader(
-            icon: Icons.edit_outlined,
-            title: 'EDIT MEAL ITEM',
-          ),
+          if (isFoodSupply(context))
+            const FoodSupplyStrip('EDIT MEAL ITEM')
+          else
+            const SectionHeader(
+              icon: Icons.edit_outlined,
+              title: 'EDIT MEAL ITEM',
+            ),
           AppSpacing.gapSM,
           Text(item.name, style: Theme.of(context).textTheme.titleMedium),
           Text(
@@ -3006,10 +3015,13 @@ class _FoodInputFormState extends State<FoodInputForm> {
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             )
           else if (isRecipe) ...[
-            const SectionHeader(
-              icon: Icons.tune_outlined,
-              title: 'RECIPE CONFIRM / ADJUST',
-            ),
+            if (isFoodSupply(context))
+              const FoodSupplyStrip('RECIPE CONFIRM / ADJUST')
+            else
+              const SectionHeader(
+                icon: Icons.tune_outlined,
+                title: 'RECIPE CONFIRM / ADJUST',
+              ),
             AppSpacing.gapSM,
             _recipeIngredientAdjustmentList(
               ingredients: _mealItemRecipeIngredients,
@@ -3146,10 +3158,13 @@ class _FoodInputFormState extends State<FoodInputForm> {
         if (supply) const SizedBox(height: 10) else AppSpacing.gapXL,
 
         if (isWaterEntry) ...[
-          const SectionHeader(
-            icon: Icons.water_drop_outlined,
-            title: 'Water Entry',
-          ),
+          if (supply)
+            const FoodSupplyStrip('WATER ENTRY')
+          else
+            const SectionHeader(
+              icon: Icons.water_drop_outlined,
+              title: 'Water Entry',
+            ),
 
           AppSpacing.gapMD,
 
