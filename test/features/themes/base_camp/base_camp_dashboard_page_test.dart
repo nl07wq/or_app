@@ -267,21 +267,21 @@ void main() {
       find.byType(OperationAmbientAnimation),
     );
     expect(waveform.showStatusLabel, isFalse);
-    expect(
-      find.byKey(const ValueKey('base-camp-industrial-lcd')),
-      findsOneWidget,
-    );
     final grain = find.byKey(const ValueKey('base-camp-lcd-grain'));
-    expect(grain, findsOneWidget);
-    expect(
-      find.ancestor(
-        of: grain,
-        matching: find.byKey(const ValueKey('base-camp-industrial-lcd')),
-      ),
-      findsOneWidget,
-    );
-    final grainPaint = tester.widget<CustomPaint>(grain);
-    expect(grainPaint.painter, isA<BaseCampLcdGrainPainter>());
+    expect(grain, findsNWidgets(6));
+    for (final element in grain.evaluate()) {
+      final grid = find.byElementPredicate((candidate) => candidate == element);
+      expect(
+        find.ancestor(
+          of: grid,
+          matching: find.byKey(const ValueKey('base-camp-compact-lcd-face')),
+        ),
+        findsOneWidget,
+      );
+      final painter =
+          tester.widget<CustomPaint>(grid).painter! as BaseCampLcdGrainPainter;
+      expect(painter.strokeWidth, .4);
+    }
     expect(BaseCampLcdGrainPainter.pitch, 4);
     expect(BaseCampLcdGrainPainter.opacity, .08);
     for (final surface in const ['clock', 'ecg', 'soldier']) {
@@ -2002,11 +2002,11 @@ void main() {
       find.byKey(const ValueKey('base-camp-schedule-time-display')),
     );
     final time = tester.widget<Text>(find.text('09:30'));
-    expect(timeDisplay.color, const Color(0xff788a66));
-    expect(time.style?.color, const Color(0xff273326));
-    expect(baseCampScheduleTimeBackground(true), const Color(0xff273326));
-    expect(baseCampScheduleTimeTextColor(false), const Color(0xff273326));
-    expect(baseCampScheduleTimeTextColor(true), const Color(0xffaeb894));
+    expect(timeDisplay.color, const Color(0xff93a485));
+    expect(time.style?.color, const Color(0xff273a23));
+    expect(baseCampScheduleTimeBackground(true), const Color(0xff142317));
+    expect(baseCampScheduleTimeTextColor(false), const Color(0xff273a23));
+    expect(baseCampScheduleTimeTextColor(true), const Color(0xffc0dba9));
     expect(tester.takeException(), isNull);
   });
 
@@ -2276,6 +2276,85 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('compact LCDs isolate polarity and retain mobile geometry', (
+    tester,
+  ) async {
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    for (final width in [320.0, 390.0]) {
+      await tester.binding.setSurfaceSize(Size(width, 844));
+      await tester.pumpWidget(const SizedBox());
+      DeviceSettingsController.instance.update(
+        DeviceSettingsController.instance.value.copyWith(
+          baseCampLcdNegative: false,
+        ),
+      );
+      await tester.pumpWidget(const MaterialApp(home: BaseCampDashboardPage()));
+      await tester.pump(const Duration(milliseconds: 300));
+      final pages = find.byKey(const ValueKey('base-camp-terminal-pages'));
+      final map = find.byKey(const ValueKey('base-camp-map'));
+      final chassis = find.byKey(const ValueKey('base-camp-tactical-terminal'));
+      final originalMap = tester.getRect(map);
+      final originalChassis = tester.getRect(chassis);
+      const counts = {
+        'progress': 6,
+        'morning': 5,
+        'sustainment': 5,
+        'command': 2,
+      };
+      for (final entry in counts.entries) {
+        final page = find.byKey(
+          ValueKey('base-camp-terminal-page-${entry.key}'),
+        );
+        Finder within(String key) =>
+            find.descendant(of: page, matching: find.byKey(ValueKey(key)));
+        final housing = within('base-camp-compact-housing');
+        final faces = within('base-camp-compact-lcd-face');
+        final grids = within('base-camp-lcd-grain');
+        List<Rect> bounds(Finder finder) => [
+          for (final element in finder.evaluate())
+            tester.getRect(
+              find.byElementPredicate((widget) => widget == element),
+            ),
+        ];
+        expect(faces, findsNWidgets(entry.value));
+        expect(grids, findsNWidgets(entry.value));
+        final cardRects = bounds(faces);
+        final gridRects = bounds(grids);
+        expect(gridRects, cardRects.map((rect) => rect.deflate(1)).toList());
+        for (final negative in [false, true]) {
+          expect(
+            (tester.widget<DecoratedBox>(housing).decoration as BoxDecoration)
+                .color,
+            const Color(0xff515a45),
+          );
+          for (final face in tester.widgetList<DecoratedBox>(faces)) {
+            final decoration = face.decoration as BoxDecoration;
+            expect(
+              decoration.color,
+              negative ? const Color(0xff243324) : const Color(0xffb0bc9e),
+            );
+            expect(
+              (decoration.border! as Border).top.color,
+              negative ? const Color(0xff35442d) : const Color(0xff78896c),
+            );
+          }
+          expect(bounds(faces), cardRects);
+          expect(tester.getRect(map), originalMap);
+          expect(tester.getRect(chassis), originalChassis);
+          await tester.tap(
+            find.byKey(const ValueKey('base-camp-lcd-polarity-switch')),
+          );
+          await tester.pump();
+        }
+        if (entry.key != 'command') {
+          await tester.drag(pages, Offset(-width + 65, 0));
+          await tester.pump(const Duration(milliseconds: 300));
+        }
+      }
+      expect(tester.takeException(), isNull);
+    }
+  });
+
   testWidgets('terminal polarity updates the LCD immediately', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: BaseCampDashboardPage()));
     await tester.pump(const Duration(milliseconds: 100));
@@ -2313,7 +2392,7 @@ void main() {
     final command = tester.widget<Text>(
       find.byKey(const ValueKey('base-camp-command-intent')),
     );
-    expect(command.style?.color, const Color(0xff273326));
+    expect(command.style?.color, const Color(0xff273a23));
     final selectedBefore = indicators.indexWhere(
       (indicator) =>
           (tester.widget<AnimatedContainer>(indicator).decoration!
@@ -2335,7 +2414,7 @@ void main() {
           .widget<Text>(find.byKey(const ValueKey('base-camp-command-intent')))
           .style
           ?.color,
-      const Color(0xffaeb894),
+      const Color(0xffc0dba9),
     );
     expect(
       indicators.indexWhere(

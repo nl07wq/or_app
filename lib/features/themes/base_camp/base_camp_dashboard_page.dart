@@ -1950,58 +1950,29 @@ class _DotMatrixClockPainter extends CustomPainter {
       oldDelegate.text != text || oldDelegate.changedDigits != changedDigits;
 }
 
-class _IndustrialLcdPanel extends StatelessWidget {
-  const _IndustrialLcdPanel({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final negative = _BaseCampLcdMode.of(context);
-    return DecoratedBox(
-      key: const ValueKey('base-camp-industrial-lcd'),
-      decoration: BoxDecoration(
-        color: negative ? _LcdPalette.darkest : _LcdPalette.light,
-        border: Border.all(color: _LcdPalette.mid),
-        borderRadius: BorderRadius.circular(7),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(6),
-        child: Stack(
-          fit: StackFit.passthrough,
-          children: [
-            child,
-            Positioned.fill(
-              child: IgnorePointer(
-                child: CustomPaint(
-                  key: const ValueKey('base-camp-lcd-grain'),
-                  painter: BaseCampLcdGrainPainter(negative: negative),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class BaseCampLcdGrainPainter extends CustomPainter {
-  const BaseCampLcdGrainPainter({required this.negative, this.alpha = opacity});
+  const BaseCampLcdGrainPainter({
+    required this.negative,
+    this.alpha = opacity,
+    this.lineColor,
+    this.strokeWidth = .7,
+  });
 
   static const double pitch = 4;
   static const double opacity = .08;
 
   final bool negative;
   final double alpha;
+  final Color? lineColor;
+  final double strokeWidth;
 
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = (negative ? _LcdPalette.light : _LcdPalette.darkest).withValues(
-        alpha: alpha,
-      )
-      ..strokeWidth = .7;
+      ..color =
+          (lineColor ?? (negative ? _LcdPalette.light : _LcdPalette.darkest))
+              .withValues(alpha: alpha)
+      ..strokeWidth = strokeWidth;
     for (double x = pitch; x < size.width; x += pitch) {
       canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
     }
@@ -2012,7 +1983,76 @@ class BaseCampLcdGrainPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant BaseCampLcdGrainPainter oldDelegate) =>
-      oldDelegate.negative != negative || oldDelegate.alpha != alpha;
+      oldDelegate.negative != negative ||
+      oldDelegate.alpha != alpha ||
+      oldDelegate.lineColor != lineColor ||
+      oldDelegate.strokeWidth != strokeWidth;
+}
+
+class _CompactLcdCard extends StatelessWidget {
+  const _CompactLcdCard({
+    super.key,
+    required this.padding,
+    required this.child,
+  });
+
+  final EdgeInsets padding;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: _CompactHousing.bezel,
+      borderRadius: BorderRadius.circular(3),
+    ),
+    child: Stack(
+      children: [
+        Positioned.fill(
+          left: 1,
+          top: 1,
+          right: 1,
+          bottom: 1,
+          child: RepaintBoundary(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(2),
+              child: DecoratedBox(
+                key: const ValueKey('base-camp-compact-lcd-face'),
+                decoration: BoxDecoration(
+                  color: _LcdColors.panel(context),
+                  border: Border.all(color: _LcdColors.border(context)),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(1),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(1),
+                    child: CustomPaint(
+                      key: const ValueKey('base-camp-lcd-grain'),
+                      painter: BaseCampLcdGrainPainter(
+                        negative: _BaseCampLcdMode.of(context),
+                        lineColor: _LcdColors.grid(context),
+                        strokeWidth: .4,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        Padding(padding: padding, child: child),
+      ],
+    ),
+  );
+}
+
+abstract final class _CompactHousing {
+  static const face = Color(0xff515a45);
+  static const border = Color(0xff929c7f);
+  static const bezel = Color(0xff333e2c);
+  static const title = Color(0xffe0e2cb);
+  static const subtitle = Color(0xffb4bda1);
+  static const expand = Color(0xffd0d7bd);
 }
 
 class _TerminalInformationPage extends StatelessWidget {
@@ -2038,7 +2078,13 @@ class _TerminalInformationPage extends StatelessWidget {
         key: ValueKey('base-camp-terminal-page-${page.name}'),
         onTap: onTap,
         borderRadius: BorderRadius.circular(7),
-        child: _IndustrialLcdPanel(
+        child: DecoratedBox(
+          key: const ValueKey('base-camp-compact-housing'),
+          decoration: BoxDecoration(
+            color: _CompactHousing.face,
+            border: Border.all(color: _CompactHousing.border),
+            borderRadius: BorderRadius.circular(7),
+          ),
           child: Padding(
             padding: const EdgeInsets.all(6),
             child: Column(
@@ -2050,7 +2096,7 @@ class _TerminalInformationPage extends StatelessWidget {
                       child: Text(
                         title,
                         style: TextStyle(
-                          color: _LcdColors.ink(context),
+                          color: _CompactHousing.title,
                           fontSize: 11,
                           fontWeight: FontWeight.w900,
                           letterSpacing: .9,
@@ -2060,7 +2106,7 @@ class _TerminalInformationPage extends StatelessWidget {
                     Icon(
                       Icons.open_in_full,
                       size: 12,
-                      color: _LcdColors.ink(context),
+                      color: _CompactHousing.expand,
                     ),
                   ],
                 ),
@@ -2069,7 +2115,7 @@ class _TerminalInformationPage extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: _LcdColors.auxiliary(context),
+                    color: _CompactHousing.subtitle,
                     fontSize: 7,
                     letterSpacing: .65,
                   ),
@@ -2323,53 +2369,72 @@ class _CommandPreviewState extends State<_CommandPreview> {
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: constraints.maxHeight),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('COMMAND', style: _commandLcdLabelStyle(context)),
-              const SizedBox(height: 3),
-              Text(
-                intent,
-                key: const ValueKey('base-camp-command-intent'),
-                maxLines: null,
-                overflow: TextOverflow.visible,
-                // COMMAND content participates in LCD polarity exactly like
-                // the other readouts.  No inherited alpha or fixed light
-                // colour is allowed to wash out Japanese or English text.
-                style: TextStyle(color: _LcdColors.ink(context), fontSize: 11),
-              ),
-              const SizedBox(height: 8),
-              const Divider(color: _LcdPalette.mid, height: 1),
-              const SizedBox(height: 6),
-              Text('SCHEDULE', style: _commandLcdLabelStyle(context)),
-              const SizedBox(height: 3),
-              if (ordered.isEmpty)
-                Text(
-                  'NO SCHEDULED ITEMS',
-                  style: TextStyle(
-                    color: _LcdColors.ink(context),
-                    fontSize: 10,
-                  ),
-                )
-              else
-                for (final entry in visible)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 3),
-                    child: BaseCampTacticalScheduleRow(
-                      number: ordered.indexOf(entry) + 1,
-                      time: _scheduleTimeLabel(entry),
-                      title: entry.record.title,
-                      active: ordered.indexOf(entry) == nextTimedIndex,
+              _CompactLcdCard(
+                key: const ValueKey('base-camp-compact-command-lcd'),
+                padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('COMMAND', style: _commandLcdLabelStyle(context)),
+                    const SizedBox(height: 3),
+                    Text(
+                      intent,
+                      key: const ValueKey('base-camp-command-intent'),
+                      maxLines: null,
+                      overflow: TextOverflow.visible,
+                      // COMMAND content participates in LCD polarity exactly like
+                      // the other readouts.  No inherited alpha or fixed light
+                      // colour is allowed to wash out Japanese or English text.
+                      style: TextStyle(
+                        color: _LcdColors.ink(context),
+                        fontSize: 11,
+                      ),
                     ),
-                  ),
-              if (ordered.length > visible.length) _expandButton(),
-              if (_expanded && ordered.length > 3)
-                TextButton(
-                  style: TextButton.styleFrom(
-                    foregroundColor: _LcdColors.ink(context),
-                  ),
-                  onPressed: () => setState(() => _expanded = false),
-                  child: const Text('COLLAPSE'),
+                  ],
                 ),
+              ),
+              const SizedBox(height: 11),
+              _CompactLcdCard(
+                key: const ValueKey('base-camp-compact-schedule-lcd'),
+                padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text('SCHEDULE', style: _commandLcdLabelStyle(context)),
+                    const SizedBox(height: 3),
+                    if (ordered.isEmpty)
+                      Text(
+                        'NO SCHEDULED ITEMS',
+                        style: TextStyle(
+                          color: _LcdColors.ink(context),
+                          fontSize: 10,
+                        ),
+                      )
+                    else
+                      for (final entry in visible)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 3),
+                          child: BaseCampTacticalScheduleRow(
+                            number: ordered.indexOf(entry) + 1,
+                            time: _scheduleTimeLabel(entry),
+                            title: entry.record.title,
+                            active: ordered.indexOf(entry) == nextTimedIndex,
+                          ),
+                        ),
+                    if (ordered.length > visible.length) _expandButton(),
+                    if (_expanded && ordered.length > 3)
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          foregroundColor: _LcdColors.ink(context),
+                        ),
+                        onPressed: () => setState(() => _expanded = false),
+                        child: const Text('COLLAPSE'),
+                      ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),
@@ -2409,7 +2474,7 @@ class BaseCampTacticalScheduleRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 4),
       decoration: BoxDecoration(
         color: _LcdColors.field(context),
-        border: Border.all(color: _LcdPalette.mid),
+        border: Border.all(color: _LcdColors.border(context)),
       ),
       child: Row(
         children: [
@@ -2424,7 +2489,7 @@ class BaseCampTacticalScheduleRow extends StatelessWidget {
                   ? _LcdColors.ink(context)
                   : _LcdColors.auxiliary(context),
               shape: BoxShape.circle,
-              border: Border.all(color: _LcdPalette.mid),
+              border: Border.all(color: _LcdColors.border(context)),
               boxShadow: active
                   ? [BoxShadow(color: _LcdColors.ink(context), blurRadius: 2)]
                   : null,
@@ -2474,11 +2539,11 @@ class BaseCampTacticalScheduleRow extends StatelessWidget {
 
 @visibleForTesting
 Color baseCampScheduleTimeBackground(bool negative) =>
-    negative ? _LcdPalette.darkest : const Color(0xff788a66);
+    negative ? _LcdColors.inverseField : _LcdColors.normalField;
 
 @visibleForTesting
 Color baseCampScheduleTimeTextColor(bool negative) =>
-    negative ? _LcdPalette.light : _LcdPalette.darkest;
+    negative ? _LcdColors.inverseInk : _LcdColors.normalInk;
 
 String _scheduleTimeLabel(DashboardPlanInformationEntry entry) {
   if (!entry.isTimed || entry.record.startTime == null) return 'ALL';
@@ -2546,17 +2611,11 @@ class _LcdProgressCard extends StatelessWidget {
     color: Colors.transparent,
     child: InkWell(
       onTap: onTap,
-      child: Container(
+      child: _CompactLcdCard(
         key: const ValueKey('base-camp-instrument-panel'),
-        height: _InstrumentGeometry.panelHeight,
         padding: const EdgeInsets.symmetric(
-          horizontal: _InstrumentGeometry.outerHorizontalPadding,
-          vertical: _InstrumentGeometry.outerVerticalPadding,
-        ),
-        decoration: BoxDecoration(
-          color: _LcdColors.panel(context),
-          border: Border.all(color: _LcdPalette.mid),
-          borderRadius: BorderRadius.circular(2),
+          horizontal: _InstrumentGeometry.outerHorizontalPadding + 1,
+          vertical: _InstrumentGeometry.outerVerticalPadding + 1,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -2635,7 +2694,7 @@ class BaseCampProgressStatusLine extends StatelessWidget {
             ),
             decoration: BoxDecoration(
               color: _LcdColors.field(context),
-              border: Border.all(color: _LcdPalette.mid),
+              border: Border.all(color: _LcdColors.border(context)),
               borderRadius: BorderRadius.circular(3),
             ),
             child: LayoutBuilder(
@@ -2734,17 +2793,11 @@ class _Metric extends StatelessWidget {
   final bool singleLine;
   final BaseCampReadoutProfile profile;
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => _CompactLcdCard(
     key: const ValueKey('base-camp-instrument-panel'),
-    height: _InstrumentGeometry.panelHeight,
     padding: const EdgeInsets.symmetric(
-      horizontal: _InstrumentGeometry.outerHorizontalPadding,
-      vertical: _InstrumentGeometry.outerVerticalPadding,
-    ),
-    decoration: BoxDecoration(
-      color: _LcdColors.panel(context),
-      border: Border.all(color: _LcdPalette.mid),
-      borderRadius: BorderRadius.circular(2),
+      horizontal: _InstrumentGeometry.outerHorizontalPadding + 1,
+      vertical: _InstrumentGeometry.outerVerticalPadding + 1,
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2817,7 +2870,7 @@ class BaseCampResponsiveReadout extends StatelessWidget {
     ),
     decoration: BoxDecoration(
       color: _LcdColors.field(context),
-      border: Border.all(color: _LcdPalette.mid),
+      border: Border.all(color: _LcdColors.border(context)),
       borderRadius: BorderRadius.circular(3),
     ),
     child: LayoutBuilder(
@@ -3227,7 +3280,7 @@ const _lcdLabelStyle = TextStyle(
 );
 
 TextStyle _commandLcdLabelStyle(BuildContext context) =>
-    _lcdLabelStyle.copyWith(color: _LcdColors.ink(context));
+    _lcdLabelStyle.copyWith(color: _LcdColors.auxiliary(context));
 
 class _BaseCampLcdMode extends InheritedWidget {
   const _BaseCampLcdMode({required this.negative, required super.child});
@@ -3245,20 +3298,28 @@ class _BaseCampLcdMode extends InheritedWidget {
 }
 
 abstract final class _LcdColors {
+  static const normalField = Color(0xff93a485);
+  static const inverseField = Color(0xff142317);
+  static const normalInk = Color(0xff273a23);
+  static const inverseInk = Color(0xffc0dba9);
+
   static bool _negative(BuildContext context) => _BaseCampLcdMode.of(context);
   static Color panel(BuildContext context) =>
-      _negative(context) ? _LcdPalette.darkest : _LcdPalette.light;
+      _negative(context) ? const Color(0xff243324) : const Color(0xffb0bc9e);
+  static Color border(BuildContext context) =>
+      _negative(context) ? const Color(0xff35442d) : const Color(0xff78896c);
   static Color field(BuildContext context) =>
-      _negative(context) ? _LcdPalette.dark : _LcdPalette.mid;
+      _negative(context) ? inverseField : normalField;
   static Color ink(BuildContext context) =>
-      _negative(context) ? _LcdPalette.light : _LcdPalette.darkest;
+      _negative(context) ? inverseInk : normalInk;
   static Color auxiliary(BuildContext context) =>
-      _negative(context) ? _LcdPalette.mid : _LcdPalette.dark;
+      _negative(context) ? const Color(0xff94ac82) : const Color(0xff46583c);
+  static Color grid(BuildContext context) =>
+      _negative(context) ? const Color(0xffa9c78e) : const Color(0xff37492d);
 }
 
 abstract final class _LcdPalette {
   static const darkest = Color(0xff273326);
-  static const dark = Color(0xff485c3f);
   static const mid = Color(0xff8d9d79);
   static const light = Color(0xffaeb894);
 }
