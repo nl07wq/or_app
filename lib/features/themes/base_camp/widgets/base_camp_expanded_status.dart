@@ -9,11 +9,13 @@ import 'base_camp_access_key.dart';
 import 'base_camp_expanded_terminal.dart';
 
 const _appBar = 47.0;
-const _verticalTop = 233.0;
+const _bodyLcdHeight = 47 * .68;
+const _bodyHeightReduction = 47 - _bodyLcdHeight;
+const _verticalTop = 233 - _bodyHeightReduction;
 const _verticalHeight = 204.0;
 const _legendExpansion = 10.0;
 const _statusMountBottom = 586.0;
-const _subtotalDivider = 568 + _legendExpansion;
+const _subtotalDivider = 568 + _legendExpansion - _bodyHeightReduction;
 const _subtotalBaselineOffset = 14.0;
 const _mountBottomPadding = 12.0;
 const _housingBottomMargin = 23.0;
@@ -21,7 +23,8 @@ const _housingStrokeOutset = 1.0;
 const _gaugeLcd = Rect.fromLTWH(6, 152, 82, 24);
 const _gaugeLcdInner = Rect.fromLTWH(8, 154, 78, 20);
 final _gaugeValueBounds = _gaugeLcdInner.deflate(3);
-const _energyTop = 458 + _legendExpansion;
+const _energyTop = 458 + _legendExpansion - _bodyHeightReduction;
+const _legendBaseline = 557 + _legendExpansion - _bodyHeightReduction;
 const _sweep = Duration(milliseconds: 400);
 const _material = Color(0xff252e20);
 const _secondaryMaterial = Color(0xff2b3424);
@@ -123,6 +126,9 @@ class _BaseCampExpandedStatusState extends State<BaseCampExpandedStatus>
   );
   late final _energyClock = AnimationController(vsync: this, duration: _sweep);
   late final _gaugeTicks = Listenable.merge(_gauges.map((g) => g.clock));
+  late _EnergyLegend _legend;
+  (double?, double?)? _bodyValues;
+  late List<_BodyReading> _bodyReadings;
   _Energy _energyFrom = (weight: null, work: null, exercise: null, total: null);
   _Energy _energyTo = (weight: null, work: null, exercise: null, total: null);
   bool _openingEnergy = false;
@@ -188,6 +194,15 @@ class _BaseCampExpandedStatusState extends State<BaseCampExpandedStatus>
       exercise: targets?.exerciseKcal,
       total: targets?.estimatedTotalBurnKcal,
     );
+    if (!_initialized || next != _energyTo) {
+      _legend = _EnergyLegend([next.weight, next.work, next.exercise]);
+    }
+    final measures = targets?.currentFormalStatus;
+    final body = (measures?.weight, measures?.bodyFat);
+    if (body != _bodyValues) {
+      _bodyValues = body;
+      _bodyReadings = [_BodyReading(body.$1, 'kg'), _BodyReading(body.$2, '%')];
+    }
     if (!animate) {
       _energyFrom = _energyTo = next;
       _openingEnergy = false;
@@ -228,14 +243,7 @@ class _BaseCampExpandedStatusState extends State<BaseCampExpandedStatus>
         : BaseCampInstrumentPalette.light;
     final targets = widget.targets;
     final measures = targets?.currentFormalStatus;
-    final components = [_energyTo.weight, _energyTo.work, _energyTo.exercise];
-    final shown = [
-      for (var i = 0; i < components.length; i++)
-        if (components[i] != 0) i,
-    ];
-    final secondLegendRow = shown.length > 2 ? 14.0 : 0.0;
-    final subtotalBaseline =
-        _subtotalDivider + secondLegendRow + _subtotalBaselineOffset;
+    final subtotalBaseline = _legend.subtotalY + _subtotalBaselineOffset;
     final mountBottom = subtotalBaseline + _mountBottomPadding;
     final extra = mountBottom - _statusMountBottom;
     final housingHeight =
@@ -246,7 +254,7 @@ class _BaseCampExpandedStatusState extends State<BaseCampExpandedStatus>
       'SLEEP ${_duration(_gauges[0].target)}',
       'WORK ${_duration(_gauges[1].target)}',
       'FOOT PAIN ${_level(_gauges[2].target)}',
-      for (final i in shown) '${_energyNames[i]} ${_kcal(components[i])}',
+      for (final item in _legend.items) item.label.replaceFirst(' +', ' '),
       'BASE BURN ${_kcal(targets?.estimatedBaseBurnKcal)}',
       'EST. TOTAL BURN ${_kcal(_energyTo.total)}',
     ];
@@ -268,9 +276,8 @@ class _BaseCampExpandedStatusState extends State<BaseCampExpandedStatus>
                           scale,
                           extra,
                           palette,
-                          measures?.weight,
-                          measures?.bodyFat,
-                          components,
+                          _bodyReadings,
+                          _legend,
                           targets?.estimatedBaseBurnKcal,
                         ),
                       ),
@@ -388,15 +395,15 @@ class _StatusShell extends CustomPainter {
     this.scale,
     this.extra,
     this.palette,
-    this.weight,
-    this.fat,
-    this.components,
+    this.bodyReadings,
+    this.legend,
     this.baseBurn,
   );
   final double scale, extra;
   final BaseCampInstrumentPalette palette;
-  final double? weight, fat, baseBurn;
-  final List<double?> components;
+  final double? baseBurn;
+  final List<_BodyReading> bodyReadings;
+  final _EnergyLegend legend;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -439,7 +446,7 @@ class _StatusShell extends CustomPainter {
       canvas.translate(35 + 148.0 * i, 141);
       instrumentBox(
         canvas,
-        const Rect.fromLTWH(0, 0, 142, 78),
+        const Rect.fromLTWH(0, 0, 142, 78 - _bodyHeightReduction),
         4,
         _secondaryMaterial,
         _border,
@@ -448,52 +455,26 @@ class _StatusShell extends CustomPainter {
       instrumentText(canvas, i == 0 ? 'WEIGHT' : 'BODY FAT', 9, 16, 11, _label);
       paintInstrumentLcd(
         canvas,
-        const Rect.fromLTWH(6, 23, 130, 47),
+        const Rect.fromLTWH(6, 23, 130, _bodyLcdHeight),
         palette,
         border: _lcdRim,
         strokeWidth: 3,
         radius: 3,
-        gridInset: const Rect.fromLTWH(8, 25, 126, 43),
+        gridInset: const Rect.fromLTWH(8, 25, 126, _bodyLcdHeight - 4),
       );
-      final value = i == 0 ? weight : fat;
-      final unit = i == 0 ? 'kg' : '%';
-      _reading(canvas, _fixed(value), unit, 15, 48, 25, palette.ink, 109);
-      if (value == null) {
-        instrumentText(canvas, 'NO DATA', 15, 61, 8, palette.muted);
-      }
+      bodyReadings[i].paint(canvas, palette);
       canvas.restore();
     }
     instrumentText(
       canvas,
       'ENERGY OUTPUT',
       35,
-      447 + _legendExpansion,
+      447 + _legendExpansion - _bodyHeightReduction,
       11,
       _heading,
     );
-    var slot = 0;
-    for (var i = 0; i < components.length; i++) {
-      final value = components[i];
-      if (value == 0) continue;
-      final x = slot.isEven ? 35.0 : 190.0;
-      final y = 550 + _legendExpansion + 14.0 * (slot ~/ 2);
-      canvas.drawRect(
-        Rect.fromLTWH(x, y, 7, 7),
-        Paint()..color = _energyColors[i],
-      );
-      final sign = i > 0 && value != null ? '+' : '';
-      instrumentText(
-        canvas,
-        '${_energyNames[i]} $sign${_kcal(value)}',
-        x + 12,
-        y + 7,
-        9,
-        _label,
-        fit: slot.isEven ? 138 : 123,
-      );
-      slot++;
-    }
-    final subtotalY = _subtotalDivider + (slot > 2 ? 14 : 0);
+    legend.paint(canvas);
+    final subtotalY = legend.subtotalY;
     canvas.drawLine(
       Offset(35, subtotalY),
       Offset(325, subtotalY),
@@ -525,10 +506,178 @@ class _StatusShell extends CustomPainter {
       scale != oldDelegate.scale ||
       extra != oldDelegate.extra ||
       palette != oldDelegate.palette ||
-      weight != oldDelegate.weight ||
-      fat != oldDelegate.fat ||
+      bodyReadings[0].value != oldDelegate.bodyReadings[0].value ||
+      bodyReadings[1].value != oldDelegate.bodyReadings[1].value ||
       baseBurn != oldDelegate.baseBurn ||
-      !listEquals(components, oldDelegate.components);
+      !listEquals(legend.items, oldDelegate.legend.items);
+}
+
+// Visible bounds from the bundled Press Start 2P glyf and hmtx tables.
+// The advance is 1000 font units. These bounds are relative to the alphabetic
+// baseline used by instrumentText, excluding the font's empty line-box space.
+Rect _bodyGlyph(String digit) => switch (digit) {
+  '1' => const Rect.fromLTRB(.125, -1, .875, -.125),
+  '.' => const Rect.fromLTRB(.25, -.375, .5, -.125),
+  '-' => const Rect.fromLTRB(.125, -.625, .875, -.5),
+  'g' => const Rect.fromLTRB(0, -.75, .875, 0),
+  _ => const Rect.fromLTRB(0, -1, .875, -.125),
+};
+
+Rect _bodyRun(String text, double size, double x) {
+  Rect? bounds;
+  for (var i = 0; i < text.length; i++) {
+    final glyph = _bodyGlyph(text[i]);
+    final ink = Rect.fromLTRB(
+      x + (i + glyph.left) * size,
+      glyph.top * size,
+      x + (i + glyph.right) * size,
+      glyph.bottom * size,
+    );
+    bounds = bounds == null ? ink : bounds.expandToInclude(ink);
+  }
+  return bounds!;
+}
+
+@visibleForTesting
+Rect get baseCampBodyLcdSafeBounds =>
+    const Rect.fromLTWH(15, 28, 109, _bodyLcdHeight - 10);
+
+@visibleForTesting
+({double fontSize, double unitX, Offset origin, Rect ink})
+baseCampBodyReadingLayout(String number, String unit, {bool missing = false}) {
+  const unitSize = 12.0;
+  final safe = baseCampBodyLcdSafeBounds;
+  final area = missing
+      ? Rect.fromLTRB(safe.left, safe.top, safe.right, safe.bottom - 9)
+      : safe;
+  Rect group(double size) => _bodyRun(
+    number,
+    size,
+    0,
+  ).expandToInclude(_bodyRun(unit, unitSize, number.length * size + 4));
+  var low = 0.0;
+  var high = 25.0;
+  if (group(high).width > area.width || group(high).height > area.height) {
+    for (var i = 0; i < 24; i++) {
+      final mid = (low + high) / 2;
+      final bounds = group(mid);
+      if (bounds.width <= area.width && bounds.height <= area.height) {
+        low = mid;
+      } else {
+        high = mid;
+      }
+    }
+  } else {
+    low = high;
+  }
+  final ink = group(low);
+  final origin = area.center - ink.center;
+  return (
+    fontSize: low,
+    unitX: number.length * low + 4,
+    origin: origin,
+    ink: ink.shift(origin),
+  );
+}
+
+class _BodyReading {
+  _BodyReading(this.value, this.unit)
+    : number = _fixed(value),
+      layout = baseCampBodyReadingLayout(
+        _fixed(value),
+        unit,
+        missing: value == null,
+      );
+  final double? value;
+  final String unit, number;
+  final ({double fontSize, double unitX, Offset origin, Rect ink}) layout;
+
+  void paint(Canvas canvas, BaseCampInstrumentPalette palette) {
+    final (fontSize: fontSize, unitX: unitX, origin: origin, ink: _) = layout;
+    instrumentText(canvas, number, origin.dx, origin.dy, fontSize, palette.ink);
+    instrumentText(canvas, unit, origin.dx + unitX, origin.dy, 12, palette.ink);
+    if (value == null) {
+      final safe = baseCampBodyLcdSafeBounds;
+      instrumentText(
+        canvas,
+        'NO DATA',
+        safe.center.dx,
+        safe.bottom,
+        8,
+        palette.muted,
+        align: TextAlign.center,
+      );
+    }
+  }
+}
+
+@visibleForTesting
+typedef BaseCampEnergyLegendItem = ({int category, String label});
+
+@visibleForTesting
+List<BaseCampEnergyLegendItem> baseCampEnergyLegendItems(
+  List<double?> components,
+) => [
+  for (var i = 0; i < components.length; i++)
+    if (i == 0 || (components[i] != null && components[i] != 0))
+      (
+        category: i,
+        label: '${_energyNames[i]} ${i > 0 ? '+' : ''}${_kcal(components[i])}',
+      ),
+];
+
+class _EnergyLegend {
+  _EnergyLegend(List<double?> components)
+    : items = baseCampEnergyLegendItems(components) {
+    const nominal = 9.0;
+    final widths = <double>[];
+    var height = 0.0;
+    for (final item in items) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: item.label,
+          style: const TextStyle(
+            fontFamily: baseCampPixelFontFamily,
+            fontSize: nominal,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+      )..layout();
+      widths.add(painter.width);
+      height = math.max(height, painter.height);
+      painter.dispose();
+    }
+    // The first row shares 290px. Reserve 12px per swatch and an 8px gap.
+    final firstRowWidth = items.length == 1
+        ? widths.first
+        : widths[0] + widths[1];
+    final available = items.length == 1 ? 278.0 : 258.0;
+    final ratio = math.min(
+      math.min(1.0, available / firstRowWidth),
+      items.length == 3 ? 278 / widths[2] : 1.0,
+    );
+    fontSize = nominal * ratio;
+    secondX = 35 + 12 + widths.first * ratio + 8;
+    rowStep = (height * ratio).ceilToDouble() + 3;
+    subtotalY = _subtotalDivider + (items.length == 3 ? rowStep : 0);
+  }
+
+  final List<BaseCampEnergyLegendItem> items;
+  late final double fontSize, secondX, rowStep, subtotalY;
+
+  void paint(Canvas canvas) {
+    for (var slot = 0; slot < items.length; slot++) {
+      final item = items[slot];
+      final x = slot == 1 ? secondX : 35.0;
+      final baseline = _legendBaseline + (slot == 2 ? rowStep : 0);
+      canvas.drawRect(
+        Rect.fromLTWH(x, baseline - 7, 7, 7),
+        Paint()..color = _energyColors[item.category],
+      );
+      instrumentText(canvas, item.label, x + 12, baseline, fontSize, _label);
+    }
+  }
 }
 
 void _reading(
@@ -723,7 +872,9 @@ class _VerticalInstruments extends CustomPainter {
             Rect.fromLTRB(
               band.left,
               band.bottom - band.height * amount,
-              band.right,
+              i == 0 && BaseCampStatusScale.sleepTarget(j)
+                  ? band.right - 3
+                  : band.right,
               band.bottom,
             ),
             fill,
@@ -754,17 +905,6 @@ class _VerticalInstruments extends CustomPainter {
       if (i == 0) {
         _legend(canvas, _amber, 'SLEEP', 8, 181);
         _legend(canvas, _target, 'TARGET 7–9H', 8, 191);
-        if (value == null) {
-          instrumentText(
-            canvas,
-            'NO DATA',
-            47,
-            201,
-            8,
-            _secondary,
-            align: TextAlign.center,
-          );
-        }
       } else {
         instrumentText(
           canvas,

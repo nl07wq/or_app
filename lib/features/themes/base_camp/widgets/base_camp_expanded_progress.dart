@@ -130,7 +130,7 @@ class _BaseCampExpandedProgressState extends State<BaseCampExpandedProgress>
                 Positioned.fill(
                   child: RepaintBoundary(
                     child: CustomPaint(
-                      painter: _TerminalPainter(palette, states, _count, scale),
+                      painter: _TerminalPainter(palette, states, scale),
                     ),
                   ),
                 ),
@@ -143,9 +143,9 @@ class _BaseCampExpandedProgressState extends State<BaseCampExpandedProgress>
                     child: CustomPaint(
                       key: const ValueKey('base-camp-expanded-meter'),
                       painter: BaseCampMeterPainter._(
-                        palette,
                         scale,
                         _meterClock,
+                        _count,
                         _from,
                         _target,
                       ),
@@ -369,10 +369,9 @@ ui.Picture _recordInstrument() {
 }
 
 class _TerminalPainter extends CustomPainter {
-  const _TerminalPainter(this.p, this.states, this.count, this.scale);
+  const _TerminalPainter(this.p, this.states, this.scale);
   final BaseCampInstrumentPalette p;
   final List<DailyCommandModuleState> states;
-  final int count;
   final double scale;
 
   @override
@@ -381,24 +380,6 @@ class _TerminalPainter extends CustomPainter {
     canvas.scale(scale);
     canvas.translate(0, -_appBar);
     canvas.drawPicture(_instrument);
-    paintInstrumentLcd(
-      canvas,
-      _percentageLcd,
-      p,
-      border: p.border,
-      strokeWidth: .7,
-    );
-    instrumentText(canvas, 'PROGRESS', 165, 215, 8, p.muted);
-    instrumentText(
-      canvas,
-      '$count/5',
-      311,
-      215,
-      10,
-      p.ink,
-      align: TextAlign.right,
-    );
-    instrumentText(canvas, '%', 276, 254, 19, p.ink);
     for (var i = 0; i < states.length; i++) {
       canvas.save();
       canvas.translate(34, _rowY(i));
@@ -439,7 +420,6 @@ class _TerminalPainter extends CustomPainter {
   bool shouldRepaint(_TerminalPainter oldDelegate) =>
       p != oldDelegate.p ||
       scale != oldDelegate.scale ||
-      count != oldDelegate.count ||
       !listEquals(states, oldDelegate.states);
 }
 
@@ -468,16 +448,51 @@ final _digitOrigins = List.generate(3, (i) => _digitLeft(i + 1));
   percentage: (progress.clamp(0, 1) * 100 + 1e-9).floor(),
 );
 
+const _progressStops = [
+  Color(0xff7798c7),
+  Color(0xff77c0f0),
+  Color(0xff66d3d0),
+  Color(0xff7be3aa),
+  Color(0xff99ee82),
+  Color(0xffb6ffa1),
+];
+
+@visibleForTesting
+Color baseCampProgressColor(double percent) {
+  final step = percent.clamp(0, 100) / 20;
+  final index = math.min(step.floor(), _progressStops.length - 2);
+  final a = _progressStops[index].toARGB32();
+  final b = _progressStops[index + 1].toARGB32();
+  final fraction = step - index;
+  int channel(int shift) {
+    final from = a >> shift & 255;
+    final to = b >> shift & 255;
+    return (from + (to - from) * fraction).round();
+  }
+
+  return Color.fromARGB(255, channel(16), channel(8), channel(0));
+}
+
+@visibleForTesting
+final baseCampProgressSegmentColors = List<Color>.unmodifiable(
+  List.generate(
+    BaseCampGaugeGeometry.segmentCount,
+    (i) => baseCampProgressColor(
+      100 * i / (BaseCampGaugeGeometry.segmentCount - 1),
+    ),
+  ),
+);
+
 @visibleForTesting
 class BaseCampMeterPainter extends CustomPainter {
   BaseCampMeterPainter._(
-    this._palette,
     this.scale,
     this.clock,
+    this.count,
     this.from,
     this.target,
   ) : super(repaint: clock);
-  final BaseCampInstrumentPalette _palette;
+  final int count;
   final double scale;
   final Animation<double> clock;
   final double from, target;
@@ -487,42 +502,94 @@ class BaseCampMeterPainter extends CustomPainter {
     clock.isCompleted ? target : from + (target - from) * clock.value,
   );
 
+  @visibleForTesting
+  Color get displayColor =>
+      baseCampProgressColor(reading.percentage.toDouble());
+
   @override
   void paint(Canvas canvas, Size size) {
     final value = reading;
+    final color = displayColor;
     canvas.save();
     canvas.clipRect(Offset.zero & size);
     canvas.scale(scale);
     canvas.translate(-_meter.left, -_meter.top);
+    instrumentBox(
+      canvas,
+      _percentageLcd,
+      2,
+      const Color(0xff020c05),
+      color,
+      .7,
+    );
     canvas.save();
     canvas.translate(BaseCampGaugeGeometry.horizontalClearance, 0);
-    final active = instrumentStroke(const Color(0xffb6d578), 10)
+    final active = instrumentStroke(baseCampProgressSegmentColors.first, 10)
       ..strokeCap = StrokeCap.butt;
     final inactive = instrumentStroke(const Color(0xff35442c), 10)
       ..strokeCap = StrokeCap.butt;
     for (var i = 0; i < BaseCampGaugeGeometry.segments.length; i++) {
       final (a, b) = BaseCampGaugeGeometry.segments[i];
-      canvas.drawLine(a, b, i < value.segments ? active : inactive);
+      canvas.drawLine(
+        a,
+        b,
+        i < value.segments
+            ? (active..color = baseCampProgressSegmentColors[i])
+            : inactive,
+      );
     }
     canvas.restore();
+    canvas.save();
+    canvas.clipRRect(instrumentRounded(_percentageLcd.deflate(.5), 2));
+    instrumentText(
+      canvas,
+      'PROGRESS',
+      165,
+      215,
+      8,
+      color.withValues(alpha: .75),
+    );
+    instrumentText(
+      canvas,
+      '$count/5',
+      311,
+      215,
+      10,
+      color,
+      align: TextAlign.right,
+    );
+    instrumentText(canvas, '%', 276, 254, 19, color);
     final digits = value.percentage.toString();
     final base = _digitOrigins[digits.length - 1];
-    final on = Paint()..color = _palette.ink;
-    final off = Paint()..color = _palette.inactive;
+    final glow = Paint()
+      ..color = color.withValues(alpha: .18)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2 / _digitScale);
+    final on = Paint()..color = color;
+    final off = Paint()..color = const Color(0xff143420);
+    final blank = Paint()..color = Colors.transparent;
     for (var i = 0; i < digits.length; i++) {
       canvas.save();
       canvas.translate(base + i * _digitAdvance, 220);
       canvas.scale(_digitScale);
       canvas.transform(_skew.storage);
-      paintInstrumentDigit(canvas, int.parse(digits[i]), on, off, radius: .7);
+      paintInstrumentDigit(canvas, int.parse(digits[i]), off, off, radius: .7);
+      paintInstrumentDigit(
+        canvas,
+        int.parse(digits[i]),
+        glow,
+        blank,
+        radius: .7,
+      );
+      paintInstrumentDigit(canvas, int.parse(digits[i]), on, blank, radius: .7);
       canvas.restore();
     }
+    canvas.restore();
     canvas.restore();
   }
 
   @override
   bool shouldRepaint(BaseCampMeterPainter oldDelegate) =>
-      _palette != oldDelegate._palette ||
+      count != oldDelegate.count ||
       scale != oldDelegate.scale ||
       from != oldDelegate.from ||
       target != oldDelegate.target;

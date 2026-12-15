@@ -878,6 +878,53 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('compact missing water matches adjacent NO DATA typography', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 768));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(const MaterialApp(home: BaseCampDashboardPage()));
+    await tester.pump(const Duration(milliseconds: 350));
+    final pages = find.byKey(const ValueKey('base-camp-terminal-pages'));
+    for (var i = 0; i < 2; i++) {
+      await tester.fling(pages, const Offset(-275, 0), 1000);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 550));
+    }
+    final page = find.byKey(
+      const ValueKey('base-camp-terminal-page-sustainment'),
+    );
+    final readouts = find.descendant(
+      of: page,
+      matching: find.byType(BaseCampResponsiveReadout),
+    );
+    expect(readouts, findsNWidgets(5));
+    for (var polarity = 0; polarity < 2; polarity++) {
+      final styles = <TextStyle?>[];
+      final rects = <Rect>[];
+      for (final index in [2, 3, 4]) {
+        final missing = find.descendant(
+          of: readouts.at(index),
+          matching: find.text('NO DATA', findRichText: true),
+        );
+        final text = tester.widget<RichText>(missing);
+        styles.add(text.text.style);
+        rects.add(tester.getRect(missing));
+      }
+      expect(styles, everyElement(styles.first));
+      for (final rect in rects.skip(1)) {
+        expect(rect.top, closeTo(rects.first.top, .001));
+        expect(rect.width, closeTo(rects.first.width, .001));
+        expect(rect.height, closeTo(rects.first.height, .001));
+      }
+      await tester.tap(
+        find.byKey(const ValueKey('base-camp-lcd-polarity-switch')),
+      );
+      await tester.pump();
+    }
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('SUSTAINMENT reads and adds water without leaving the terminal', (
     tester,
   ) async {

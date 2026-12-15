@@ -2305,7 +2305,9 @@ class _SustainmentGrid extends StatelessWidget {
                   child: _Metric(
                     'WATER',
                     water,
-                    profile: BaseCampReadoutProfile.water,
+                    profile: water == 'NO DATA'
+                        ? BaseCampReadoutProfile.sustainment
+                        : BaseCampReadoutProfile.water,
                   ),
                 ),
                 const SizedBox(width: _InstrumentGeometry.gap),

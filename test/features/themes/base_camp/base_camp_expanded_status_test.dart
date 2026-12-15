@@ -69,6 +69,46 @@ void main() {
     expect(pain.ticks, [0, 2, 4, 6, 8, 10]);
   });
 
+  test(
+    'combined body glyph bounds are centered and preserve 3px clearance',
+    () {
+      final safe = baseCampBodyLcdSafeBounds;
+      expect(safe.height, closeTo(47 * .68 - 10, .0001));
+      for (final (number, unit) in [
+        ('96.2', 'kg'),
+        ('32.7', '%'),
+        ('123.4', 'kg'),
+        ('0.0', 'kg'),
+        ('0.0', '%'),
+      ]) {
+        final reading = baseCampBodyReadingLayout(number, unit);
+        expect(reading.ink.center.dx, closeTo(safe.center.dx, .001));
+        expect(reading.ink.center.dy, closeTo(safe.center.dy, .001));
+        expect(reading.ink.width, lessThanOrEqualTo(safe.width + .001));
+        expect(reading.ink.height, lessThanOrEqualTo(safe.height + .001));
+        expect(reading.fontSize, lessThanOrEqualTo(25));
+      }
+    },
+  );
+
+  test('energy legend compacts the four canonical component combinations', () {
+    expect(baseCampEnergyLegendItems([2124, 0, 0]).map((item) => item.label), [
+      'WEIGHT BASE 2124 kcal',
+    ]);
+    expect(
+      baseCampEnergyLegendItems([2124, 600, 0]).map((item) => item.category),
+      [0, 1],
+    );
+    expect(
+      baseCampEnergyLegendItems([2124, 0, 350]).map((item) => item.category),
+      [0, 2],
+    );
+    expect(
+      baseCampEnergyLegendItems([2124, 600, 350]).map((item) => item.label),
+      ['WEIGHT BASE 2124 kcal', 'WORK +600 kcal', 'EXERCISE +350 kcal'],
+    );
+  });
+
   test('energy boundaries split actual visible segment widths', () {
     for (final (a, b, c) in [
       (2124.0, 600.0, 0.0),
@@ -106,6 +146,53 @@ void main() {
     expect(partial.right - partial.left, closeTo(.5, 1e-9));
   });
 
+  testWidgets('energy swatches occupy exact visible rows in both palettes', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(360, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final f = _Fixture();
+    final labels = tester.ensureSemantics();
+    for (final negative in [false, true]) {
+      for (final (minutes, exercise) in [
+        (0, 0.0),
+        (360, 0.0),
+        (0, 350.0),
+        (360, 350.0),
+      ]) {
+        await tester.pumpWidget(
+          f.show(
+            _target(
+              sleep: 196,
+              minutes: minutes,
+              exercise: exercise,
+              unmeasuredBody: true,
+            ),
+            negative: negative,
+            reduced: true,
+          ),
+        );
+        final px = await _pixels(tester, f.key);
+        const weight = 0xff779455, work = 0xffb6d578, training = 0xffd4b65d;
+        final first = {for (var x = 35; x < 325; x++) px(x, 549)};
+        expect(first.contains(weight), isTrue);
+        expect(first.contains(work), minutes > 0);
+        expect(first.contains(training), exercise > 0 && minutes == 0);
+        final second = {for (var y = 556; y < 569; y++) px(38, y)};
+        expect(second.contains(training), exercise > 0 && minutes > 0);
+        if (exercise > 0 && minutes > 0) {
+          expect(
+            find.bySemanticsLabel(
+              RegExp('BASE BURN 2724 kcal, EST. TOTAL BURN 3074 kcal'),
+            ),
+            findsOneWidget,
+          );
+        }
+      }
+    }
+    labels.dispose();
+  });
+
   testWidgets('initial target, minute partial fill and live scale continuity', (
     tester,
   ) async {
@@ -117,29 +204,29 @@ void main() {
     );
     await tester.pump();
     final initial = await _pixels(tester, fixture.key);
-    expect(initial(65, 301), const Color(0xff426b36).toARGB32());
-    expect(initial(65, 372), const Color(0xff35442c).toARGB32());
+    expect(initial(65, 286), const Color(0xff426b36).toARGB32());
+    expect(initial(65, 357), const Color(0xff35442c).toARGB32());
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pumpWidget(
       fixture.show(_target(sleep: 196, minutes: 345, pain: 7), negative: true),
     );
     final halfway = await _pixels(tester, fixture.key);
-    expect(halfway(65, 372), const Color(0xffd4b65d).toARGB32());
-    expect(halfway(65, 350), initial(65, 350));
+    expect(halfway(65, 357), const Color(0xffd4b65d).toARGB32());
+    expect(halfway(65, 335), initial(65, 335));
     await tester.pump(const Duration(milliseconds: 200));
     final complete = await _pixels(tester, fixture.key);
-    expect(complete(65, 350), const Color(0xffd4b65d).toARGB32());
-    expect(complete(65, 344), isNot(const Color(0xffd4b65d).toARGB32()));
+    expect(complete(65, 335), const Color(0xffd4b65d).toARGB32());
+    expect(complete(65, 329), isNot(const Color(0xffd4b65d).toARGB32()));
     await tester.pumpWidget(
       fixture.show(_target(sleep: 900, minutes: 345, pain: 7), negative: true),
     );
     await tester.pump();
     final retarget = await _pixels(tester, fixture.key);
-    expect(retarget(65, 368), const Color(0xffd4b65d).toARGB32());
-    expect(retarget(163, 350), complete(163, 350));
+    expect(retarget(65, 353), const Color(0xffd4b65d).toARGB32());
+    expect(retarget(163, 335), complete(163, 335));
     await tester.pump(const Duration(milliseconds: 400));
     final expanded = await _pixels(tester, fixture.key);
-    expect(expanded(65, 279), const Color(0xffd4b65d).toARGB32());
+    expect(expanded(65, 264), const Color(0xffd4b65d).toARGB32());
     await tester.pumpWidget(
       fixture.show(
         _target(sleep: 0, minutes: 0, pain: 0, exercise: 350),
@@ -148,7 +235,7 @@ void main() {
     );
     await tester.pump();
     expect(
-      (await _pixels(tester, fixture.key))(65, 350),
+      (await _pixels(tester, fixture.key))(65, 335),
       const Color(0xffd4b65d).toARGB32(),
     );
     await tester.pumpWidget(const SizedBox());
@@ -196,9 +283,7 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.bySemanticsLabel(
-        RegExp('WEIGHT BASE NO DATA, WORK NO DATA, EXERCISE NO DATA'),
-      ),
+      find.bySemanticsLabel(RegExp('WEIGHT BASE NO DATA, BASE BURN NO DATA')),
       findsOneWidget,
     );
     final shrink = find.byTooltip('Shrink status data');
@@ -411,6 +496,32 @@ void main() {
         ),
       );
       await _capture(tester, f.key, '$directory/$label-sleep-15h-holiday.png');
+      for (final (name, minutes, exercise) in [
+        ('base', 0, 0.0),
+        ('base-work', 360, 0.0),
+        ('base-training', 0, 350.0),
+        ('all', 360, 350.0),
+      ]) {
+        await tester.pumpWidget(
+          f.show(
+            _target(
+              sleep: 196,
+              minutes: minutes,
+              exercise: exercise,
+              unmeasuredBody: true,
+            ),
+            negative: negative,
+            reduced: true,
+          ),
+        );
+        await _capture(tester, f.key, '$directory/$label-energy-$name.png');
+      }
+      for (final sleep in <int?>[null, 0, 420, 480, 540]) {
+        await tester.pumpWidget(
+          f.show(_target(sleep: sleep), negative: negative, reduced: true),
+        );
+        await _capture(tester, f.key, '$directory/$label-sleep-$sleep.png');
+      }
       await tester.pumpWidget(const SizedBox());
     }
   });
@@ -425,8 +536,8 @@ DynamicDailyTargetResult _target({
 }) {
   final measured = MorningData(
     date: '2026-12-15',
-    weight: unmeasuredBody ? null : 82.5,
-    bodyFat: unmeasuredBody ? null : 21.3,
+    weight: unmeasuredBody ? null : 96.2,
+    bodyFat: unmeasuredBody ? null : 32.7,
     sleepHours: sleep == null ? null : sleep / 60,
     sleepScore: null,
     footPain: pain,

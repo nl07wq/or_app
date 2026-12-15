@@ -75,7 +75,9 @@ void main() {
     }
   });
 
-  testWidgets('only the thirteen LCD windows change with INV', (tester) async {
+  testWidgets('only the twelve record LCD windows change with INV', (
+    tester,
+  ) async {
     await tester.binding.setSurfaceSize(const Size(360, 700));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final fixture = _Fixture();
@@ -84,10 +86,8 @@ void main() {
     final dark = await _raster(tester, fixture, states, negative: true);
     expect(light.length, dark.length);
 
-    const percentage = Rect.fromLTWH(157, 203, 164, 61);
     final rows = [305, 348, 391, 434, 477, 549];
     final windows = [
-      percentage,
       for (final y in rows) ...[
         Rect.fromLTWH(61, y + 5, 128, 25),
         Rect.fromLTWH(196, y + 5, 124, 25),
@@ -111,15 +111,15 @@ void main() {
       }
     }
     expect(outsideChanges, 0);
-    expect(changedWindows, hasLength(13));
+    expect(changedWindows, hasLength(12));
     expect(changedWindows, everyElement(greaterThan(1500)));
     int color(Uint32List pixels, int x, int y) => pixels[y * 360 + x];
     // RGBA in memory is read as little-endian uint32.
     expect(color(light, 32, 292), 0xff151f19);
     expect(color(light, 48, 322), 0xff4cd8a7);
     expect(color(light, 48, 365), 0xff263327);
-    expect(color(light, 171, 257), 0xffa5c9bc);
-    expect(color(dark, 171, 257), 0xff0e1a10);
+    expect(color(light, 171, 257), 0xff050c02);
+    expect(color(dark, 171, 257), 0xff050c02);
     // The LCD grid has a distinct line pixel inside each window. Between the
     // windows the material stays flat at the corresponding grid x coordinate.
     for (final rect in windows) {
@@ -130,6 +130,39 @@ void main() {
     }
     expect(color(light, 192, 317), color(light, 193, 317));
   });
+
+  test(
+    'all positional gradient colors match independently rounded sRGB stops',
+    () {
+      const stops = [
+        (119, 152, 199),
+        (119, 192, 240),
+        (102, 211, 208),
+        (123, 227, 170),
+        (153, 238, 130),
+        (182, 255, 161),
+      ];
+      for (var i = 0; i < stops.length; i++) {
+        final (r, g, b) = stops[i];
+        expect(baseCampProgressColor(20.0 * i), Color.fromARGB(255, r, g, b));
+      }
+      for (var i = 0; i < 50; i++) {
+        final segment = math.min(4, i * 5 ~/ 49);
+        final offset = (i * 5 - segment * 49) / 49;
+        final (r, g, b) = stops[segment];
+        final (r2, g2, b2) = stops[segment + 1];
+        expect(
+          baseCampProgressSegmentColors[i],
+          Color.fromARGB(
+            255,
+            (r + (r2 - r) * offset).round(),
+            (g + (g2 - g) * offset).round(),
+            (b + (b2 - b) * offset).round(),
+          ),
+        );
+      }
+    },
+  );
 
   for (var count = 0; count <= 5; count++) {
     testWidgets('$count required records excludes training', (tester) async {
@@ -239,6 +272,12 @@ void main() {
       await tester.pump();
       for (var i = 0; i <= 5; i++) {
         expect(read(tester), baseCampMeterReading(.6 * (i / 4).clamp(0, 1)));
+        final painter =
+            tester.widget<CustomPaint>(meter).painter! as BaseCampMeterPainter;
+        expect(
+          painter.displayColor,
+          baseCampProgressColor(read(tester).percentage.toDouble()),
+        );
         await _capture(
           tester,
           directory,
