@@ -652,6 +652,10 @@ Future<String?> _coffeeCalendar(
         child: StatefulBuilder(
           builder: (context, setState) => AlertDialog(
             backgroundColor: _background,
+            insetPadding: const EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: 12,
+            ),
             title: Text(label),
             contentPadding: const EdgeInsets.symmetric(horizontal: 4),
             content: SizedBox(
@@ -667,16 +671,19 @@ Future<String?> _coffeeCalendar(
             ),
             actions: [
               TextButton(
+                style: _coffeeCalendarAction,
                 onPressed: raw == null || raw.isEmpty
                     ? null
                     : () => Navigator.pop(context, ''),
                 child: const Text('クリア'),
               ),
               TextButton(
+                style: _coffeeCalendarAction,
                 onPressed: () => Navigator.pop(context),
                 child: const Text('キャンセル'),
               ),
               TextButton(
+                style: _coffeeCalendarAction,
                 onPressed: selected == null
                     ? null
                     : () {
@@ -695,6 +702,11 @@ Future<String?> _coffeeCalendar(
     ),
   );
 }
+
+final _coffeeCalendarAction = TextButton.styleFrom(
+  minimumSize: const Size(44, 44),
+  padding: const EdgeInsets.symmetric(horizontal: 8),
+);
 
 class _CoffeeCalendarDelegate
     extends LocalizationsDelegate<MaterialLocalizations> {
