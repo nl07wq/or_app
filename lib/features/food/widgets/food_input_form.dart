@@ -37,6 +37,7 @@ import 'food_saved_floating_hud.dart';
 import 'food_ocr_scanner.dart';
 import 'food_thumbnail.dart';
 import 'food_total_card.dart';
+import 'food_supply_v13.dart';
 
 class FoodInputForm extends StatefulWidget {
   final Future<bool> Function(MealData data) onSave;
@@ -205,6 +206,8 @@ class _FoodInputFormState extends State<FoodInputForm> {
   _FoodEntryInputMode _inputMode = _FoodEntryInputMode.manual;
   _DatabaseFoodSelection? _pendingDatabaseSelection;
   FoodRecipeDefinition? _pendingRecipeSource;
+  String? _expandedMealId;
+  Future<FoodMealMasterExpansion>? _expandedMealPreview;
   List<_RecipeIngredientDraft> _pendingRecipeIngredients = const [];
   _RecipeAdjustmentMode _recipeAdjustmentMode =
       _RecipeAdjustmentMode.recipeQuantity;
@@ -1657,11 +1660,13 @@ class _FoodInputFormState extends State<FoodInputForm> {
       return;
     }
     ActionableFeedbackRegion.dismissDeferred();
+    final supply = isFoodSupply(context);
     final saved = await Navigator.push<FoodCatalogEntry>(
       context,
       MaterialPageRoute(
         builder: (_) => FoodCatalogEditorPage(
           repository: AppRepositoryRegistry.container.foodCatalog,
+          supply: supply,
           initialEntry: _currentCatalogSource,
           draft: FoodCatalogDraft(
             name: item.name,
@@ -2019,7 +2024,8 @@ class _FoodInputFormState extends State<FoodInputForm> {
       // width is not a reliable indicator of the space available to either
       // selector. Keep the two-column convenience layout only when both
       // controls retain a practical field width.
-      final useTwoColumns = constraints.maxWidth >= 430;
+      final supply = isFoodSupply(context);
+      final useTwoColumns = supply || constraints.maxWidth >= 430;
       if (!useTwoColumns) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -2034,9 +2040,9 @@ class _FoodInputFormState extends State<FoodInputForm> {
         key: const ValueKey('food-entry-type-two-column'),
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(flex: 4, child: _entryTypeControls()),
-          AppSpacing.gapMD,
-          Expanded(flex: 6, child: _mealTypeControls()),
+          Expanded(flex: supply ? 1 : 4, child: _entryTypeControls()),
+          if (supply) const SizedBox(width: 8) else AppSpacing.gapMD,
+          Expanded(flex: supply ? 1 : 6, child: _mealTypeControls()),
         ],
       );
     },
@@ -2063,41 +2069,68 @@ class _FoodInputFormState extends State<FoodInputForm> {
         children: [
           for (final mode in _FoodEntryInputMode.values)
             Expanded(
-              child: InkWell(
-                key: ValueKey('food-entry-tab-${mode.name}'),
-                onTap: _canSwitchInputMode
-                    ? () => _switchInputMode(mode)
-                    : null,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        _inputModeLabel(mode),
-                        maxLines: 1,
-                        softWrap: false,
-                        overflow: TextOverflow.clip,
-                        style: textStyle?.copyWith(
-                          color: _inputMode == mode
-                              ? colors.primary
-                              : colors.onSurfaceVariant,
-                          fontWeight: _inputMode == mode
-                              ? FontWeight.bold
-                              : FontWeight.normal,
+              child: isFoodSupply(context)
+                  ? Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      child: OutlinedButton(
+                        key: ValueKey('food-entry-tab-${mode.name}'),
+                        onPressed: _canSwitchInputMode
+                            ? () => _switchInputMode(mode)
+                            : null,
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: _inputMode == mode
+                              ? supplyActive
+                              : supplySecondary,
+                          foregroundColor: _inputMode == mode
+                              ? supplyLight
+                              : supplyInk,
+                          minimumSize: const Size(0, 44),
+                          padding: const EdgeInsets.symmetric(horizontal: 2),
+                          textStyle: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        child: Text(_inputModeLabel(mode)),
+                      ).actionableFeedback(),
+                    )
+                  : InkWell(
+                      key: ValueKey('food-entry-tab-${mode.name}'),
+                      onTap: _canSwitchInputMode
+                          ? () => _switchInputMode(mode)
+                          : null,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: AppSpacing.sm,
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _inputModeLabel(mode),
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.clip,
+                              style: textStyle?.copyWith(
+                                color: _inputMode == mode
+                                    ? colors.primary
+                                    : colors.onSurfaceVariant,
+                                fontWeight: _inputMode == mode
+                                    ? FontWeight.bold
+                                    : FontWeight.normal,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Container(
+                              height: 2,
+                              color: _inputMode == mode
+                                  ? colors.primary
+                                  : Colors.transparent,
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      Container(
-                        height: 2,
-                        color: _inputMode == mode
-                            ? colors.primary
-                            : Colors.transparent,
-                      ),
-                    ],
-                  ),
-                ),
-              ).actionableFeedback(),
+                    ).actionableFeedback(),
             ),
         ],
       );
@@ -2320,30 +2353,47 @@ class _FoodInputFormState extends State<FoodInputForm> {
             const Text('食品が見つかりません')
           else
             for (final entry in visible)
-              ListTile(
-                key: ValueKey('food-entry-inline-food-${entry.foodId}'),
-                leading: FoodThumbnail(visualKey: entry.visualKey, size: 40),
-                title: Text(entry.name),
-                subtitle: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (entry.brand?.trim().isNotEmpty ?? false)
+              _catalogResult(
+                context,
+                secondary: true,
+                tile: ListTile(
+                  key: ValueKey('food-entry-inline-food-${entry.foodId}'),
+                  leading: isFoodSupply(context)
+                      ? FoodSupplyThumbnail(
+                          visualKey: entry.visualKey,
+                          width: 35,
+                          height: 35,
+                        )
+                      : FoodThumbnail(visualKey: entry.visualKey, size: 40),
+                  title: Text(entry.name),
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (entry.brand?.trim().isNotEmpty ?? false)
+                        Text(
+                          entry.brand!.trim(),
+                          key: ValueKey('food-entry-brand-${entry.foodId}'),
+                        ),
                       Text(
-                        entry.brand!.trim(),
-                        key: ValueKey('food-entry-brand-${entry.foodId}'),
+                        FoodNutritionFormatter.compactQuantity(
+                          entry.baseQuantity,
+                        ),
                       ),
-                    Text(
-                      FoodNutritionFormatter.compactQuantity(
-                        entry.baseQuantity,
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
+                  trailing: isFoodSupply(context)
+                      ? const CircleAvatar(
+                          radius: 11,
+                          backgroundColor: supplyActive,
+                          foregroundColor: supplyLight,
+                          child: Icon(Icons.add, size: 16),
+                        )
+                      : const Icon(Icons.chevron_right),
+                  onTap: _addingDatabaseItem
+                      ? null
+                      : () => _selectDatabaseFood(entry),
                 ),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: _addingDatabaseItem
-                    ? null
-                    : () => _selectDatabaseFood(entry),
-              ).actionableFeedback(enabled: !_addingDatabaseItem),
+              ),
           _masterListDisclosure(
             mode: _FoodEntryInputMode.databaseFood,
             total: entries.length,
@@ -2386,19 +2436,45 @@ class _FoodInputFormState extends State<FoodInputForm> {
             hint: 'レシピを検索',
           ),
           AppSpacing.gapSM,
+          if (isFoodSupply(context)) ...[
+            const FoodSupplyStrip('RECIPE CATALOG'),
+            AppSpacing.gapSM,
+          ],
           if (recipes.isEmpty)
             const Text('RECIPE NOT FOUND')
           else
-            for (final recipe in visible)
-              ListTile(
-                key: ValueKey('food-entry-inline-recipe-${recipe.recipeId}'),
-                leading: const Icon(Icons.menu_book_outlined),
-                title: Text(recipe.name),
-                trailing: const Icon(Icons.add_circle_outline),
-                onTap: _addingDatabaseItem
-                    ? null
-                    : () => _selectDatabaseRecipe(recipe),
-              ).actionableFeedback(enabled: !_addingDatabaseItem),
+            for (final recipe in visible) ...[
+              _catalogResult(
+                context,
+                tile: ListTile(
+                  key: ValueKey('food-entry-inline-recipe-${recipe.recipeId}'),
+                  leading: const Icon(Icons.menu_book_outlined),
+                  title: Text(recipe.name),
+                  subtitle: isFoodSupply(context)
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              FoodNutritionFormatter.compactQuantity(
+                                recipe.yieldQuantity,
+                              ),
+                            ),
+                            FoodSupplyNutritionLine(
+                              nutrition: recipe.nutrition,
+                            ),
+                          ],
+                        )
+                      : null,
+                  trailing: const Icon(Icons.add_circle_outline),
+                  onTap: _addingDatabaseItem
+                      ? null
+                      : () => _selectDatabaseRecipe(recipe),
+                ),
+              ),
+              if (isFoodSupply(context) &&
+                  _pendingRecipeSource?.recipeId == recipe.recipeId)
+                _recipeInstanceConfirmation(recipe),
+            ],
           _masterListDisclosure(
             mode: _FoodEntryInputMode.databaseRecipe,
             total: recipes.length,
@@ -2441,18 +2517,38 @@ class _FoodInputFormState extends State<FoodInputForm> {
             hint: '食事セットを検索',
           ),
           AppSpacing.gapSM,
+          if (isFoodSupply(context)) ...[
+            const FoodSupplyStrip('MEAL CATALOG'),
+            AppSpacing.gapSM,
+          ],
           if (meals.isEmpty)
             const Text('MEAL NOT FOUND')
           else
-            for (final meal in visible)
-              ListTile(
-                key: ValueKey('food-entry-inline-meal-${meal.mealMasterId}'),
-                leading: const Icon(Icons.view_list_outlined),
-                title: Text(meal.name),
-                subtitle: Text('${meal.components.length} ITEMS'),
-                trailing: const Icon(Icons.add_circle_outline),
-                onTap: _addingDatabaseItem ? null : () => _addMealDirect(meal),
-              ).actionableFeedback(enabled: !_addingDatabaseItem),
+            for (final meal in visible) ...[
+              _catalogResult(
+                context,
+                tile: ListTile(
+                  key: ValueKey('food-entry-inline-meal-${meal.mealMasterId}'),
+                  leading: const Icon(Icons.view_list_outlined),
+                  title: Text(meal.name),
+                  subtitle: Text('${meal.components.length} ITEMS'),
+                  trailing: Icon(
+                    isFoodSupply(context)
+                        ? _expandedMealId == meal.mealMasterId
+                              ? Icons.expand_less
+                              : Icons.chevron_right
+                        : Icons.add_circle_outline,
+                  ),
+                  onTap: _addingDatabaseItem
+                      ? null
+                      : isFoodSupply(context)
+                      ? () => _toggleMealPreview(meal)
+                      : () => _addMealDirect(meal),
+                ),
+              ),
+              if (isFoodSupply(context) && _expandedMealId == meal.mealMasterId)
+                _mealPreview(meal),
+            ],
           _masterListDisclosure(
             mode: _FoodEntryInputMode.databaseMeal,
             total: meals.length,
@@ -2463,9 +2559,106 @@ class _FoodInputFormState extends State<FoodInputForm> {
     },
   );
 
+  Widget _catalogResult(
+    BuildContext context, {
+    required ListTile tile,
+    bool secondary = false,
+  }) {
+    final action = tile.actionableFeedback(enabled: !_addingDatabaseItem);
+    if (!isFoodSupply(context)) return action;
+    return Card(
+      color: secondary ? supplySecondary : supplyPanel,
+      margin: const EdgeInsets.only(bottom: 8),
+      clipBehavior: Clip.antiAlias,
+      child: action,
+    );
+  }
+
+  void _toggleMealPreview(FoodMealMaster meal) {
+    setState(() {
+      if (_expandedMealId == meal.mealMasterId) {
+        _expandedMealId = null;
+        _expandedMealPreview = null;
+        return;
+      }
+      final repositories = AppRepositoryRegistry.container;
+      _expandedMealId = meal.mealMasterId;
+      _expandedMealPreview = FoodMealMasterExpander(
+        foods: repositories.foodCatalog,
+        recipes: repositories.foodRecipes,
+      ).expand(meal);
+    });
+  }
+
+  Widget _mealPreview(
+    FoodMealMaster meal,
+  ) => FutureBuilder<FoodMealMasterExpansion>(
+    future: _expandedMealPreview,
+    builder: (context, snapshot) => OperationCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (snapshot.connectionState != ConnectionState.done)
+            const LinearProgressIndicator()
+          else if (snapshot.hasError)
+            const Text('MEAL PREVIEW UNAVAILABLE')
+          else if (snapshot.data case final expansion?) ...[
+            FoodSupplyNutritionLine(
+              nutrition: NutritionSnapshot(
+                calories: _completePreviewTotal(
+                  expansion.items.map((item) => item.totalCalories),
+                ),
+                protein: _completePreviewTotal(
+                  expansion.items.map((item) => item.totalProtein),
+                ),
+                fat: _completePreviewTotal(
+                  expansion.items.map((item) => item.totalFat),
+                ),
+                carbohydrate: _completePreviewTotal(
+                  expansion.items.map((item) => item.totalCarbohydrate),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            for (final (index, item) in expansion.items.indexed)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(
+                  children: [
+                    Expanded(child: Text(item.name)),
+                    const SizedBox(width: 8),
+                    Text(
+                      '${_formatAmount(item.amount ?? item.quantity.toDouble())} '
+                      '${expansion.quantityUnits[index].stableId}',
+                    ),
+                  ],
+                ),
+              ),
+          ],
+          const SizedBox(height: 8),
+          ElevatedButton(
+            onPressed: _addingDatabaseItem ? null : () => _addMealDirect(meal),
+            child: const Text('＋ LOAD MEAL'),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  double? _completePreviewTotal(Iterable<double?> values) {
+    var total = 0.0;
+    for (final value in values) {
+      if (value == null) return null;
+      total += value;
+    }
+    return total;
+  }
+
   Widget _databaseInput() {
     final recipe = _pendingRecipeSource;
-    if (recipe != null) return _recipeInstanceConfirmation(recipe);
+    if (recipe != null && !isFoodSupply(context)) {
+      return _recipeInstanceConfirmation(recipe);
+    }
     final pending = _pendingDatabaseSelection;
     if (pending != null) return _foodQuantityConfirmation(pending);
     if (!AppRepositoryRegistry.hasContainer) return const SizedBox.shrink();
@@ -2500,6 +2693,27 @@ class _FoodInputFormState extends State<FoodInputForm> {
             ),
             AppSpacing.gapSM,
             Text(recipe.name, style: Theme.of(context).textTheme.titleMedium),
+            if (isFoodSupply(context) &&
+                _recipeAdjustmentMode ==
+                    _RecipeAdjustmentMode.recipeQuantity) ...[
+              const SizedBox(height: 8),
+              const FoodSupplyStrip('INGREDIENTS'),
+              for (final ingredient in recipe.ingredients)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Row(
+                    children: [
+                      Expanded(child: Text(ingredient.nameSnapshot)),
+                      const SizedBox(width: 8),
+                      Text(
+                        FoodNutritionFormatter.compactQuantity(
+                          ingredient.quantity,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
             AppSpacing.gapSM,
             SegmentedButton<_RecipeAdjustmentMode>(
               key: const ValueKey('food-recipe-adjustment-mode'),
@@ -2566,7 +2780,7 @@ class _FoodInputFormState extends State<FoodInputForm> {
                   child: OperationButton(
                     key: const ValueKey('food-recipe-instance-add'),
                     icon: Icons.add,
-                    text: 'ADD',
+                    text: isFoodSupply(context) ? 'ADD RECIPE' : 'ADD',
                     onPressed: _isSaving ? null : _confirmRecipeInstance,
                   ),
                 ),
@@ -2898,6 +3112,7 @@ class _FoodInputFormState extends State<FoodInputForm> {
   @override
   Widget build(BuildContext context) {
     final preview = previewItems;
+    final supply = isFoodSupply(context);
     final previewCatalogSources = List<FoodCatalogEntry?>.from(_catalogSources);
     final previewRecipeSources = List<FoodRecipeDefinition?>.from(
       _recipeSources,
@@ -2907,10 +3122,14 @@ class _FoodInputFormState extends State<FoodInputForm> {
       previewRecipeSources.add(_currentRecipeSource);
     }
 
-    return OperationCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (supply && !isWaterEntry) ...[
+          FoodTotalCard(items: preview, supply: true),
+          const SizedBox(height: 12),
+        ],
+        if (!supply) ...[
           SectionHeader(
             icon: Icons.restaurant,
             title: widget.initialMeal == null ? 'FOOD ENTRY' : 'EDIT MEAL',
@@ -2920,242 +3139,272 @@ class _FoodInputFormState extends State<FoodInputForm> {
           const OperationDescription(text: '1食に複数の食品を追加して記録します。'),
 
           AppSpacing.gapXL,
+        ],
 
-          _entryAndMealTypeControls(),
+        _entryAndMealTypeControls(),
+
+        if (supply) const SizedBox(height: 10) else AppSpacing.gapXL,
+
+        if (isWaterEntry) ...[
+          const SectionHeader(
+            icon: Icons.water_drop_outlined,
+            title: 'Water Entry',
+          ),
+
+          AppSpacing.gapMD,
+
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: WaterQuickPresets.valuesMl
+                .map(
+                  (amount) => OutlinedButton(
+                    onPressed: _isSaving ? null : () => _addWaterAmount(amount),
+                    child: Text('+$amount ml'),
+                  ).actionableFeedback(),
+                )
+                .toList(),
+          ),
+
+          AppSpacing.gapMD,
+
+          OperationTextField(
+            controller: waterVolumeController,
+            label: 'Water Volume (ml)',
+            keyboardType: TextInputType.number,
+          ),
 
           AppSpacing.gapXL,
 
-          if (isWaterEntry) ...[
-            const SectionHeader(
-              icon: Icons.water_drop_outlined,
-              title: 'Water Entry',
-            ),
-
-            AppSpacing.gapMD,
-
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: WaterQuickPresets.valuesMl
-                  .map(
-                    (amount) => OutlinedButton(
-                      onPressed: _isSaving
-                          ? null
-                          : () => _addWaterAmount(amount),
-                      child: Text('+$amount ml'),
-                    ).actionableFeedback(),
-                  )
-                  .toList(),
-            ),
-
-            AppSpacing.gapMD,
-
-            OperationTextField(
-              controller: waterVolumeController,
-              label: 'Water Volume (ml)',
-              keyboardType: TextInputType.number,
-            ),
-
-            AppSpacing.gapXL,
-
-            OperationButton(
-              icon: Icons.water_drop_outlined,
-              text: widget.initialMeal == null ? 'Save Water' : 'Update Water',
-              onPressed: _isSaving ? null : saveMeal,
-            ),
-          ] else ...[
-            AppSpacing.gapMD,
-            GestureDetector(
-              key: const ValueKey('food-entry-input-mode-page-surface'),
-              behavior: HitTestBehavior.translucent,
-              onHorizontalDragEnd: _canSwitchInputMode
-                  ? (details) => _swipeInputMode(details.primaryVelocity ?? 0)
-                  : null,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _inputModeTabs(),
-                  AppSpacing.gapMD,
-                  if (_inputMode == _FoodEntryInputMode.manual) ...[
+          OperationButton(
+            icon: Icons.water_drop_outlined,
+            text: widget.initialMeal == null ? 'Save Water' : 'Update Water',
+            onPressed: _isSaving ? null : saveMeal,
+          ),
+        ] else ...[
+          if (!supply) AppSpacing.gapMD,
+          GestureDetector(
+            key: const ValueKey('food-entry-input-mode-page-surface'),
+            behavior: HitTestBehavior.translucent,
+            onHorizontalDragEnd: _canSwitchInputMode
+                ? (details) => _swipeInputMode(details.primaryVelocity ?? 0)
+                : null,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _inputModeTabs(),
+                AppSpacing.gapMD,
+                if (_inputMode == _FoodEntryInputMode.manual) ...[
+                  if (supply)
+                    const FoodSupplyStrip('MANUAL INPUT')
+                  else
                     const SectionHeader(
                       icon: Icons.restaurant_menu,
                       title: 'ADD FOOD ITEM',
                     ),
-                    AppSpacing.gapMD,
-                    FoodInputFields(
-                      foodNameController: foodNameController,
-                      brandController: brandController,
-                      barcodeController: barcodeController,
-                      packageQuantityController: packageQuantityController,
-                      calorieController: calorieController,
-                      proteinController: proteinController,
-                      fatController: fatController,
-                      carbohydrateController: carbohydrateController,
-                      baseAmountController: baseAmountController,
-                      amountController: amountController,
-                      foodMemoController: foodMemoController,
-                      category: category,
-                      packageUnit: packageUnit,
-                      baseUnit: baseUnit,
-                      recipeSelected: _currentRecipeSource != null,
-                      onBaseAmountChanged: _onBaseAmountChanged,
-                      onCategoryChanged: (value) => setState(() {
-                        category = value;
+                  AppSpacing.gapMD,
+                  FoodInputFields(
+                    foodNameController: foodNameController,
+                    brandController: brandController,
+                    barcodeController: barcodeController,
+                    packageQuantityController: packageQuantityController,
+                    calorieController: calorieController,
+                    proteinController: proteinController,
+                    fatController: fatController,
+                    carbohydrateController: carbohydrateController,
+                    baseAmountController: baseAmountController,
+                    amountController: amountController,
+                    foodMemoController: foodMemoController,
+                    category: category,
+                    packageUnit: packageUnit,
+                    baseUnit: baseUnit,
+                    recipeSelected: _currentRecipeSource != null,
+                    onBaseAmountChanged: _onBaseAmountChanged,
+                    onCategoryChanged: (value) => setState(() {
+                      category = value;
+                      inputError = null;
+                    }),
+                    onPackageQuantityChanged: _onPackageQuantityChanged,
+                    onPackageUnitChanged: _onPackageUnitChanged,
+                    onCaloriesChanged: () => _rawCalories = null,
+                    onProteinChanged: () => _rawProtein = null,
+                    onFatChanged: () => _rawFat = null,
+                    onCarbohydrateChanged: () => _rawCarbohydrate = null,
+                    calorieFocusNode: _calorieFocusNode,
+                    proteinFocusNode: _proteinFocusNode,
+                    fatFocusNode: _fatFocusNode,
+                    carbohydrateFocusNode: _carbohydrateFocusNode,
+                    onScanBarcode: _isSaving || _capturingBarcode
+                        ? null
+                        : _scanBarcode,
+                    barcodeScanInProgress: _capturingBarcode,
+                    onReadNutrition: _isSaving || _capturingNutrition
+                        ? null
+                        : _scanOcr,
+                    nutritionCaptureInProgress: _capturingNutrition,
+                    onRecalculateNutrition: _recalculateNutrition,
+                    recalculationBlockReason: _recalculationBlockReason,
+                    onChanged: (_) {
+                      setState(() {
                         inputError = null;
-                      }),
-                      onPackageQuantityChanged: _onPackageQuantityChanged,
-                      onPackageUnitChanged: _onPackageUnitChanged,
-                      onCaloriesChanged: () => _rawCalories = null,
-                      onProteinChanged: () => _rawProtein = null,
-                      onFatChanged: () => _rawFat = null,
-                      onCarbohydrateChanged: () => _rawCarbohydrate = null,
-                      calorieFocusNode: _calorieFocusNode,
-                      proteinFocusNode: _proteinFocusNode,
-                      fatFocusNode: _fatFocusNode,
-                      carbohydrateFocusNode: _carbohydrateFocusNode,
-                      onScanBarcode: _isSaving || _capturingBarcode
-                          ? null
-                          : _scanBarcode,
-                      barcodeScanInProgress: _capturingBarcode,
-                      onReadNutrition: _isSaving || _capturingNutrition
-                          ? null
-                          : _scanOcr,
-                      nutritionCaptureInProgress: _capturingNutrition,
-                      onRecalculateNutrition: _recalculateNutrition,
-                      recalculationBlockReason: _recalculationBlockReason,
-                      onChanged: (_) {
-                        setState(() {
-                          inputError = null;
-                        });
-                      },
-                      onBaseUnitChanged: (unit) {
-                        setState(() {
-                          baseUnit = unit;
-                          _basisLinkedToPackage = false;
-                          inputError = null;
-                        });
-                      },
-                    ),
+                      });
+                    },
+                    onBaseUnitChanged: (unit) {
+                      setState(() {
+                        baseUnit = unit;
+                        _basisLinkedToPackage = false;
+                        inputError = null;
+                      });
+                    },
+                  ),
 
-                    if (_currentCatalogSource != null) ...[
-                      AppSpacing.gapSM,
-                      Text(
-                        'CATALOG · ${_currentCatalogSource!.name} · '
-                        '${_formatAmount(_currentCatalogSource!.baseQuantity.value)} '
-                        '${_currentCatalogSource!.baseQuantity.unit.stableId}',
-                        key: const ValueKey('food-catalog-selection'),
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.primary,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-
-                    if (_currentRecipeSource != null) ...[
-                      AppSpacing.gapSM,
-                      Text(
-                        'RECIPE · ${_currentRecipeSource!.name}',
-                        key: const ValueKey('food-recipe-selection'),
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.primary,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-
-                    AppSpacing.gapMD,
-
-                    if (!_hasActiveCatalogReference)
-                      OperationButton(
-                        key: const ValueKey('food-save-to-catalog'),
-                        icon: Icons.add_business,
-                        text: 'SAVE TO DATABASE',
-                        deferFeedback: !_isSaving,
-                        onPressed: _isSaving ? null : _saveCurrentToCatalog,
-                      ),
-                  ] else
-                    _databaseInput(),
-
-                  if (inputError != null) ...[
-                    AppSpacing.gapMD,
+                  if (_currentCatalogSource != null) ...[
+                    AppSpacing.gapSM,
                     Text(
-                      inputError!,
+                      'CATALOG · ${_currentCatalogSource!.name} · '
+                      '${_formatAmount(_currentCatalogSource!.baseQuantity.value)} '
+                      '${_currentCatalogSource!.baseQuantity.unit.stableId}',
+                      key: const ValueKey('food-catalog-selection'),
                       style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
+                        color: Theme.of(context).colorScheme.primary,
+                        fontWeight: FontWeight.bold,
                       ),
                     ),
                   ],
+
+                  if (_currentRecipeSource != null) ...[
+                    AppSpacing.gapSM,
+                    Text(
+                      'RECIPE · ${_currentRecipeSource!.name}',
+                      key: const ValueKey('food-recipe-selection'),
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.primary,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+
+                  AppSpacing.gapMD,
+
+                  if (supply)
+                    Row(
+                      children: [
+                        if (!_hasActiveCatalogReference) ...[
+                          Expanded(
+                            child: OutlinedButton(
+                              key: const ValueKey('food-save-to-catalog'),
+                              onPressed: _isSaving
+                                  ? null
+                                  : _saveCurrentToCatalog,
+                              child: const Text(
+                                'SAVE TO DATABASE',
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                        Expanded(
+                          child: ElevatedButton(
+                            key: const ValueKey('food-meal-item-action'),
+                            onPressed: _isSaving ? null : addFood,
+                            child: const Text('ADD FOOD'),
+                          ),
+                        ),
+                      ],
+                    )
+                  else if (!_hasActiveCatalogReference)
+                    OperationButton(
+                      key: const ValueKey('food-save-to-catalog'),
+                      icon: Icons.add_business,
+                      text: 'SAVE TO DATABASE',
+                      deferFeedback: !_isSaving,
+                      onPressed: _isSaving ? null : _saveCurrentToCatalog,
+                    ),
+                ] else
+                  _databaseInput(),
+
+                if (inputError != null) ...[
+                  AppSpacing.gapMD,
+                  Text(
+                    inputError!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ],
+
+                AppSpacing.gapXL,
+
+                if (supply ||
+                    _inputMode == _FoodEntryInputMode.manual ||
+                    items.isNotEmpty)
+                  FoodItemList(
+                    items: preview,
+                    catalogSources: previewCatalogSources,
+                    recipeSources: previewRecipeSources,
+                    quantityUnits: [
+                      ..._quantityUnits,
+                      if (_currentFoodItem() != null) baseUnit,
+                    ],
+                    onDelete: (index) {
+                      if (index < items.length) {
+                        removeFood(index);
+                      }
+                    },
+                    onTap: (index) {
+                      if (index < items.length &&
+                          _mealItemEditingIndex == null) {
+                        _openMealItemEditor(index);
+                      }
+                    },
+                    onQuantityChanged: updateQuantity,
+                    editableItemCount: items.length,
+                    actionIcon: Icons.add_circle_outline,
+                    actionText: 'ADD FOOD',
+                    deferFeedback: true,
+                    onAction: addFood,
+                    showPrimaryAction:
+                        !supply && _inputMode == _FoodEntryInputMode.manual,
+                  ),
+
+                if (_mealItemEditingIndex != null) ...[
+                  AppSpacing.gapMD,
+                  _mealItemEditor(),
+                ],
+
+                if (preview.isNotEmpty) ...[
+                  AppSpacing.gapXL,
+
+                  if (!supply) FoodTotalCard(items: preview),
+
+                  AppSpacing.gapLG,
+
+                  OperationTextField(
+                    controller: memoController,
+                    label: 'Meal Memo',
+                    maxLines: 3,
+                  ),
 
                   AppSpacing.gapXL,
 
-                  if (_inputMode == _FoodEntryInputMode.manual ||
-                      items.isNotEmpty)
-                    FoodItemList(
-                      items: preview,
-                      catalogSources: previewCatalogSources,
-                      recipeSources: previewRecipeSources,
-                      quantityUnits: [
-                        ..._quantityUnits,
-                        if (_currentFoodItem() != null) baseUnit,
-                      ],
-                      onDelete: (index) {
-                        if (index < items.length) {
-                          removeFood(index);
-                        }
-                      },
-                      onTap: (index) {
-                        if (index < items.length &&
-                            _mealItemEditingIndex == null) {
-                          _openMealItemEditor(index);
-                        }
-                      },
-                      onQuantityChanged: updateQuantity,
-                      editableItemCount: items.length,
-                      actionIcon: Icons.add_circle_outline,
-                      actionText: 'ADD FOOD',
-                      deferFeedback: true,
-                      onAction: addFood,
-                      showPrimaryAction:
-                          _inputMode == _FoodEntryInputMode.manual,
-                    ),
-
-                  if (_mealItemEditingIndex != null) ...[
-                    AppSpacing.gapMD,
-                    _mealItemEditor(),
-                  ],
-
-                  if (preview.isNotEmpty) ...[
-                    AppSpacing.gapXL,
-
-                    FoodTotalCard(items: preview),
-
-                    AppSpacing.gapLG,
-
-                    OperationTextField(
-                      controller: memoController,
-                      label: 'Meal Memo',
-                      maxLines: 3,
-                    ),
-
-                    AppSpacing.gapXL,
-
-                    OperationButton(
-                      icon: Icons.save,
-                      text: widget.initialMeal == null
-                          ? 'SAVE MEAL'
-                          : 'UPDATE MEAL',
-                      frostedGradient: true,
-                      deferFeedback: true,
-                      onPressed: _isSaving ? null : saveMeal,
-                    ),
-                  ],
+                  OperationButton(
+                    icon: Icons.save,
+                    text: widget.initialMeal == null
+                        ? 'SAVE MEAL'
+                        : 'UPDATE MEAL',
+                    frostedGradient: true,
+                    deferFeedback: true,
+                    onPressed: _isSaving ? null : saveMeal,
+                  ),
                 ],
-              ),
-            ).actionableFeedback(),
-          ],
+              ],
+            ),
+          ).actionableFeedback(),
         ],
-      ),
+      ],
     );
+    return supply ? content : OperationCard(child: content);
   }
 
   static String _formatAmount(double value) {

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_spacing.dart';
 import '../../themes/base_camp/base_camp_retro_theme.dart';
+import 'food_supply_v13.dart';
 
 /// Route-local, immutable presentation tokens shared by FOOD ENTRY and FOOD
 /// DATABASE add/edit forms. Domain data and controllers stay owned by each
@@ -102,8 +103,9 @@ class FoodFormTheme extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) =>
-      Theme(data: FoodFormMetrics.applyTo(Theme.of(context)), child: child);
+  Widget build(BuildContext context) => isFoodSupply(context)
+      ? child
+      : Theme(data: FoodFormMetrics.applyTo(Theme.of(context)), child: child);
 }
 
 /// The category value is intentionally more compact than its field label and

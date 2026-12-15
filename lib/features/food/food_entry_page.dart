@@ -13,7 +13,6 @@ import '../../core/services/daily_log_mutation_guard.dart';
 import '../../core/widgets/confirmed_log_message.dart';
 import '../operation_date/services/operation_date_service.dart';
 import '../themes/base_camp/base_camp_presentation.dart';
-import '../themes/base_camp/base_camp_retro_terminal.dart';
 
 import 'services/food_submit_service.dart';
 import '../repositories/app_repository_container.dart';
@@ -31,6 +30,7 @@ import 'widgets/food_summary_card.dart';
 import 'widgets/food_vfd_back_button.dart';
 import 'widgets/food_vfd_scale_display_title.dart';
 import 'widgets/food_feature_chrome.dart';
+import 'widgets/food_supply_v13.dart';
 
 class FoodEntryPage extends StatefulWidget {
   final OperationDateService operationDateService;
@@ -214,40 +214,40 @@ class _FoodEntryPageState extends State<FoodEntryPage> {
         if (didPop) FocusScope.of(context).unfocus();
       },
       child: FoodFeatureScaffold(
-        appBar: BaseCampPresentation.isActive(context)
-            ? AppBar(
-                centerTitle: true,
-                backgroundColor: BaseCampTerminalPalette.housing,
-                foregroundColor: const Color(0xffaeb894),
-                surfaceTintColor: Colors.transparent,
-                scrolledUnderElevation: 0,
-                leading: Navigator.canPop(context)
-                    ? const FoodVfdBackButton()
-                    : null,
-                title: coffeeToolbarTitle(
-                  context,
-                  baseCampSaveTitle(
+        supply: true,
+        appBar:
+            foodSupplyAppBar(
+              context,
+              title: 'FOOD ENTRY',
+              subtitle: 'FIELD SUPPLY / 01',
+              titleWrapper: (heading) =>
+                  coffeeToolbarTitle(
                     context,
-                    BaseCampSaveModule.food,
-                    const Text('FOOD ENTRY'),
-                  ),
-                ),
-              )
-            : foodFeatureAppBar(
-                title: 'FOOD ENTRY',
-                leading: Navigator.canPop(context)
-                    ? (PresentationCapabilities.staticAppBarOf(context)
-                          ? const ClassicBackButton()
-                          : const FoodVfdBackButton())
-                    : null,
-                mode: FoodVfdScaleDisplayMode.entry,
-              ),
+                    baseCampSaveTitle(
+                      context,
+                      BaseCampSaveModule.food,
+                      heading,
+                    ),
+                  ) ??
+                  heading,
+            ) ??
+            foodFeatureAppBar(
+              title: 'FOOD ENTRY',
+              leading: Navigator.canPop(context)
+                  ? (PresentationCapabilities.staticAppBarOf(context)
+                        ? const ClassicBackButton()
+                        : const FoodVfdBackButton())
+                  : null,
+              mode: FoodVfdScaleDisplayMode.entry,
+            ),
         body: _localDate == null && _dateLoadError == null
             ? const Center(child: CircularProgressIndicator())
             : _dateLoadError != null
             ? const Center(child: Text('Operation Dateを取得できませんでした。'))
             : Padding(
-                padding: const EdgeInsets.all(16),
+                padding: EdgeInsets.all(
+                  BaseCampPresentation.isActive(context) ? 12 : 16,
+                ),
                 child: SingleChildScrollView(
                   controller: _scrollController,
                   child: Column(

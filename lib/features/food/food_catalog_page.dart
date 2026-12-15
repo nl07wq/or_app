@@ -36,6 +36,7 @@ import 'widgets/food_thumbnail.dart';
 import 'widgets/food_form_theme.dart';
 import 'widgets/food_quantity_unit_field.dart';
 import 'widgets/food_feature_chrome.dart';
+import 'widgets/food_supply_v13.dart';
 import 'widgets/food_saved_floating_hud.dart';
 import '../themes/base_camp/base_camp_retro_terminal.dart';
 import '../themes/base_camp/base_camp_presentation.dart';
@@ -226,8 +227,11 @@ class _FoodCatalogPageState extends State<FoodCatalogPage> {
     final saved = await Navigator.push<FoodCatalogEntry>(
       context,
       MaterialPageRoute(
-        builder: (_) =>
-            FoodCatalogEditorPage(repository: _repository, initialEntry: entry),
+        builder: (_) => FoodCatalogEditorPage(
+          repository: _repository,
+          initialEntry: entry,
+          supply: true,
+        ),
       ),
     );
     if (saved != null) await _load();
@@ -300,18 +304,30 @@ class _FoodCatalogPageState extends State<FoodCatalogPage> {
       return true;
     },
     child: FoodFeatureScaffold(
-      appBar: foodFeatureAppBar(
-        leading: const ActionableBackButton(),
-        title: widget.selectionMode
-            ? widget.recipesEnabled
-                  ? widget.mealsEnabled
-                        ? MediaQuery.sizeOf(context).width < 480
-                              ? 'SELECT MASTER'
-                              : 'SELECT FOOD / RECIPE / MEAL'
-                        : 'SELECT FOOD / RECIPE'
-                  : 'SELECT FOOD'
-            : 'FOOD DATABASE',
-      ),
+      supply: true,
+      appBar: !widget.selectionMode
+          ? foodSupplyAppBar(
+                  context,
+                  title: 'FOOD DATABASE',
+                  subtitle: 'SUPPLY CATALOG',
+                  leading: const ActionableBackButton(),
+                ) ??
+                foodFeatureAppBar(
+                  leading: const ActionableBackButton(),
+                  title: 'FOOD DATABASE',
+                )
+          : foodFeatureAppBar(
+              leading: const ActionableBackButton(),
+              title: widget.selectionMode
+                  ? widget.recipesEnabled
+                        ? widget.mealsEnabled
+                              ? MediaQuery.sizeOf(context).width < 480
+                                    ? 'SELECT MASTER'
+                                    : 'SELECT FOOD / RECIPE / MEAL'
+                              : 'SELECT FOOD / RECIPE'
+                        : 'SELECT FOOD'
+                  : 'FOOD DATABASE',
+            ),
       floatingActionButton:
           widget.selectionMode ||
               appInitializationController.value.isReadOnly ||
@@ -333,7 +349,9 @@ class _FoodCatalogPageState extends State<FoodCatalogPage> {
               }),
             ).actionableFeedback(),
       body: Padding(
-        padding: AppSpacing.cardPadding,
+        padding: BaseCampPresentation.isActive(context)
+            ? const EdgeInsets.all(12)
+            : AppSpacing.cardPadding,
         child: Column(
           children: [
             if (widget.recipesEnabled && !widget.selectionViewLocked) ...[
@@ -399,6 +417,10 @@ class _FoodCatalogPageState extends State<FoodCatalogPage> {
                 AppSpacing.gapMD,
               ],
               Expanded(child: _body()),
+              if (BaseCampPresentation.isActive(context) &&
+                  !widget.selectionMode &&
+                  !appInitializationController.value.isReadOnly)
+                _supplyRegisterAction(),
             ],
           ],
         ),
@@ -406,7 +428,92 @@ class _FoodCatalogPageState extends State<FoodCatalogPage> {
     ),
   );
 
-  Widget _foodDatabaseSurface() => Column(
+  Widget _foodDatabaseSurface() => Builder(
+    builder: (context) =>
+        isFoodSupply(context) ? _supplyCatalog() : _legacyFoodDatabaseSurface(),
+  );
+
+  Widget _supplyRegisterAction() => SizedBox(
+    width: double.infinity,
+    child: ElevatedButton(
+      key: const ValueKey('food-catalog-add'),
+      onPressed: switch (_view) {
+        _FoodDatabaseView.food => _openEditor,
+        _FoodDatabaseView.recipe => _openRecipeEditor,
+        _FoodDatabaseView.meal => _openMealEditor,
+      },
+      child: Text(switch (_view) {
+        _FoodDatabaseView.food => '＋ REGISTER FOOD',
+        _FoodDatabaseView.recipe => '＋ ADD RECIPE',
+        _FoodDatabaseView.meal => '＋ CREATE MEAL',
+      }),
+    ).actionableFeedback(),
+  );
+
+  Widget _supplyCatalog() {
+    if (_loading || _error != null) return _body();
+    final entries = _visible;
+    final canRegister =
+        !widget.selectionMode && !appInitializationController.value.isReadOnly;
+    return ListView.builder(
+      itemCount: entries.length + 2,
+      itemBuilder: (context, index) {
+        if (index == 0) {
+          return Column(
+            children: [
+              TextField(
+                key: const ValueKey('food-catalog-search'),
+                controller: _search,
+                decoration: const InputDecoration(
+                  hintText: '食品名・商品名を検索',
+                  prefixIcon: Icon(Icons.search),
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<FoodCatalogCategory>(
+                key: const ValueKey('food-supply-category'),
+                initialValue: _selectedCategory,
+                isExpanded: true,
+                hint: const Text('ALL CATEGORIES'),
+                items: [
+                  const DropdownMenuItem(child: Text('ALL CATEGORIES')),
+                  for (final category in FoodCatalogCategory.values)
+                    DropdownMenuItem(
+                      value: category,
+                      child: Text(foodCatalogCategoryLabel(category)),
+                    ),
+                ],
+                onChanged: _selectCategory,
+              ),
+              const SizedBox(height: 12),
+            ],
+          );
+        }
+        if (index > entries.length) {
+          return Column(
+            children: [
+              if (entries.isEmpty) const Text('食品が見つかりません'),
+              if (canRegister) ...[
+                const SizedBox(height: 4),
+                _supplyRegisterAction(),
+              ],
+            ],
+          );
+        }
+        final entry = entries[index - 1];
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: _FoodCatalogListCard(
+            entry: entry,
+            onTap: () => _openEntry(entry),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _legacyFoodDatabaseSurface() => Column(
     children: [
       Builder(
         builder: (context) {
@@ -697,6 +804,63 @@ class _FoodCatalogListCard extends StatelessWidget {
       foodCatalogCategoryLabel(entry.category),
       FoodNutritionFormatter.compactQuantity(entry.baseQuantity),
     ].join('  ');
+    if (isFoodSupply(context)) {
+      return Material(
+        key: ValueKey('food-catalog-card-${entry.foodId}'),
+        color: supplyPanel,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(5),
+          side: const BorderSide(color: supplyBorder),
+        ),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(5),
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: Row(
+              children: [
+                FoodSupplyThumbnail(
+                  visualKey: entry.visualKey,
+                  width: 43,
+                  height: 49,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        entry.name,
+                        key: ValueKey('food-catalog-name-${entry.foodId}'),
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      Text(
+                        metadata,
+                        key: ValueKey('food-catalog-metadata-${entry.foodId}'),
+                        style: const TextStyle(
+                          fontSize: 10,
+                          color: supplyMuted,
+                        ),
+                      ),
+                      if (entry.barcodeValue case final barcode?)
+                        Text(
+                          barcode,
+                          style: const TextStyle(
+                            fontSize: 10,
+                            color: supplyMuted,
+                          ),
+                        ),
+                      const Divider(height: 9, color: Color(0xffb4a88b)),
+                      FoodSupplyNutritionLine(nutrition: entry.nutrition),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return Material(
       key: ValueKey('food-catalog-card-${entry.foodId}'),
       color: palette?.field ?? const Color(0xA8141B24),
@@ -915,12 +1079,14 @@ class FoodCatalogEditorPage extends StatefulWidget {
     this.initialEntry,
     this.draft,
     this.captureGateway,
+    this.supply = false,
   });
 
   final FoodCatalogRepository repository;
   final FoodCatalogEntry? initialEntry;
   final FoodCatalogDraft? draft;
   final FoodInputCaptureGateway? captureGateway;
+  final bool supply;
 
   @override
   State<FoodCatalogEditorPage> createState() => _FoodCatalogEditorPageState();
@@ -1541,164 +1707,249 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
       return true;
     },
     child: FoodFeatureScaffold(
-      appBar: foodFeatureAppBar(
-        leading: const ActionableBackButton(),
-        title: widget.initialEntry == null ? 'ADD FOOD' : 'EDIT FOOD',
-      ),
-      body: FoodFormTheme(
-        child: SingleChildScrollView(
-          padding: AppSpacing.cardPadding,
-          child: OperationCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const SectionHeader(icon: Icons.restaurant_menu, title: 'FOOD'),
-                FoodFormMetrics.gap,
-                OperationButton(
-                  key: const ValueKey('food-catalog-ocr'),
-                  icon: Icons.document_scanner,
-                  text: _capturing
-                      ? 'PROCESSING IMAGE'
-                      : 'SCAN NUTRITION LABEL',
-                  onPressed: _capturing || _saving ? null : _scanOcr,
-                ),
-                FoodFormMetrics.gap,
-                OperationTextField(controller: _name, label: 'NAME'),
-                FoodFormMetrics.gap,
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final brand = OperationTextField(
-                      controller: _brand,
-                      label: 'BRAND',
-                    );
-                    final category = FoodCategoryDropdown<FoodCatalogCategory>(
-                      value: _category,
-                      values: FoodCatalogCategory.values,
-                      labelFor: foodCatalogCategoryLabel,
-                      onChanged: (value) {
-                        if (value == null) return;
-                        if (value == _category) return;
-                        GlobalTouchRipple.previewFeedback(
-                          TouchFeedbackSound.cursor,
-                        );
-                        setState(() => _category = value);
-                      },
-                    );
-                    if (constraints.maxWidth < 300) {
-                      return Column(
-                        key: const ValueKey('food-catalog-attributes-stacked'),
-                        children: [brand, FoodFormMetrics.gap, category],
-                      );
-                    }
-                    return Row(
-                      key: const ValueKey('food-catalog-attributes-paired'),
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(child: brand),
-                        FoodFormMetrics.horizontalGap,
-                        Expanded(child: category),
-                      ],
-                    );
-                  },
-                ),
-                FoodFormMetrics.gap,
-                _FoodThumbnailField(
-                  visualKey: _visualKey,
-                  onChange: _selectThumbnail,
-                ),
-                FoodFormMetrics.gap,
-                Row(
-                  children: [
-                    Expanded(
-                      child: OperationTextField(
-                        controller: _barcode,
-                        label: 'BARCODE / JAN',
-                        onChanged: (_) => setState(() {}),
-                      ),
-                    ),
-                    FoodFormMetrics.horizontalGap,
-                    OutlinedButton.icon(
-                      key: const ValueKey('food-catalog-barcode-scan'),
-                      onPressed: _capturing || _saving ? null : _scanBarcode,
-                      icon: const Icon(Icons.qr_code_scanner),
-                      label: Text(_capturing ? '...' : 'SCAN'),
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: FoodFormMetrics.barcodeButtonSize,
-                        padding: FoodFormMetrics.barcodeButtonPadding,
-                      ),
-                    ).actionableFeedback(),
-                  ],
-                ),
-                if (_barcode.text.trim().isNotEmpty) ...[
-                  AppSpacing.gapXS,
-                  Text(
-                    'FORMAT  ${_detectBarcodeFormat(_barcode.text.trim()).name.toUpperCase()}',
-                    key: const ValueKey('food-catalog-barcode-format'),
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
-                FoodFormMetrics.gap,
-                _quantityRow(
-                  controller: _packageQuantity,
-                  label: 'PACKAGE QUANTITY',
-                  value: _packageUnit,
-                  allowNull: true,
-                  onTextChanged: _packageQuantityChanged,
-                  onChanged: _packageUnitChanged,
-                ),
-                FoodFormMetrics.gap,
-                _quantityRow(
-                  controller: _baseQuantity,
-                  label: 'NUTRITION BASIS',
-                  value: _baseUnit,
-                  onTextChanged: _baseQuantityChanged,
-                  onChanged: _baseUnitChanged,
-                ),
-                FoodFormMetrics.gap,
-                _nutritionEditorPanel(),
-                FoodFormMetrics.gap,
-                OperationButton(
-                  key: const ValueKey('food-catalog-recalculate-nutrition'),
-                  icon: Icons.calculate_outlined,
-                  text: 'RECALCULATE NUTRITION',
-                  onPressed: _recalculationBlockReason == null
-                      ? _previewNutritionRecalculation
-                      : null,
-                  reportUnavailableTap: _recalculationBlockReason != null,
-                ),
-                if (_recalculationBlockReason case final reason?) ...[
-                  AppSpacing.gapXS,
-                  Text(
-                    reason,
-                    key: const ValueKey('food-catalog-recalculation-reason'),
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
-                FoodFormMetrics.gap,
-                OperationTextField(controller: _memo, label: 'MEMO'),
-                if (_error != null) ...[
-                  FoodFormMetrics.gap,
-                  Text(
-                    _error!,
-                    key: const ValueKey('food-catalog-error'),
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                  ),
-                ],
-                AppSpacing.gapXL,
-                OperationButton(
-                  icon: Icons.save,
-                  text: 'SAVE',
-                  onPressed: _saving ? null : _save,
-                  deferFeedback: true,
-                ),
-              ],
-            ),
+      supply: widget.supply,
+      appBar:
+          (widget.supply
+              ? foodSupplyAppBar(
+                  context,
+                  title: widget.initialEntry == null ? 'ADD FOOD' : 'EDIT FOOD',
+                  subtitle: 'SUPPLY CATALOG',
+                  leading: const ActionableBackButton(),
+                )
+              : null) ??
+          foodFeatureAppBar(
+            leading: const ActionableBackButton(),
+            title: widget.initialEntry == null ? 'ADD FOOD' : 'EDIT FOOD',
           ),
+      body: FoodFormTheme(
+        child: Builder(
+          builder: (context) {
+            final supply = isFoodSupply(context);
+            return SingleChildScrollView(
+              padding: supply
+                  ? const EdgeInsets.all(12)
+                  : AppSpacing.cardPadding,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  OperationCard(
+                    padding: supply
+                        ? const EdgeInsets.all(12)
+                        : AppSpacing.cardPadding,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (supply)
+                          const FoodSupplyStrip('FOOD INFORMATION')
+                        else
+                          const SectionHeader(
+                            icon: Icons.restaurant_menu,
+                            title: 'FOOD',
+                          ),
+                        FoodFormMetrics.gap,
+                        if (!supply) ...[
+                          OperationButton(
+                            key: const ValueKey('food-catalog-ocr'),
+                            icon: Icons.document_scanner,
+                            text: _capturing
+                                ? 'PROCESSING IMAGE'
+                                : 'SCAN NUTRITION LABEL',
+                            onPressed: _capturing || _saving ? null : _scanOcr,
+                          ),
+                          FoodFormMetrics.gap,
+                        ],
+                        OperationTextField(controller: _name, label: 'NAME'),
+                        FoodFormMetrics.gap,
+                        LayoutBuilder(
+                          builder: (context, constraints) {
+                            final brand = OperationTextField(
+                              controller: _brand,
+                              label: 'BRAND',
+                            );
+                            final category =
+                                FoodCategoryDropdown<FoodCatalogCategory>(
+                                  value: _category,
+                                  values: FoodCatalogCategory.values,
+                                  labelFor: foodCatalogCategoryLabel,
+                                  onChanged: (value) {
+                                    if (value == null) return;
+                                    if (value == _category) return;
+                                    GlobalTouchRipple.previewFeedback(
+                                      TouchFeedbackSound.cursor,
+                                    );
+                                    setState(() => _category = value);
+                                  },
+                                );
+                            if (!supply && constraints.maxWidth < 300) {
+                              return Column(
+                                key: const ValueKey(
+                                  'food-catalog-attributes-stacked',
+                                ),
+                                children: [
+                                  brand,
+                                  FoodFormMetrics.gap,
+                                  category,
+                                ],
+                              );
+                            }
+                            return Row(
+                              key: const ValueKey(
+                                'food-catalog-attributes-paired',
+                              ),
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(child: brand),
+                                FoodFormMetrics.horizontalGap,
+                                Expanded(child: category),
+                              ],
+                            );
+                          },
+                        ),
+                        FoodFormMetrics.gap,
+                        _FoodThumbnailField(
+                          visualKey: _visualKey,
+                          onChange: _selectThumbnail,
+                        ),
+                        FoodFormMetrics.gap,
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OperationTextField(
+                                controller: _barcode,
+                                label: 'BARCODE / JAN',
+                                onChanged: (_) => setState(() {}),
+                              ),
+                            ),
+                            FoodFormMetrics.horizontalGap,
+                            OutlinedButton.icon(
+                              key: const ValueKey('food-catalog-barcode-scan'),
+                              onPressed: _capturing || _saving
+                                  ? null
+                                  : _scanBarcode,
+                              icon: const Icon(Icons.qr_code_scanner),
+                              label: Text(_capturing ? '...' : 'SCAN'),
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: FoodFormMetrics.barcodeButtonSize,
+                                padding: FoodFormMetrics.barcodeButtonPadding,
+                              ),
+                            ).actionableFeedback(),
+                          ],
+                        ),
+                        if (_barcode.text.trim().isNotEmpty) ...[
+                          AppSpacing.gapXS,
+                          Text(
+                            'FORMAT  ${_detectBarcodeFormat(_barcode.text.trim()).name.toUpperCase()}',
+                            key: const ValueKey('food-catalog-barcode-format'),
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                        FoodFormMetrics.gap,
+                        _pairedBasis(
+                          supply: supply,
+                          package: _quantityRow(
+                            controller: _packageQuantity,
+                            label: 'PACKAGE QUANTITY',
+                            value: _packageUnit,
+                            allowNull: true,
+                            onTextChanged: _packageQuantityChanged,
+                            onChanged: _packageUnitChanged,
+                          ),
+                          basis: _quantityRow(
+                            controller: _baseQuantity,
+                            label: 'NUTRITION BASIS',
+                            value: _baseUnit,
+                            onTextChanged: _baseQuantityChanged,
+                            onChanged: _baseUnitChanged,
+                          ),
+                        ),
+                        FoodFormMetrics.gap,
+                        _nutritionEditorPanel(),
+                        FoodFormMetrics.gap,
+                        OperationButton(
+                          key: const ValueKey(
+                            'food-catalog-recalculate-nutrition',
+                          ),
+                          icon: Icons.calculate_outlined,
+                          text: 'RECALCULATE NUTRITION',
+                          onPressed: _recalculationBlockReason == null
+                              ? _previewNutritionRecalculation
+                              : null,
+                          reportUnavailableTap:
+                              _recalculationBlockReason != null,
+                        ),
+                        if (_recalculationBlockReason case final reason?) ...[
+                          AppSpacing.gapXS,
+                          Text(
+                            reason,
+                            key: const ValueKey(
+                              'food-catalog-recalculation-reason',
+                            ),
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                        FoodFormMetrics.gap,
+                        OperationTextField(controller: _memo, label: 'MEMO'),
+                        if (_error != null) ...[
+                          FoodFormMetrics.gap,
+                          Text(
+                            _error!,
+                            key: const ValueKey('food-catalog-error'),
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                          ),
+                        ],
+                        if (!supply) ...[
+                          AppSpacing.gapXL,
+                          OperationButton(
+                            icon: Icons.save,
+                            text: 'SAVE',
+                            onPressed: _saving ? null : _save,
+                            deferFeedback: true,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (supply) ...[
+                    const SizedBox(height: 12),
+                    ActionableFeedbackRegion(
+                      enabled: !_saving,
+                      deferResolution: true,
+                      child: ElevatedButton(
+                        onPressed: _saving ? null : _save,
+                        child: const Text('SAVE'),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            );
+          },
         ),
       ),
     ),
+  );
+
+  Widget _pairedBasis({
+    required bool supply,
+    required Widget package,
+    required Widget basis,
+  }) => LayoutBuilder(
+    builder: (context, constraints) {
+      if (supply &&
+          constraints.maxWidth >= MediaQuery.textScalerOf(context).scale(320)) {
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: package),
+            const SizedBox(width: 8),
+            Expanded(child: basis),
+          ],
+        );
+      }
+      return Column(children: [package, FoodFormMetrics.gap, basis]);
+    },
   );
 
   Widget _quantityRow({
@@ -1746,6 +1997,46 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
   Widget _nutritionEditorPanel() {
     return Builder(
       builder: (terminalContext) {
+        if (isFoodSupply(terminalContext)) {
+          return FoodSupplyNutrientGrid(
+            key: const ValueKey('food-catalog-nutrition-panel'),
+            basis: 'NUTRITION DATA · ${_baseQuantity.text}${_unit(_baseUnit)}',
+            fields: [
+              FoodSupplyNutrientField(
+                label: 'ENERGY',
+                unit: 'kcal',
+                color: supplyInk,
+                controller: _calories,
+                focusNode: _caloriesFocusNode,
+                onChanged: (_) => setState(() => _rawCalories = null),
+              ),
+              FoodSupplyNutrientField(
+                label: 'PROTEIN',
+                unit: 'g',
+                color: supplyPfc[0],
+                controller: _protein,
+                focusNode: _proteinFocusNode,
+                onChanged: (_) => setState(() => _rawProtein = null),
+              ),
+              FoodSupplyNutrientField(
+                label: 'FAT',
+                unit: 'g',
+                color: const Color(0xff987b42),
+                controller: _fat,
+                focusNode: _fatFocusNode,
+                onChanged: (_) => setState(() => _rawFat = null),
+              ),
+              FoodSupplyNutrientField(
+                label: 'CARBS',
+                unit: 'g',
+                color: const Color(0xff527779),
+                controller: _carbs,
+                focusNode: _carbsFocusNode,
+                onChanged: (_) => setState(() => _rawCarbohydrate = null),
+              ),
+            ],
+          );
+        }
         final palette = BaseCampTerminalPaletteScope.maybeOf(terminalContext);
         return Container(
           key: const ValueKey('food-catalog-nutrition-panel'),
@@ -2044,7 +2335,10 @@ class _FoodThumbnailField extends StatelessWidget {
   Widget _buildHorizontalLayout(BuildContext context) => Row(
     key: const ValueKey('food-catalog-thumbnail-layout-horizontal'),
     children: [
-      FoodThumbnail(visualKey: visualKey, size: 48),
+      if (isFoodSupply(context))
+        FoodSupplyThumbnail(visualKey: visualKey, width: 52, height: 52)
+      else
+        FoodThumbnail(visualKey: visualKey, size: 48),
       const SizedBox(width: AppSpacing.sm),
       Expanded(
         child: Column(
@@ -2064,7 +2358,10 @@ class _FoodThumbnailField extends StatelessWidget {
       const SizedBox(height: AppSpacing.sm),
       Row(
         children: [
-          FoodThumbnail(visualKey: visualKey, size: 48),
+          if (isFoodSupply(context))
+            FoodSupplyThumbnail(visualKey: visualKey, width: 52, height: 52)
+          else
+            FoodThumbnail(visualKey: visualKey, size: 48),
           const SizedBox(width: AppSpacing.sm),
           Expanded(child: _value()),
         ],
@@ -2163,8 +2460,11 @@ class FoodCatalogDetailPage extends StatelessWidget {
     final saved = await Navigator.push<FoodCatalogEntry>(
       context,
       MaterialPageRoute(
-        builder: (_) =>
-            FoodCatalogEditorPage(repository: repository, initialEntry: entry),
+        builder: (_) => FoodCatalogEditorPage(
+          repository: repository,
+          initialEntry: entry,
+          supply: true,
+        ),
       ),
     );
     if (saved != null && context.mounted) Navigator.pop(context, true);
@@ -2188,10 +2488,18 @@ class FoodCatalogDetailPage extends StatelessWidget {
     final nutrition = entry.nutrition;
     final hasChart = FoodPfcBalanceCard.hasBalance(nutrition);
     return FoodFeatureScaffold(
-      appBar: foodFeatureAppBar(
-        leading: const ActionableBackButton(),
-        title: 'FOOD DETAIL',
-      ),
+      supply: true,
+      appBar:
+          foodSupplyAppBar(
+            context,
+            title: 'FOOD DETAIL',
+            subtitle: 'SUPPLY CATALOG',
+            leading: const ActionableBackButton(),
+          ) ??
+          foodFeatureAppBar(
+            leading: const ActionableBackButton(),
+            title: 'FOOD DETAIL',
+          ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(AppSpacing.lg),
         child: Builder(
@@ -2329,6 +2637,12 @@ class _FoodDetailSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (isFoodSupply(context)) {
+      return Card(
+        margin: EdgeInsets.zero,
+        child: Padding(padding: const EdgeInsets.all(12), child: child),
+      );
+    }
     final palette = BaseCampTerminalPaletteScope.maybeOf(context);
     return Container(
       decoration: BoxDecoration(
@@ -2364,15 +2678,20 @@ class _FoodDetailInformationRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final supply = isFoodSupply(context);
     final palette = BaseCampTerminalPaletteScope.maybeOf(context);
     final labelStyle = TextStyle(
-      color: palette?.auxiliaryText ?? const Color(0xFF7898AB),
+      color: supply
+          ? supplyMuted
+          : palette?.auxiliaryText ?? const Color(0xFF7898AB),
       fontSize: 10.5,
       fontWeight: FontWeight.w700,
       letterSpacing: .55,
     );
     final valueStyle = TextStyle(
-      color: palette?.primaryText ?? const Color(0xFFF1F7FF),
+      color: supply
+          ? supplyInk
+          : palette?.primaryText ?? const Color(0xFFF1F7FF),
       fontSize: 13,
       fontWeight: FontWeight.w600,
       height: 1.35,

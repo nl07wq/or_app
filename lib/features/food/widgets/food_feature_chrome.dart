@@ -11,6 +11,7 @@ import '../../themes/base_camp/base_camp_presentation.dart';
 import 'food_ambient_comparison.dart';
 import 'food_vfd_scale_display_title.dart';
 import 'food_design.dart';
+import 'food_supply_v13.dart';
 
 /// Feature-local FOOD chrome. It keeps one shared Continuous Circulation
 /// world behind each FOOD route while allowing each route to retain its
@@ -21,11 +22,13 @@ class FoodFeatureScaffold extends StatelessWidget {
     required this.appBar,
     required this.body,
     this.floatingActionButton,
+    this.supply = false,
   });
 
   final PreferredSizeWidget appBar;
   final Widget body;
   final Widget? floatingActionButton;
+  final bool supply;
 
   @override
   Widget build(BuildContext context) {
@@ -37,6 +40,16 @@ class FoodFeatureScaffold extends StatelessWidget {
     final appBarHeight =
         appBar.preferredSize.height + MediaQuery.paddingOf(context).top;
     final base = Theme.of(context);
+    if (baseCamp && supply) {
+      return Theme(
+        data: foodSupplyTheme(base),
+        child: Scaffold(
+          backgroundColor: supplyBackground,
+          appBar: appBar,
+          body: body,
+        ),
+      );
+    }
     final scaffold = Scaffold(
       backgroundColor: Colors.transparent,
       extendBodyBehindAppBar: true,

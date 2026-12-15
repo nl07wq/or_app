@@ -5,6 +5,8 @@ import '../../../core/engine/food_summary.dart';
 
 import '../../../core/widgets/operation_card.dart';
 import '../../../core/widgets/section_header.dart';
+import '../models/nutrition_models.dart';
+import 'food_supply_v13.dart';
 
 class FoodSummaryCard extends StatelessWidget {
   final FoodSummary summary;
@@ -13,6 +15,35 @@ class FoodSummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (isFoodSupply(context)) {
+      return Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            children: [
+              const FoodSupplyStrip("TODAY'S TOTAL"),
+              const SizedBox(height: 8),
+              FoodSupplyNutritionLine(
+                nutrition: NutritionSnapshot(
+                  calories: summary.calories.toDouble(),
+                  protein: summary.protein,
+                  fat: summary.fat,
+                  carbohydrate: summary.carbohydrates,
+                ),
+              ),
+              const Divider(height: 13, color: supplyBorder),
+              Row(
+                children: [
+                  const Expanded(child: Text('WATER')),
+                  Text('${summary.hydrationMl.toStringAsFixed(0)} mL'),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     final titleStyle =
         ListTileTheme.of(context).titleTextStyle ??
         Theme.of(context).textTheme.titleMedium ??

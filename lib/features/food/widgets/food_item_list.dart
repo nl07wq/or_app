@@ -4,6 +4,7 @@ import 'package:or_app/core/widgets/global_touch_ripple.dart';
 
 import '../food_nutrition_formatter.dart';
 import '../models/food_catalog_models.dart';
+import '../models/nutrition_models.dart';
 import '../models/food_quantity_models.dart';
 import '../models/recipe_models_v2.dart';
 import '../services/food_recipe_nutrition.dart';
@@ -13,6 +14,7 @@ import '../../../core/widgets/operation_button.dart';
 import '../../../core/widgets/operation_card.dart';
 import '../../../core/widgets/section_header.dart';
 import 'food_thumbnail.dart';
+import 'food_supply_v13.dart';
 
 class FoodItemList extends StatelessWidget {
   final List<FoodItem> items;
@@ -60,106 +62,128 @@ class FoodItemList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return OperationCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+    final supply = isFoodSupply(context);
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (supply)
+          FoodSupplyStrip('MEAL ITEMS', count: editableItemCount)
+        else
           SectionHeader(
             icon: Icons.restaurant_menu,
             title: 'MEAL ITEMS (${items.length})',
           ),
+        AppSpacing.gapMD,
+        if (secondaryActionText != null) ...[
+          OperationButton(
+            key: const ValueKey('food-catalog-select'),
+            icon: secondaryActionIcon!,
+            text: secondaryActionText!,
+            onPressed: onSecondaryAction,
+          ),
+          AppSpacing.gapSM,
+        ],
+        if (showPrimaryAction) ...[
+          OperationButton(
+            key: const ValueKey('food-meal-item-action'),
+            icon: actionIcon,
+            text: actionText,
+            deferFeedback: deferFeedback,
+            onPressed: onAction,
+          ),
           AppSpacing.gapMD,
-          if (secondaryActionText != null) ...[
-            OperationButton(
-              key: const ValueKey('food-catalog-select'),
-              icon: secondaryActionIcon!,
-              text: secondaryActionText!,
-              onPressed: onSecondaryAction,
-            ),
-            AppSpacing.gapSM,
-          ],
-          if (showPrimaryAction) ...[
-            OperationButton(
-              key: const ValueKey('food-meal-item-action'),
-              icon: actionIcon,
-              text: actionText,
-              deferFeedback: deferFeedback,
-              onPressed: onAction,
-            ),
-            AppSpacing.gapMD,
-          ],
-          ...List.generate(items.length, (index) {
-            final item = items[index];
-            final catalog = catalogSources[index];
-            final recipe = recipeSources[index];
-            final quantityUnit = quantityUnits[index];
-            final canAdjustQuantity = index < editableItemCount;
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Card(
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: () => onTap(index),
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
+        ],
+        ...List.generate(items.length, (index) {
+          final item = items[index];
+          final catalog = catalogSources[index];
+          final recipe = recipeSources[index];
+          final quantityUnit = quantityUnits[index];
+          final canAdjustQuantity = index < editableItemCount;
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Card(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => onTap(index),
+                child: Padding(
+                  padding: EdgeInsets.all(supply ? 8 : 12),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (supply)
+                        FoodSupplyThumbnail(
+                          visualKey: catalog?.visualKey,
+                          width: 35,
+                          height: 35,
+                        )
+                      else
                         FoodThumbnail(visualKey: catalog?.visualKey),
-                        AppSpacing.gapSM,
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      item.name,
-                                      key: ValueKey('meal-item-name-$index'),
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .titleMedium
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                    ),
+                      AppSpacing.gapSM,
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    item.name,
+                                    key: ValueKey('meal-item-name-$index'),
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium
+                                        ?.copyWith(fontWeight: FontWeight.w700),
                                   ),
-                                  if (item.hasMeasuredAmount)
-                                    Text(
-                                      'AMOUNT ${FoodNutritionFormatter.amount(item.amount!)}',
-                                      key: ValueKey('meal-item-amount-$index'),
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.bodySmall,
-                                    )
-                                  else ...[
-                                    IconButton(
-                                      visualDensity: VisualDensity.compact,
-                                      icon: const Icon(Icons.remove),
-                                      tooltip: 'Decrease quantity',
-                                      onPressed:
-                                          canAdjustQuantity && item.quantity > 1
-                                          ? () => onQuantityChanged(index, -1)
-                                          : null,
-                                    ).actionableFeedback(),
-                                    Text('${item.quantity}'),
-                                    IconButton(
-                                      visualDensity: VisualDensity.compact,
-                                      icon: const Icon(Icons.add),
-                                      tooltip: 'Increase quantity',
-                                      onPressed: canAdjustQuantity
-                                          ? () => onQuantityChanged(index, 1)
-                                          : null,
-                                    ).actionableFeedback(),
-                                  ],
+                                ),
+                                if (item.hasMeasuredAmount)
+                                  Text(
+                                    'AMOUNT ${FoodNutritionFormatter.amount(item.amount!)}',
+                                    key: ValueKey('meal-item-amount-$index'),
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.bodySmall,
+                                  )
+                                else ...[
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    icon: const Icon(Icons.remove),
+                                    tooltip: 'Decrease quantity',
+                                    onPressed:
+                                        canAdjustQuantity && item.quantity > 1
+                                        ? () => onQuantityChanged(index, -1)
+                                        : null,
+                                  ).actionableFeedback(),
+                                  Text('${item.quantity}'),
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    icon: const Icon(Icons.add),
+                                    tooltip: 'Increase quantity',
+                                    onPressed: canAdjustQuantity
+                                        ? () => onQuantityChanged(index, 1)
+                                        : null,
+                                  ).actionableFeedback(),
                                 ],
+                              ],
+                            ),
+                            Text(
+                              _metadata(item, catalog, recipe, quantityUnit),
+                              key: ValueKey('meal-item-metadata-$index'),
+                              style: Theme.of(context).textTheme.bodyMedium,
+                            ),
+                            if (supply) ...[
+                              const Divider(
+                                height: 9,
+                                color: Color(0xffb4a88b),
                               ),
-                              Text(
-                                _metadata(item, catalog, recipe, quantityUnit),
-                                key: ValueKey('meal-item-metadata-$index'),
-                                style: Theme.of(context).textTheme.bodyMedium,
+                              FoodSupplyNutritionLine(
+                                nutrition: NutritionSnapshot(
+                                  calories: item.totalCalories.toDouble(),
+                                  protein: item.totalProtein,
+                                  fat: item.totalFat,
+                                  carbohydrate: item.totalCarbohydrate,
+                                ),
                               ),
+                            ] else
                               Text(
                                 '${FoodNutritionFormatter.calories(item.totalCalories)}kcal'
                                 '  P ${FoodNutritionFormatter.macro(item.totalProtein)}g'
@@ -168,28 +192,28 @@ class FoodItemList extends StatelessWidget {
                                 key: ValueKey('meal-item-nutrition-$index'),
                                 style: Theme.of(context).textTheme.bodyMedium,
                               ),
-                            ],
-                          ),
+                          ],
                         ),
-                        IconButton(
-                          key: ValueKey('meal-item-delete-$index'),
-                          visualDensity: VisualDensity.compact,
-                          icon: Icon(
-                            Icons.delete_outline,
-                            color: Theme.of(context).colorScheme.error,
-                          ),
-                          onPressed: () => onDelete(index),
-                        ).actionableFeedback(),
-                      ],
-                    ),
+                      ),
+                      IconButton(
+                        key: ValueKey('meal-item-delete-$index'),
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(
+                          Icons.delete_outline,
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                        onPressed: () => onDelete(index),
+                      ).actionableFeedback(),
+                    ],
                   ),
-                ).actionableFeedback(),
-              ),
-            );
-          }),
-        ],
-      ),
+                ),
+              ).actionableFeedback(),
+            ),
+          );
+        }),
+      ],
     );
+    return supply ? content : OperationCard(child: content);
   }
 
   static String _metadata(

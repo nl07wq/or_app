@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'food_supply_v13.dart';
 import 'package:flutter/services.dart';
 
 import 'package:or_app/core/widgets/global_touch_ripple.dart';
@@ -97,9 +98,10 @@ class FoodInputFields extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final baseAmount = _formatAmount(baseAmountController.text);
-    return FoodFormTheme(
-      child: Column(
-        children: [
+    final supply = isFoodSupply(context);
+    final fields = Column(
+      children: [
+        if (!supply) ...[
           if (nutritionCaptureInProgress)
             const _NutritionOcrProcessing()
           else
@@ -111,285 +113,309 @@ class FoodInputFields extends StatelessWidget {
             ),
 
           _compactGap,
+        ],
 
-          OperationTextField(
-            controller: foodNameController,
-            label: 'NAME',
-            onChanged: onChanged,
-          ),
+        OperationTextField(
+          controller: foodNameController,
+          label: 'NAME',
+          onChanged: onChanged,
+        ),
 
-          _compactGap,
+        _compactGap,
 
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final brand = OperationTextField(
-                controller: brandController,
-                label: 'BRAND',
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final brand = OperationTextField(
+              controller: brandController,
+              label: 'BRAND',
+              onChanged: onChanged,
+            );
+            final categoryField = FoodCategoryDropdown<FoodCatalogCategory>(
+              key: ValueKey('food-entry-category-${category.name}'),
+              value: category,
+              values: FoodCatalogCategory.values,
+              labelFor: foodCatalogCategoryLabel,
+              onChanged: (value) =>
+                  value == null ? null : onCategoryChanged(value),
+            );
+            if (!supply && constraints.maxWidth < 300) {
+              return Column(children: [brand, _compactGap, categoryField]);
+            }
+            return Row(
+              children: [
+                Expanded(child: brand),
+                FoodFormMetrics.horizontalGap,
+                Expanded(child: categoryField),
+              ],
+            );
+          },
+        ),
+
+        _compactGap,
+
+        Row(
+          children: [
+            Expanded(
+              child: OperationTextField(
+                controller: barcodeController,
+                label: 'BARCODE / JAN',
                 onChanged: onChanged,
-              );
-              final categoryField = FoodCategoryDropdown<FoodCatalogCategory>(
-                key: ValueKey('food-entry-category-${category.name}'),
-                value: category,
-                values: FoodCatalogCategory.values,
-                labelFor: foodCatalogCategoryLabel,
-                onChanged: (value) =>
-                    value == null ? null : onCategoryChanged(value),
-              );
-              if (constraints.maxWidth < 300) {
-                return Column(children: [brand, _compactGap, categoryField]);
-              }
-              return Row(
-                children: [
-                  Expanded(child: brand),
-                  FoodFormMetrics.horizontalGap,
-                  Expanded(child: categoryField),
-                ],
-              );
-            },
-          ),
-
-          _compactGap,
-
-          Row(
-            children: [
-              Expanded(
-                child: OperationTextField(
-                  controller: barcodeController,
-                  label: 'BARCODE / JAN',
-                  onChanged: onChanged,
-                ),
               ),
-              FoodFormMetrics.horizontalGap,
-              OutlinedButton.icon(
-                key: const ValueKey('food-entry-barcode-scan'),
-                onPressed: onScanBarcode,
-                icon: const Icon(Icons.qr_code_scanner),
-                label: Text(barcodeScanInProgress ? '...' : 'SCAN'),
-                style: OutlinedButton.styleFrom(
-                  minimumSize: FoodFormMetrics.barcodeButtonSize,
-                  padding: FoodFormMetrics.barcodeButtonPadding,
-                ),
-              ).actionableFeedback(),
-            ],
-          ),
+            ),
+            FoodFormMetrics.horizontalGap,
+            OutlinedButton.icon(
+              key: const ValueKey('food-entry-barcode-scan'),
+              onPressed: onScanBarcode,
+              icon: const Icon(Icons.qr_code_scanner),
+              label: Text(barcodeScanInProgress ? '...' : 'SCAN'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: FoodFormMetrics.barcodeButtonSize,
+                padding: FoodFormMetrics.barcodeButtonPadding,
+              ),
+            ).actionableFeedback(),
+          ],
+        ),
 
-          _compactGap,
+        _compactGap,
 
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final quantity = FoodQuantityUnitField<FoodQuantityUnit?>(
-                key: const ValueKey('food-entry-package-compound'),
-                controller: packageQuantityController,
-                group: 'package',
-                label: 'PACKAGE QUANTITY',
-                quantityKey: const ValueKey('food-entry-package-quantity'),
-                unitKey: ValueKey(
-                  'food-entry-package-unit-${packageUnit?.name ?? 'none'}',
-                ),
-                value: packageUnit,
-                valueLabel: packageUnit == null
-                    ? 'NOT SET'
-                    : _quantityUnitLabel(packageUnit!),
-                fitLabels: foodQuantityUnitDisplayLabels,
-                items: [null, ...FoodQuantityUnit.values]
-                    .map(
-                      (unit) => DropdownMenuItem(
-                        value: unit,
-                        child: Text(
-                          unit == null ? 'NOT SET' : _quantityUnitLabel(unit),
-                          style: const TextStyle(fontSize: 14),
-                        ),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final quantity = FoodQuantityUnitField<FoodQuantityUnit?>(
+              key: const ValueKey('food-entry-package-compound'),
+              controller: packageQuantityController,
+              group: 'package',
+              label: 'PACKAGE QUANTITY',
+              quantityKey: const ValueKey('food-entry-package-quantity'),
+              unitKey: ValueKey(
+                'food-entry-package-unit-${packageUnit?.name ?? 'none'}',
+              ),
+              value: packageUnit,
+              valueLabel: packageUnit == null
+                  ? 'NOT SET'
+                  : _quantityUnitLabel(packageUnit!),
+              fitLabels: foodQuantityUnitDisplayLabels,
+              items: [null, ...FoodQuantityUnit.values]
+                  .map(
+                    (unit) => DropdownMenuItem(
+                      value: unit,
+                      child: Text(
+                        unit == null ? 'NOT SET' : _quantityUnitLabel(unit),
+                        style: const TextStyle(fontSize: 14),
                       ),
-                    )
-                    .toList(growable: false),
-                onUnitChanged: onPackageUnitChanged,
-                onQuantityChanged: onPackageQuantityChanged,
-              );
-              if (recipeSelected) {
-                if (constraints.maxWidth < 260) {
-                  return quantity;
-                }
+                    ),
+                  )
+                  .toList(growable: false),
+              onUnitChanged: onPackageUnitChanged,
+              onQuantityChanged: onPackageQuantityChanged,
+            );
+            if (recipeSelected) {
+              if (constraints.maxWidth < 260) {
                 return quantity;
               }
-              final baseQuantity = FoodQuantityUnitField<FoodQuantityUnit>(
-                key: const ValueKey('food-entry-base-compound'),
-                controller: baseAmountController,
-                group: 'base',
-                label: 'NUTRITION BASIS',
-                quantityKey: const ValueKey('food-entry-base-quantity'),
-                unitKey: ValueKey('food-entry-base-unit-${baseUnit.name}'),
-                value: baseUnit,
-                valueLabel: _quantityUnitLabel(baseUnit),
-                fitLabels: foodQuantityUnitDisplayLabels,
-                items: FoodQuantityUnit.values
-                    .map(
-                      (unit) => DropdownMenuItem(
-                        value: unit,
-                        child: Text(
-                          _quantityUnitLabel(unit),
-                          style: const TextStyle(fontSize: 14),
-                        ),
+              return quantity;
+            }
+            final baseQuantity = FoodQuantityUnitField<FoodQuantityUnit>(
+              key: const ValueKey('food-entry-base-compound'),
+              controller: baseAmountController,
+              group: 'base',
+              label: 'NUTRITION BASIS',
+              quantityKey: const ValueKey('food-entry-base-quantity'),
+              unitKey: ValueKey('food-entry-base-unit-${baseUnit.name}'),
+              value: baseUnit,
+              valueLabel: _quantityUnitLabel(baseUnit),
+              fitLabels: foodQuantityUnitDisplayLabels,
+              items: FoodQuantityUnit.values
+                  .map(
+                    (unit) => DropdownMenuItem(
+                      value: unit,
+                      child: Text(
+                        _quantityUnitLabel(unit),
+                        style: const TextStyle(fontSize: 14),
                       ),
-                    )
-                    .toList(growable: false),
-                onUnitChanged: (unit) {
-                  if (unit != null) onBaseUnitChanged(unit);
-                },
-                onQuantityChanged: onBaseAmountChanged,
+                    ),
+                  )
+                  .toList(growable: false),
+              onUnitChanged: (unit) {
+                if (unit != null) onBaseUnitChanged(unit);
+              },
+              onQuantityChanged: onBaseAmountChanged,
+            );
+            if (supply &&
+                constraints.maxWidth >= 325 &&
+                MediaQuery.textScalerOf(context).scale(12) <= 14) {
+              return Row(
+                children: [
+                  Expanded(child: quantity),
+                  const SizedBox(width: 8),
+                  Expanded(child: baseQuantity),
+                ],
               );
-              return Column(children: [quantity, _compactGap, baseQuantity]);
-            },
+            }
+            return Column(children: [quantity, _compactGap, baseQuantity]);
+          },
+        ),
+
+        _compactGap,
+
+        OperationButton(
+          key: const ValueKey('food-entry-recalculate-nutrition'),
+          icon: Icons.calculate_outlined,
+          text: _recalculationActionLabel(),
+          onPressed: recalculationBlockReason == null
+              ? onRecalculateNutrition
+              : null,
+          reportUnavailableTap: recalculationBlockReason != null,
+        ),
+
+        const SizedBox(height: AppSpacing.xs),
+
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            '栄養成分の基準量を設定',
+            key: const ValueKey('food-entry-nutrition-basis-helper'),
+            style: Theme.of(context).textTheme.bodySmall,
           ),
+        ),
 
-          _compactGap,
-
-          OperationButton(
-            key: const ValueKey('food-entry-recalculate-nutrition'),
-            icon: Icons.calculate_outlined,
-            text: _recalculationActionLabel(),
-            onPressed: recalculationBlockReason == null
-                ? onRecalculateNutrition
-                : null,
-            reportUnavailableTap: recalculationBlockReason != null,
-          ),
-
+        if (_visibleRecalculationBlockReason case final reason?) ...[
           const SizedBox(height: AppSpacing.xs),
-
           Align(
             alignment: Alignment.centerLeft,
             child: Text(
-              '栄養成分の基準量を設定',
-              key: const ValueKey('food-entry-nutrition-basis-helper'),
+              reason,
+              key: const ValueKey('food-entry-recalculation-reason'),
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),
+        ],
 
-          if (_visibleRecalculationBlockReason case final reason?) ...[
-            const SizedBox(height: AppSpacing.xs),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                reason,
-                key: const ValueKey('food-entry-recalculation-reason'),
-                style: Theme.of(context).textTheme.bodySmall,
+        _compactGap,
+
+        _FoodNutritionPanel(
+          basisLabel: recipeSelected
+              ? 'NUTRITION PER SERVING'
+              : baseAmount == '—'
+              ? 'NUTRITION DATA'
+              : 'NUTRITION DATA · $baseAmount${_quantityUnitLabel(baseUnit)}',
+          calorieController: calorieController,
+          proteinController: proteinController,
+          fatController: fatController,
+          carbohydrateController: carbohydrateController,
+          onCaloriesChanged: (value) {
+            onCaloriesChanged();
+            onChanged(value);
+          },
+          onProteinChanged: (value) {
+            onProteinChanged();
+            onChanged(value);
+          },
+          onFatChanged: (value) {
+            onFatChanged();
+            onChanged(value);
+          },
+          onCarbohydrateChanged: (value) {
+            onCarbohydrateChanged();
+            onChanged(value);
+          },
+          calorieFocusNode: calorieFocusNode,
+          proteinFocusNode: proteinFocusNode,
+          fatFocusNode: fatFocusNode,
+          carbohydrateFocusNode: carbohydrateFocusNode,
+        ),
+
+        _compactGap,
+
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final amount = OperationTextField(
+              key: const ValueKey('food-amount-input'),
+              controller: amountController,
+              label: recipeSelected
+                  ? 'SERVINGS'
+                  : '実使用量 (${_quantityUnitLabel(baseUnit)})',
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
               ),
-            ),
-          ],
-
-          _compactGap,
-
-          _FoodNutritionPanel(
-            basisLabel: recipeSelected
-                ? 'NUTRITION PER SERVING'
-                : baseAmount == '—'
-                ? 'NUTRITION DATA'
-                : 'NUTRITION DATA · $baseAmount${_quantityUnitLabel(baseUnit)}',
-            calorieController: calorieController,
-            proteinController: proteinController,
-            fatController: fatController,
-            carbohydrateController: carbohydrateController,
-            onCaloriesChanged: (value) {
-              onCaloriesChanged();
-              onChanged(value);
-            },
-            onProteinChanged: (value) {
-              onProteinChanged();
-              onChanged(value);
-            },
-            onFatChanged: (value) {
-              onFatChanged();
-              onChanged(value);
-            },
-            onCarbohydrateChanged: (value) {
-              onCarbohydrateChanged();
-              onChanged(value);
-            },
-            calorieFocusNode: calorieFocusNode,
-            proteinFocusNode: proteinFocusNode,
-            fatFocusNode: fatFocusNode,
-            carbohydrateFocusNode: carbohydrateFocusNode,
-          ),
-
-          _compactGap,
-
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final amount = OperationTextField(
-                key: const ValueKey('food-amount-input'),
-                controller: amountController,
-                label: recipeSelected
-                    ? 'SERVINGS'
-                    : '実使用量 (${_quantityUnitLabel(baseUnit)})',
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                onChanged: onChanged,
-              );
-              final stepper = FoodNumericStepper(
-                key: const ValueKey('food-amount-stepper-column'),
-                fillParent: true,
-                incrementKey: const ValueKey('food-amount-increment'),
-                incrementTooltip: 'Increase amount',
-                onIncrement: () => _stepAmount(1),
-                decrementKey: const ValueKey('food-amount-decrement'),
-                decrementTooltip: 'Decrease amount',
-                onDecrement: _canDecrement ? () => _stepAmount(-1) : null,
-              );
-              final memo = OperationTextField(
-                controller: foodMemoController,
-                label: 'MEMO',
-                minLines: 1,
-                maxLines: 2,
-                onChanged: onChanged,
-              );
-              if (constraints.maxWidth < 300) {
-                return Column(
-                  children: [
-                    SizedBox(
-                      height: 56,
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(child: amount),
-                          stepper,
-                        ],
-                      ),
-                    ),
-                    _compactGap,
-                    memo,
-                  ],
-                );
-              }
-              return ValueListenableBuilder<TextEditingValue>(
-                valueListenable: foodMemoController,
-                builder: (context, value, _) {
-                  // All three lower controls share one explicit outer row.
-                  // A newline grows the field, stepper column, and Memo
-                  // together to the approved two-line height.
-                  final lines = '\n'.allMatches(value.text).length + 1;
-                  final rowHeight = lines > 1 ? 72.0 : 56.0;
-                  return SizedBox(
-                    height: rowHeight,
+              onChanged: onChanged,
+            );
+            final stepper = FoodNumericStepper(
+              key: const ValueKey('food-amount-stepper-column'),
+              fillParent: true,
+              incrementKey: const ValueKey('food-amount-increment'),
+              incrementTooltip: 'Increase amount',
+              onIncrement: () => _stepAmount(1),
+              decrementKey: const ValueKey('food-amount-decrement'),
+              decrementTooltip: 'Decrease amount',
+              onDecrement: _canDecrement ? () => _stepAmount(-1) : null,
+            );
+            final memo = OperationTextField(
+              controller: foodMemoController,
+              label: 'MEMO',
+              minLines: 1,
+              maxLines: 2,
+              onChanged: onChanged,
+            );
+            if (constraints.maxWidth < 300) {
+              return Column(
+                children: [
+                  SizedBox(
+                    height: 56,
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        // The amount remains practical for decimal and four
-                        // digit entry, while Memo receives the majority of
-                        // the shared lower-row width.
-                        SizedBox(width: 112, child: amount),
-                        const SizedBox(width: AppSpacing.xs),
+                        Expanded(child: amount),
                         stepper,
-                        const SizedBox(width: AppSpacing.xs),
-                        Expanded(child: memo),
                       ],
                     ),
-                  );
-                },
+                  ),
+                  _compactGap,
+                  memo,
+                ],
               );
-            },
-          ),
-        ],
-      ),
+            }
+            return ValueListenableBuilder<TextEditingValue>(
+              valueListenable: foodMemoController,
+              builder: (context, value, _) {
+                // All three lower controls share one explicit outer row.
+                // A newline grows the field, stepper column, and Memo
+                // together to the approved two-line height.
+                final lines = '\n'.allMatches(value.text).length + 1;
+                final rowHeight = lines > 1 ? 72.0 : 56.0;
+                return SizedBox(
+                  height: rowHeight,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // The amount remains practical for decimal and four
+                      // digit entry, while Memo receives the majority of
+                      // the shared lower-row width.
+                      SizedBox(width: 112, child: amount),
+                      const SizedBox(width: AppSpacing.xs),
+                      stepper,
+                      const SizedBox(width: AppSpacing.xs),
+                      Expanded(child: memo),
+                    ],
+                  ),
+                );
+              },
+            );
+          },
+        ),
+      ],
+    );
+    return FoodFormTheme(
+      child: supply
+          ? Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: supplyPanel,
+                border: Border.all(color: supplyBorder),
+                borderRadius: BorderRadius.circular(5),
+              ),
+              child: fields,
+            )
+          : fields,
     );
   }
 
@@ -555,6 +581,46 @@ class _FoodNutritionPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (isFoodSupply(context)) {
+      return FoodSupplyNutrientGrid(
+        key: const ValueKey('food-entry-nutrition-panel'),
+        basis: basisLabel,
+        fields: [
+          FoodSupplyNutrientField(
+            label: 'ENERGY',
+            unit: 'kcal',
+            color: supplyInk,
+            controller: calorieController,
+            focusNode: calorieFocusNode,
+            onChanged: onCaloriesChanged,
+          ),
+          FoodSupplyNutrientField(
+            label: 'PROTEIN',
+            unit: 'g',
+            color: supplyPfc[0],
+            controller: proteinController,
+            focusNode: proteinFocusNode,
+            onChanged: onProteinChanged,
+          ),
+          FoodSupplyNutrientField(
+            label: 'FAT',
+            unit: 'g',
+            color: const Color(0xff987b42),
+            controller: fatController,
+            focusNode: fatFocusNode,
+            onChanged: onFatChanged,
+          ),
+          FoodSupplyNutrientField(
+            label: 'CARBS',
+            unit: 'g',
+            color: const Color(0xff527779),
+            controller: carbohydrateController,
+            focusNode: carbohydrateFocusNode,
+            onChanged: onCarbohydrateChanged,
+          ),
+        ],
+      );
+    }
     final classicTerminal = BaseCampRetroTheme.isApplied(Theme.of(context));
     final scheme = Theme.of(context).colorScheme;
     final panelColor = classicTerminal

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/widgets/global_touch_ripple.dart';
 import '../../themes/base_camp/base_camp_retro_theme.dart';
 import 'food_form_theme.dart';
+import 'food_supply_v13.dart';
 
 const foodQuantityUnitDisplayLabels = <String>[
   'NOT SET',
@@ -46,6 +47,58 @@ class FoodQuantityUnitField<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (isFoodSupply(context)) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: FoodSupplyField(
+              label: group == 'package' ? 'PACKAGE QTY' : label,
+              child: TextField(
+                key: quantityKey,
+                controller: controller,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                onChanged: onQuantityChanged,
+              ).inputFeedback(),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: FoodSupplyField(
+              label: group == 'package' ? 'PACKAGE UNIT' : 'BASIS UNIT',
+              child: DropdownButtonFormField<T>(
+                key: unitKey,
+                initialValue: value,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 9,
+                  ),
+                ),
+                hint: Text(valueLabel, style: const TextStyle(fontSize: 10)),
+                icon: const Icon(Icons.arrow_drop_down, size: 12),
+                selectedItemBuilder: (context) => [
+                  for (final item in items)
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        item.value == value ? valueLabel : '',
+                        style: const TextStyle(fontSize: 10),
+                        softWrap: false,
+                      ),
+                    ),
+                ],
+                items: items,
+                onChanged: onUnitChanged,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
     final classicTerminal = BaseCampRetroTheme.isApplied(Theme.of(context));
     final scheme = Theme.of(context).colorScheme;
     final fieldColor = classicTerminal
