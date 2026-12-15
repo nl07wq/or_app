@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:or_app/features/themes/base_camp/base_camp_lighting_configuration.dart';
 import 'package:or_app/features/themes/base_camp/base_camp_lighting_editor.dart';
+import 'package:or_app/features/themes/base_camp/base_camp_lighting_presets.dart';
 import 'package:or_app/features/themes/base_camp/base_camp_map_configuration.dart';
 import 'package:or_app/features/themes/base_camp/widgets/base_camp_lighting_layer.dart';
 import 'package:or_app/features/themes/base_camp/widgets/base_camp_map.dart';
@@ -13,6 +14,67 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'V1 preset expansion preserves changes, deletions and ID collisions',
+    () {
+      final old = (jsonDecode(baseCampLightingV1PresetJson) as List)
+          .map((row) => BaseCampLightArea.parse(row as Map, preset: true))
+          .toList();
+      final disabled = old[1].copyWith(enabled: false, strength: 20);
+      final custom = old[3].copyWith(id: 'L19', name: 'User light', warmth: 13);
+      final legacy = BaseCampLightingConfiguration([
+        old.first,
+        disabled,
+        custom,
+        custom.copyWith(id: 'L19-preset-1'),
+      ]).toJson()..remove('presetRevision');
+      final expanded = BaseCampLightingConfiguration.tryParse(legacy)!;
+      expect(expanded.areas.map((a) => a.id), [
+        'L01',
+        'L02',
+        'L19',
+        'L19-preset-1',
+        'L19-preset-2',
+        'L20',
+        'L21',
+        'L22',
+      ]);
+      expect(expanded.areas.first.regions.last.role, BaseCampLightRole.halo);
+      expect(expanded.areas[1].toJson(), disabled.toJson());
+      expect(expanded.areas[2].toJson(), custom.toJson());
+      final saved = expanded.toJson();
+      expect(BaseCampLightingConfiguration.tryParse(saved)!.toJson(), saved);
+      final removed = BaseCampLightingConfiguration(
+        expanded.areas.where((a) => a.id != 'L20'),
+      );
+      expect(
+        BaseCampLightingConfiguration.tryParse(removed.toJson())!.toJson(),
+        removed.toJson(),
+      );
+    },
+  );
+
+  test('subregion effects and geometry serialize independently', () {
+    final lamp = BaseCampLightingConfiguration.defaults.areas.first;
+    final core = lamp.regions.first;
+    final halo = lamp.regions.last.withEffects({
+      'enabled': false,
+      'strength': 29,
+      'brightness': -12,
+      'warmth': 15,
+      'saturation': 75,
+      'feather': 8,
+      'replacement': 40,
+      'glow': 7,
+    });
+    final edited = lamp.copyWith(regions: [core, halo]);
+    final decoded = BaseCampLightArea.parse(edited.toJson());
+    expect(decoded.forRegion(decoded.regions.first).strength, 100);
+    expect(decoded.forRegion(decoded.regions.last).strength, 29);
+    expect(decoded.forRegion(decoded.regions.last).enabled, false);
+    expect(decoded.toJson(), edited.toJson());
+  });
 
   testWidgets('authored patch changes only local DAY pixels', (tester) async {
     final preset = BaseCampLightingConfiguration.defaults.areas.first;
@@ -80,8 +142,9 @@ void main() {
         final index = (y * 320 + x) * 4;
         if (night[index] == day[index] &&
             night[index + 1] == day[index + 1] &&
-            night[index + 2] == day[index + 2])
+            night[index + 2] == day[index + 2]) {
           continue;
+        }
         expect(
           (Offset(x / 320, y / 320) - preset.regions.first.bounds.center)
               .distance,
@@ -105,11 +168,11 @@ void main() {
   });
 
   test(
-    '18 editable defaults and isolated JSON round trip with MAP/WATER',
+    '22 editable defaults and isolated JSON round trip with MAP/WATER',
     () async {
       final defaults = BaseCampLightingConfiguration.defaults;
       expect(defaults.areas.map((area) => area.id), [
-        for (var n = 1; n <= 18; n++) 'L${n.toString().padLeft(2, '0')}',
+        for (var n = 1; n <= 22; n++) 'L${n.toString().padLeft(2, '0')}',
       ]);
       expect(
         defaults.areas.every((area) => area.enabled && area.glow == 0),
@@ -247,16 +310,17 @@ void main() {
         expect(editor.preview, BaseCampLightingPreview.day);
         await tester.tap(find.text('DUPLICATE'));
         await tester.pump();
-        expect(editor.value.areas, hasLength(19));
+        expect(editor.value.areas, hasLength(23));
         await tester.tap(find.text('DELETE'));
         await tester.pump();
-        expect(editor.value.areas, hasLength(18));
+        expect(editor.value.areas, hasLength(22));
         await tester.tap(find.text('UNDO'));
         await tester.pump();
-        expect(editor.value.areas, hasLength(19));
+        expect(editor.value.areas, hasLength(23));
         await tester.tap(find.text('REDO'));
         await tester.pump();
-        expect(editor.value.areas, hasLength(18));
+        expect(editor.value.areas, hasLength(22));
+        editor.select(defaults.areas.first);
         editor.changeShape(BaseCampLightShape.polygon);
         await tester.pump();
         expect(editor.region?.points, hasLength(4));

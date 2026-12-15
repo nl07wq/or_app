@@ -12,9 +12,14 @@ const baseCampLightingTargets = [
   'food',
   'training',
   'command-center',
+  'status',
+  'activity',
 ];
 
-const _patchCounts = [1, 1, 6, 1, 1, 2, 1, 1, 1, 2, 1, 1, 1, 2, 2, 2, 2, 2];
+final _patchNames = (jsonDecode(baseCampLightingPresetJson) as List)
+    .expand((area) => area['regions'] as List)
+    .map((region) => region['patch'] as String)
+    .toSet();
 
 enum BaseCampLightingPreview { day, auto, night }
 
@@ -33,19 +38,30 @@ enum BaseCampLightShape { ellipse, polygon }
 
 enum BaseCampLightMode { authored, correction, clone }
 
+enum BaseCampLightRole { core, halo, spill }
+
 class BaseCampLightRegion {
   BaseCampLightRegion(
     this.shape,
     Iterable<Offset> points, {
     this.patch,
+    BaseCampLightRole? role,
+    this.effects = const {},
     Rect? authoredBounds,
   }) : points = List.unmodifiable(points),
+       role =
+           role ??
+           (shape == BaseCampLightShape.ellipse
+               ? BaseCampLightRole.core
+               : BaseCampLightRole.spill),
        authoredBounds = authoredBounds ?? _bounds(points);
 
   final BaseCampLightShape shape;
   final List<Offset> points;
   final String? patch;
   final Rect authoredBounds;
+  final BaseCampLightRole role;
+  final Map<String, Object> effects;
   Rect get bounds => _bounds(points);
 
   static Rect _bounds(Iterable<Offset> points) => Rect.fromLTRB(
@@ -75,11 +91,29 @@ class BaseCampLightRegion {
     coordinates,
     patch: patch,
     authoredBounds: authoredBounds,
+    role: role,
+    effects: effects,
   );
+
+  BaseCampLightRegion withEffects(Map<String, Object> values) =>
+      BaseCampLightRegion(
+        shape,
+        points,
+        patch: patch,
+        role: role,
+        effects: Map.unmodifiable({...effects, ...values}),
+        authoredBounds: authoredBounds,
+      );
 
   Map<String, Object?> toJson() => {
     'shape': shape.name,
     'points': points.map((p) => [p.dx, p.dy]).toList(),
+    if (role !=
+        (shape == BaseCampLightShape.ellipse
+            ? BaseCampLightRole.core
+            : BaseCampLightRole.spill))
+      'role': role.name,
+    if (effects.isNotEmpty) 'effects': effects,
     if (patch != null) ...{
       'patch': patch,
       'authoredBounds': [
@@ -95,18 +129,12 @@ class BaseCampLightRegion {
     final shape = BaseCampLightShape.values.byName(raw['shape'] as String);
     final points = (raw['points'] as List).map(_point).toList();
     final patch = raw['patch'] as String?;
-    final match = patch == null
-        ? null
-        : RegExp(r'^L(0[1-9]|1[0-8])-([0-7])\.png$').firstMatch(patch);
     if (points.length > 40 ||
         (shape == BaseCampLightShape.ellipse
             ? points.length != 2
             : points.length < 3) ||
         points.toSet().length != points.length ||
-        (patch != null &&
-            (match == null ||
-                int.parse(match[2]!) >=
-                    _patchCounts[int.parse(match[1]!) - 1]))) {
+        (patch != null && !_patchNames.contains(patch))) {
       throw const FormatException('Invalid light region');
     }
     final authored = raw['authoredBounds'] as List?;
@@ -114,6 +142,10 @@ class BaseCampLightRegion {
       shape,
       points,
       patch: patch,
+      role: raw['role'] == null
+          ? null
+          : BaseCampLightRole.values.byName(raw['role'] as String),
+      effects: _parseEffects(raw['effects']),
       authoredBounds: authored == null
           ? null
           : Rect.fromPoints(
@@ -137,6 +169,35 @@ class BaseCampLightRegion {
     }
     return region;
   }
+}
+
+Map<String, Object> _parseEffects(Object? raw) {
+  if (raw == null) return const {};
+  final result = Map<String, Object>.from(raw as Map);
+  const bounds = {
+    'strength': (0, 100),
+    'brightness': (-100, 100),
+    'warmth': (-100, 100),
+    'saturation': (0, 200),
+    'feather': (0, 64),
+    'replacement': (0, 100),
+    'glow': (0, 100),
+  };
+  for (final MapEntry(:key, :value) in result.entries) {
+    if (bounds[key] case (final min, final max)) {
+      if (value is! int || value < min || value > max) {
+        throw FormatException(key);
+      }
+    } else if (key == 'mode') {
+      BaseCampLightMode.values.byName(value as String);
+    } else if (key == 'sample') {
+      result[key] = List<num>.unmodifiable(value as List);
+      _point(value);
+    } else if (key != 'enabled' || value is! bool) {
+      throw FormatException(key);
+    }
+  }
+  return Map.unmodifiable(result);
 }
 
 class BaseCampLightArea {
@@ -169,6 +230,25 @@ class BaseCampLightArea {
       glow;
   final BaseCampLightMode mode;
   final Offset sample;
+
+  BaseCampLightArea forRegion(BaseCampLightRegion region) {
+    final e = region.effects;
+    if (e.isEmpty) return this;
+    return copyWith(
+      enabled: e['enabled'] as bool?,
+      strength: e['strength'] as int?,
+      brightness: e['brightness'] as int?,
+      warmth: e['warmth'] as int?,
+      saturation: e['saturation'] as int?,
+      feather: e['feather'] as int?,
+      replacement: e['replacement'] as int?,
+      glow: e['glow'] as int?,
+      mode: e['mode'] == null
+          ? null
+          : BaseCampLightMode.values.byName(e['mode'] as String),
+      sample: e['sample'] == null ? null : _point(e['sample']),
+    );
+  }
 
   BaseCampLightArea copyWith({
     String? id,
@@ -283,9 +363,14 @@ class BaseCampLightingConfiguration {
       (area) => BaseCampLightArea.parse(area as Map, preset: true),
     ),
   );
+  static final _v1Defaults = {
+    for (final area in jsonDecode(baseCampLightingV1PresetJson) as List)
+      area['id'] as String: BaseCampLightArea.parse(area as Map, preset: true),
+  };
 
   Map<String, Object> toJson() => {
     'version': 1,
+    'presetRevision': 11,
     'artwork': baseCampLightingArtwork,
     'areas': areas.map((area) => area.toJson()).toList(),
   };
@@ -297,12 +382,33 @@ class BaseCampLightingConfiguration {
       return null;
     }
     try {
-      final areas = (raw['areas'] as List)
+      var areas = (raw['areas'] as List)
           .map((area) => BaseCampLightArea.parse(area as Map))
           .toList();
       if (areas.length > 96 ||
           areas.map((area) => area.id).toSet().length != areas.length) {
         return null;
+      }
+      if (raw['presetRevision'] == null) {
+        final refined = {for (final area in defaults.areas) area.id: area};
+        final ids = areas.map((area) => area.id).toSet();
+        areas = [
+          for (final area in areas)
+            if (_v1Defaults[area.id] case final original?
+                when jsonEncode(original.toJson()) == jsonEncode(area.toJson()))
+              refined[area.id]!
+            else
+              area,
+        ];
+        for (final preset in defaults.areas.skip(18)) {
+          if (areas.length == 96) break;
+          var id = preset.id;
+          for (var i = 1; ids.contains(id); i++) {
+            id = '${preset.id}-preset-$i';
+          }
+          ids.add(id);
+          areas.add(id == preset.id ? preset : preset.copyWith(id: id));
+        }
       }
       return BaseCampLightingConfiguration(areas);
     } on Object {

@@ -136,13 +136,19 @@ class _BaseCampLightingLayerState extends State<BaseCampLightingLayer>
         return;
       }
       if (widget.expectedSize == null ||
-          areas.any((a) => a.mode != BaseCampLightMode.authored)) {
+          areas.any(
+            (a) => a.regions.any(
+              (r) => a.forRegion(r).mode != BaseCampLightMode.authored,
+            ),
+          )) {
         _listen('source', widget.source);
       }
       final patches = <String>{
         for (final area in areas)
-          if (area.mode == BaseCampLightMode.authored)
-            for (final region in area.regions) ?region.patch,
+          for (final region in area.regions)
+            if (area.forRegion(region).mode == BaseCampLightMode.authored &&
+                area.forRegion(region).enabled)
+              ?region.patch,
       };
       for (final id in _listeners.keys.toList()) {
         if (id != 'source' && !patches.contains(id)) _unlisten(id);
@@ -215,7 +221,13 @@ class _BaseCampLightingLayerState extends State<BaseCampLightingLayer>
             ? null
             : Size(source.width.toDouble(), source.height.toDouble()));
     final areas = _areas
-        .where((a) => day * a.strength > 0 || (1 - day) * a.glow > 0)
+        .where(
+          (a) => a.regions.any((region) {
+            final e = a.forRegion(region);
+            return e.enabled &&
+                (day * e.strength > 0 || (1 - day) * e.glow > 0);
+          }),
+        )
         .toList();
     if (size == null || areas.isEmpty) return const SizedBox.expand();
     return IgnorePointer(
@@ -259,7 +271,40 @@ class _LightPainter extends CustomPainter {
     if (feather > 0) {
       paint.maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, feather / 2);
     }
-    canvas.drawPath(shape, paint);
+    if (region.role == BaseCampLightRole.halo &&
+        region.shape == BaseCampLightShape.ellipse) {
+      canvas.save();
+      canvas.scale(width / 2, height / 2);
+      canvas.translate(
+        1 + bounds.left * 2 / bounds.width,
+        1 + bounds.top * 2 / bounds.height,
+      );
+      const samples = 24;
+      // Keep the prescribed default curve. Feather edits can then widen
+      // or narrow the feather from that setting for this subregion alone.
+      final inner = (.45 - (feather - 5) / 125).clamp(0.0, .95);
+      final stops = [
+        0.0,
+        for (var i = 0; i <= samples; i++)
+          if (i > 0 || inner > 0) inner + (1 - inner) * i / samples,
+      ];
+      final colors = [
+        Colors.white,
+        for (var i = 0; i <= samples; i++)
+          if (i > 0 || inner > 0)
+            Colors.white.withValues(
+              alpha: 1 - (i / samples) * (i / samples) * (3 - 2 * i / samples),
+            ),
+      ];
+      canvas.drawCircle(
+        Offset.zero,
+        1,
+        Paint()..shader = ui.Gradient.radial(Offset.zero, 1, colors, stops),
+      );
+      canvas.restore();
+    } else {
+      canvas.drawPath(shape, paint);
+    }
     final picture = recording.endRecording();
     final image = picture.toImageSync(width, height);
     picture.dispose();
@@ -274,9 +319,11 @@ class _LightPainter extends CustomPainter {
     canvas.save();
     canvas.clipRect(frame);
     canvas.translate(frame.left, frame.top);
-    for (final area in areas) {
-      final opacity = day * area.strength / 100;
-      for (final region in area.regions) {
+    for (final group in areas) {
+      for (final region in group.regions) {
+        final area = group.forRegion(region);
+        if (!area.enabled) continue;
+        final opacity = day * area.strength / 100;
         final bounds = region.bounds;
         final destination = Rect.fromLTRB(
           bounds.left * frame.width,

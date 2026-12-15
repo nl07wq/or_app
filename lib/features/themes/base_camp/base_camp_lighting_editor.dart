@@ -149,19 +149,23 @@ class BaseCampLightingEditor extends ChangeNotifier {
     final bounds = region!.bounds;
     replace(
       area.copyWith(
-        mode: area.mode == BaseCampLightMode.authored
-            ? BaseCampLightMode.correction
-            : area.mode,
         regions: [
           ...area.regions,
-          BaseCampLightRegion(BaseCampLightShape.ellipse, [
-            bounds.topLeft,
-            bounds.bottomRight,
-          ]),
+          BaseCampLightRegion(
+            BaseCampLightShape.ellipse,
+            [bounds.topLeft, bounds.bottomRight],
+            effects: const {'mode': 'correction'},
+          ),
         ],
       ),
     );
     regionIndex = area.regions.length;
+  }
+
+  void adjustRegion(String key, Object value, {bool record = true}) {
+    final current = region;
+    if (current == null) return;
+    changeRegion(current.withEffects({key: value}), record: record);
   }
 
   void removeRegion() {
@@ -198,6 +202,9 @@ class BaseCampLightingControls extends StatelessWidget {
     builder: (context, _) {
       final area = editor.selected;
       final region = editor.region;
+      final effect = area == null || region == null
+          ? null
+          : area.forRegion(region);
       return Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
@@ -278,7 +285,7 @@ class BaseCampLightingControls extends StatelessWidget {
                           context,
                           title: 'RESET ALL LIGHTING',
                           message:
-                              'Replace all lighting edits with the original 18 presets?',
+                              'Replace all lighting edits with the 22 refined presets?',
                           confirmLabel: 'RESET',
                         ) &&
                         context.mounted) {
@@ -289,7 +296,7 @@ class BaseCampLightingControls extends StatelessWidget {
                 ),
               ],
             ),
-            if (area != null && region != null) ...[
+            if (area != null && region != null && effect != null) ...[
               TextFormField(
                 key: ValueKey('${area.id}:${area.name}'),
                 initialValue: area.name,
@@ -317,7 +324,9 @@ class BaseCampLightingControls extends StatelessWidget {
                 children: [
                   for (var i = 0; i < area.regions.length; i++)
                     ChoiceChip(
-                      label: Text('REGION ${i + 1}'),
+                      label: Text(
+                        '${area.regions[i].role.name.toUpperCase()} ${i + 1}',
+                      ),
                       selected: editor.regionIndex == i,
                       onSelected: (_) => editor.select(area, i),
                     ),
@@ -380,20 +389,49 @@ class BaseCampLightingControls extends StatelessWidget {
                   ],
                 ),
               DropdownButton<BaseCampLightMode>(
-                value: area.mode,
+                value: effect.mode,
                 items: [
                   for (final mode in BaseCampLightMode.values)
                     DropdownMenuItem(
                       value: mode,
                       enabled:
                           mode != BaseCampLightMode.authored ||
-                          area.regions.every((region) => region.patch != null),
+                          region.patch != null,
                       child: Text(mode.name.toUpperCase()),
                     ),
                 ],
-                onChanged: (mode) => editor.replace(area.copyWith(mode: mode)),
+                onChanged: (mode) => editor.adjustRegion('mode', mode!.name),
               ),
-              if (area.mode == BaseCampLightMode.clone)
+              SwitchListTile(
+                title: const Text('SUBREGION ENABLED'),
+                value: (region.effects['enabled'] as bool?) ?? true,
+                onChanged: (enabled) => editor.adjustRegion('enabled', enabled),
+              ),
+              TextButton(
+                onPressed: () {
+                  final preset = editor.defaults.areas
+                      .where((item) => item.id == area.id)
+                      .firstOrNull;
+                  final original = preset?.regions
+                      .where((r) => r.patch == region.patch)
+                      .firstOrNull;
+                  editor.changeRegion(
+                    original ??
+                        BaseCampLightRegion(
+                          region.shape,
+                          region.points,
+                          patch: region.patch,
+                          role: region.role,
+                          authoredBounds: region.authoredBounds,
+                          effects: region.patch == null
+                              ? const {'mode': 'correction'}
+                              : const {},
+                        ),
+                  );
+                },
+                child: const Text('RESET SUBREGION'),
+              ),
+              if (effect.mode == BaseCampLightMode.clone)
                 TextButton(
                   onPressed: () {
                     editor.pickingSample = !editor.pickingSample;
@@ -406,62 +444,27 @@ class BaseCampLightingControls extends StatelessWidget {
                         : 'PICK SOURCE SAMPLE',
                   ),
                 ),
-              _slider(
-                'MASK STRENGTH',
-                area.strength,
-                0,
-                100,
-                1,
-                (v) => area.copyWith(strength: v),
-              ),
+              _slider('MASK STRENGTH', effect.strength, 0, 100, 1, 'strength'),
               _slider(
                 'BRIGHTNESS',
-                area.brightness,
+                effect.brightness,
                 -100,
                 100,
                 1,
-                (v) => area.copyWith(brightness: v),
+                'brightness',
               ),
-              _slider(
-                'WARMTH',
-                area.warmth,
-                -100,
-                100,
-                1,
-                (v) => area.copyWith(warmth: v),
-              ),
-              _slider(
-                'SATURATION',
-                area.saturation,
-                0,
-                200,
-                5,
-                (v) => area.copyWith(saturation: v),
-              ),
-              _slider(
-                'FEATHER (px)',
-                area.feather,
-                0,
-                64,
-                1,
-                (v) => area.copyWith(feather: v),
-              ),
+              _slider('WARMTH', effect.warmth, -100, 100, 1, 'warmth'),
+              _slider('SATURATION', effect.saturation, 0, 200, 5, 'saturation'),
+              _slider('FEATHER (px)', effect.feather, 0, 64, 1, 'feather'),
               _slider(
                 'REPLACEMENT STRENGTH',
-                area.replacement,
+                effect.replacement,
                 0,
                 100,
                 1,
-                (v) => area.copyWith(replacement: v),
+                'replacement',
               ),
-              _slider(
-                'OPTIONAL NIGHT GLOW',
-                area.glow,
-                0,
-                100,
-                1,
-                (v) => area.copyWith(glow: v),
-              ),
+              _slider('OPTIONAL NIGHT GLOW', effect.glow, 0, 100, 1, 'glow'),
               TextButton(
                 onPressed: () {
                   final preset = editor.defaults.areas
@@ -494,7 +497,7 @@ class BaseCampLightingControls extends StatelessWidget {
     int low,
     int high,
     int step,
-    BaseCampLightArea Function(int) change,
+    String setting,
   ) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
@@ -506,7 +509,8 @@ class BaseCampLightingControls extends StatelessWidget {
         max: high.toDouble(),
         divisions: (high - low) ~/ step,
         onChangeStart: (_) => editor.checkpoint(),
-        onChanged: (v) => editor.replace(change(v.round()), record: false),
+        onChanged: (v) =>
+            editor.adjustRegion(setting, v.round(), record: false),
       ),
     ],
   );
@@ -564,6 +568,8 @@ class BaseCampLightCoordinates {
     'food': 1609 / 977,
     'training': 308 / 166,
     'command-center': 1523 / 1033,
+    'status': 281 / 133,
+    'activity': 292 / 141,
   };
 
   BaseCampMapObject? _object(String target) => configuration.objects.values
@@ -637,7 +643,12 @@ class BaseCampLightingHandles extends StatelessWidget {
         children: [
           IgnorePointer(
             child: CustomPaint(
-              painter: _BoundaryPainter(editor.value, area?.id, coordinates),
+              painter: _BoundaryPainter(
+                editor.value,
+                area?.id,
+                region,
+                coordinates,
+              ),
             ),
           ),
           Positioned.fill(
@@ -647,9 +658,8 @@ class BaseCampLightingHandles extends StatelessWidget {
                 if (frame != null && region != null && area != null) {
                   if (editor.pickingSample) {
                     editor.pickingSample = false;
-                    editor.replace(
-                      area.copyWith(sample: at(event.globalPosition)),
-                    );
+                    final sample = at(event.globalPosition);
+                    editor.adjustRegion('sample', [sample.dx, sample.dy]);
                     return;
                   }
                   if (editor.addingVertex && region.points.length < 40) {
@@ -791,9 +801,15 @@ class BaseCampLightingHandles extends StatelessWidget {
 }
 
 class _BoundaryPainter extends CustomPainter {
-  _BoundaryPainter(this.configuration, this.selected, this.coordinates);
+  _BoundaryPainter(
+    this.configuration,
+    this.selected,
+    this.selectedRegion,
+    this.coordinates,
+  );
   final BaseCampLightingConfiguration configuration;
   final String? selected;
+  final BaseCampLightRegion? selectedRegion;
   final BaseCampLightCoordinates coordinates;
   @override
   void paint(Canvas canvas, Size size) {
@@ -818,15 +834,27 @@ class _BoundaryPainter extends CustomPainter {
             ? const Color(0xffd4b65d)
             : Colors.grey;
       for (final region in area.regions) {
-        canvas.drawPath(region.path(local), paint);
+        canvas.drawPath(
+          region.path(local),
+          paint
+            ..color = active && identical(selectedRegion, region)
+                ? const Color(0xffb6ffa1)
+                : area.enabled && area.forRegion(region).enabled
+                ? const Color(0xffd4b65d)
+                : Colors.grey,
+        );
       }
-      if (active && area.mode == BaseCampLightMode.clone) {
-        final bounds = area.regions.first.bounds;
-        final left = (area.sample.dx - bounds.width / 2).clamp(
+      final region = selectedRegion;
+      if (active &&
+          region != null &&
+          area.forRegion(region).mode == BaseCampLightMode.clone) {
+        final bounds = region.bounds;
+        final sample = area.forRegion(region).sample;
+        final left = (sample.dx - bounds.width / 2).clamp(
           0.0,
           1 - bounds.width,
         );
-        final top = (area.sample.dy - bounds.height / 2).clamp(
+        final top = (sample.dy - bounds.height / 2).clamp(
           0.0,
           1 - bounds.height,
         );
@@ -847,6 +875,7 @@ class _BoundaryPainter extends CustomPainter {
   @override
   bool shouldRepaint(_BoundaryPainter old) =>
       old.configuration != configuration ||
+      old.selectedRegion != selectedRegion ||
       old.selected != selected ||
       old.coordinates != coordinates;
 }
