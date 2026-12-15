@@ -61,8 +61,7 @@ class CoffeeRepository {
       final session = CoffeeSession.read(coffeeMap(log['session']));
       if (session.phase != CoffeePhase.stopped ||
           session.id != log['id'] ||
-          !logIds.add(session.id) ||
-          !beanIds.contains(session.brew.bean['id'])) {
+          !logIds.add(session.id)) {
         throw const FormatException('Invalid brewing record identity.');
       }
       validateReview(coffeeMap(log['review']));
@@ -171,5 +170,25 @@ class CoffeeRepository {
       },
     ];
     state['session'] = null;
+  }
+
+  /// Removes only the current Bean Shelf record. Historical brew logs retain
+  /// their immutable bean snapshots and therefore remain readable.
+  static void deleteBean(CoffeeJson state, String id) {
+    final beans = coffeeRows(state['beans']);
+    final index = beans.indexWhere((bean) => bean['id'] == id);
+    if (index < 0) {
+      throw StateError('対象の豆が見つかりません。');
+    }
+    final session = state['session'];
+    if (session != null) {
+      final current = CoffeeSession.read(coffeeMap(session));
+      if (current.brew.bean['id'] == id) {
+        throw StateError('この豆は抽出セッションで使用中のため削除できません。抽出を完了または破棄してください。');
+      }
+    }
+    beans.removeAt(index);
+    state['beans'] = beans;
+    if (state['selected'] == id) state['selected'] = null;
   }
 }

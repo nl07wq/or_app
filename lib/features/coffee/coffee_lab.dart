@@ -151,6 +151,7 @@ Widget _button(
   VoidCallback? action, {
   bool selected = true,
   bool station = false,
+  bool destructive = false,
 }) => Padding(
   padding: const EdgeInsets.symmetric(vertical: 3),
   child: DecoratedBox(
@@ -159,25 +160,44 @@ Widget _button(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
         colors: selected
-            ? [const Color(0xffa77b53), const Color(0xff6e4931)]
+            ? (destructive
+                  ? [const Color(0xff854238), const Color(0xff38221e)]
+                  : [const Color(0xffa77b53), const Color(0xff6e4931)])
             : [const Color(0xff463125), _display],
       ),
-      border: Border.all(color: station ? const Color(0xffb38c67) : _border),
+      border: Border.all(
+        color: destructive
+            ? const Color(0xffa5685d)
+            : (station ? const Color(0xffb38c67) : _border),
+      ),
       borderRadius: BorderRadius.circular(5),
     ),
     child: TextButton(
       onPressed: action,
       style: TextButton.styleFrom(
-        foregroundColor: _text,
+        foregroundColor: destructive ? const Color(0xffffe3da) : _text,
         minimumSize: const Size(44, 44),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
       ),
-      child: Text(
-        text,
-        textAlign: TextAlign.center,
-        style: const TextStyle(fontWeight: FontWeight.bold),
-      ),
+      child: destructive
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Symbols.delete_outline, size: 18),
+                const SizedBox(width: 6),
+                Text(
+                  text,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ],
+            )
+          : Text(
+              text,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
     ),
   ),
 );
@@ -1158,10 +1178,81 @@ class _BeanEditorState extends State<_BeanEditor> {
                       }
                     },
             ),
+          if (widget.bean != null) ...[
+            const SizedBox(height: 8),
+            _button(
+              '豆を削除',
+              saving
+                  ? null
+                  : () async {
+                      final name = (draft['name'] as String? ?? '').trim();
+                      final confirmed = await _coffeeDeleteConfirm(
+                        context,
+                        name,
+                      );
+                      if (!confirmed || !mounted) return;
+                      setState(() {
+                        saving = true;
+                        error = null;
+                      });
+                      final ok = await widget.c.deleteBean(
+                        draft['id'] as String,
+                      );
+                      if (!mounted) return;
+                      if (ok) {
+                        Navigator.pop(context);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('コーヒー豆を削除しました。抽出履歴は保持されています。'),
+                          ),
+                        );
+                      } else {
+                        setState(
+                          () => error =
+                              widget.c.error ?? '削除できませんでした。もう一度お試しください。',
+                        );
+                      }
+                      if (mounted) setState(() => saving = false);
+                    },
+              destructive: true,
+            ),
+          ],
         ]),
       ),
     ]);
   }
+}
+
+Future<bool> _coffeeDeleteConfirm(BuildContext context, String name) async {
+  final result = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      backgroundColor: const Color(0xff2a1b15),
+      title: const Text(
+        'コーヒー豆を削除しますか？',
+        style: TextStyle(color: Color(0xfff1dcc3)),
+      ),
+      content: Text(
+        '「$name」\n登録された豆の情報を削除します。過去の抽出記録は保持されます。この操作は取り消せません。',
+        style: const TextStyle(color: Color(0xffd4b391)),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('キャンセル'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xff854238),
+            foregroundColor: const Color(0xffffe3da),
+          ),
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('削除する'),
+        ),
+      ],
+    ),
+  );
+  return result == true;
 }
 
 class _BeanPickerField extends StatefulWidget {

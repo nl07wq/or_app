@@ -311,6 +311,76 @@ void main() {
     },
   );
 
+  test(
+    'bean deletion clears selection but preserves historical snapshot',
+    () async {
+      final db = FakeIndexedDbDatabase();
+      final repository = CoffeeRepository(db);
+      final s = CoffeeSession(
+        'delete-history',
+        brew(stock: 100),
+        CoffeePhase.stopped,
+        1000,
+        0,
+        2000,
+        2000,
+        {},
+        operationDate: date,
+      );
+      await repository.change((state) {
+        state['beans'] = [bean(stock: 100)];
+        state['selected'] = 'bean-a';
+        state['session'] = s.json;
+      });
+      await repository.change(
+        (state) => CoffeeRepository.saveBrew(state, s, {'taste': 'balanced'}),
+      );
+      await repository.change(
+        (state) => CoffeeRepository.deleteBean(state, 'bean-a'),
+      );
+      final state = await repository.load();
+      expect(coffeeRows(state['beans']), isEmpty);
+      expect(state['selected'], isNull);
+      expect(coffeeRows(state['logs']), hasLength(1));
+      expect(
+        CoffeeSession.read(
+          coffeeMap(coffeeRows(state['logs']).single['session']),
+        ).brew.bean['id'],
+        'bean-a',
+      );
+    },
+  );
+
+  test(
+    'bean deletion is blocked while an active session references it',
+    () async {
+      final db = FakeIndexedDbDatabase();
+      final repository = CoffeeRepository(db);
+      final s = CoffeeSession(
+        'delete-blocked',
+        brew(),
+        CoffeePhase.running,
+        1000,
+        0,
+        null,
+        1000,
+        {},
+        operationDate: date,
+      );
+      await repository.change((state) {
+        state['beans'] = [bean()];
+        state['session'] = s.json;
+      });
+      expect(
+        () => repository.change(
+          (state) => CoffeeRepository.deleteBean(state, 'bean-a'),
+        ),
+        throwsStateError,
+      );
+      expect(coffeeRows((await repository.load())['beans']), hasLength(1));
+    },
+  );
+
   test('failed save leaves stopped session and tracked stock intact', () async {
     final db = FakeIndexedDbDatabase();
     final repository = CoffeeRepository(db);

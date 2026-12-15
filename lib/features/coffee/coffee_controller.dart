@@ -346,6 +346,9 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
     }
   });
 
+  Future<bool> deleteBean(String id) =>
+      _perform(() => _write((state) => CoffeeRepository.deleteBean(state, id)));
+
   Future<bool> logWater(String id, int amount) => _perform(() async {
     coffeeInt(amount, 1, 1000000);
     final found = logs.firstWhere((record) => record['id'] == id);
