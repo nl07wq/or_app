@@ -310,7 +310,7 @@ class CoffeeLabPage extends StatelessWidget {
               style: const TextStyle(fontSize: 22, color: _warm),
             ),
             _button(
-              '豆を選択',
+              'SELECT BEAN',
               c.data == null ? null : () => _open(context, _BeanShelf(c)),
             ),
             _button(
@@ -356,7 +356,7 @@ class _BeanShelf extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: c,
     builder: (context, _) => _page('BEAN SHELF', [
-      _button('コーヒー豆登録', () => _open(context, _BeanEditor(c))),
+      _button('REGISTER BEAN', () => _open(context, _BeanEditor(c))),
       for (final bean in c.beans)
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
@@ -461,16 +461,36 @@ class _BeanEditorState extends State<_BeanEditor> {
     }
   }
 
-  Widget _fixedLabel(String label, Widget input) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: _stack([
-      Semantics(
-        header: true,
-        child: Text(label, style: const TextStyle(color: _secondary)),
-      ),
-      const SizedBox(height: 6),
-      input,
-    ]),
+  static const _roasts = [
+    'ライトロースト',
+    'シナモンロースト',
+    'ミディアムロースト',
+    'ハイロースト',
+    'シティロースト',
+    'フルシティロースト',
+    'フレンチロースト',
+    'イタリアンロースト',
+  ];
+
+  InputDecoration _decoration(String label) => InputDecoration(
+    labelText: label,
+    floatingLabelBehavior: FloatingLabelBehavior.auto,
+    labelStyle: const TextStyle(fontSize: 12, color: _secondary),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+  );
+
+  Widget _fieldSlot(Widget child) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: SizedBox(height: 56, child: child),
+  );
+
+  Widget _pair(Widget left, Widget right) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Expanded(child: left),
+      const SizedBox(width: 8),
+      Expanded(child: right),
+    ],
   );
 
   Widget _textEntry(
@@ -478,8 +498,7 @@ class _BeanEditorState extends State<_BeanEditor> {
     String value,
     ValueChanged<String> onChange, {
     bool number = false,
-  }) => _fixedLabel(
-    label,
+  }) => _fieldSlot(
     TextFormField(
       initialValue: value,
       enabled: !saving,
@@ -487,30 +506,37 @@ class _BeanEditorState extends State<_BeanEditor> {
       keyboardType: number
           ? const TextInputType.numberWithOptions(decimal: true)
           : null,
-      decoration: const InputDecoration(
-        constraints: BoxConstraints(minHeight: 48),
-      ),
+      decoration: _decoration(label),
     ),
   );
 
   Widget _select<T>(
     String label,
-    T value,
+    T? value,
     Map<T, String> entries,
     ValueChanged<T> changed,
-  ) => _fixedLabel(
-    label,
+  ) => _fieldSlot(
     DropdownButtonFormField<T>(
       initialValue: entries.containsKey(value) ? value : null,
       isExpanded: true,
-      decoration: const InputDecoration(
-        constraints: BoxConstraints(minHeight: 48),
-      ),
+      decoration: _decoration(label),
+      selectedItemBuilder: (_) => [
+        for (final text in entries.values)
+          FittedBox(
+            alignment: AlignmentDirectional.centerStart,
+            fit: BoxFit.scaleDown,
+            child: Text(text, maxLines: 1),
+          ),
+      ],
       items: [
         for (final entry in entries.entries)
           DropdownMenuItem(
             value: entry.key,
-            child: Text(entry.value, maxLines: 2),
+            child: Text(
+              entry.value,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
       ],
       onChanged: saving
@@ -521,40 +547,98 @@ class _BeanEditorState extends State<_BeanEditor> {
     ),
   );
 
+  Widget _picker(
+    String label,
+    String? value,
+    IconData icon,
+    Future<void> Function(BuildContext) open,
+  ) => _fieldSlot(
+    Builder(
+      builder: (context) {
+        final hasValue = value != null && value.isNotEmpty;
+        return _BeanPickerField(
+          label: label,
+          value: hasValue ? value : null,
+          icon: icon,
+          decoration: _decoration(label).copyWith(enabled: !saving),
+          onOpen: saving ? null : () => open(context),
+        );
+      },
+    ),
+  );
+
   Widget _date(String key, String label) {
     final value = draft[key] as String?;
-    final display = value == null || value.isEmpty ? '未設定' : value;
-    return _fixedLabel(
-      label,
-      OutlinedButton(
-        style: OutlinedButton.styleFrom(
-          minimumSize: const Size(44, 48),
-          backgroundColor: _display,
-          foregroundColor: _text,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+    return _picker(label, value, Symbols.calendar_month, (context) async {
+      final result = await _coffeeCalendar(context, label, value);
+      if (result != null && mounted) {
+        setState(() => draft[key] = result.isEmpty ? null : result);
+      }
+    });
+  }
+
+  Widget _roast() {
+    final current = draft['roast'] as String?;
+    return _select('焙煎度', current, {
+      for (final roast in _roasts) roast: roast,
+      if (current != null && current.isNotEmpty && !_roasts.contains(current))
+        current: current,
+    }, (value) => setState(() => draft['roast'] = value));
+  }
+
+  Widget _grind() {
+    final current = draft['grind'] as String?;
+    final choices = [
+      for (var value = 15; value <= 30; value++) value.toString(),
+    ];
+    if (current != null && current.isNotEmpty && !choices.contains(current)) {
+      choices.add(current);
+    }
+    return _picker('推奨挽き目', current, Symbols.arrow_drop_down, (context) async {
+      final box = context.findRenderObject()! as RenderBox;
+      final overlay =
+          Overlay.of(context).context.findRenderObject()! as RenderBox;
+      final origin = box.localToGlobal(Offset.zero, ancestor: overlay);
+      final selected = await showMenu<String>(
+        context: context,
+        requestFocus: true,
+        semanticLabel: '推奨挽き目',
+        position: RelativeRect.fromSize(origin & box.size, overlay.size),
+        initialValue: current == null || current.isEmpty ? '23' : current,
+        constraints: const BoxConstraints(
+          maxHeight: 288,
+          minWidth: 112,
+          maxWidth: 240,
         ),
-        onPressed: saving
-            ? null
-            : () async {
-                FocusScope.of(context).unfocus();
-                final result = await _coffeeCalendar(context, label, value);
-                if (result != null && mounted) {
-                  setState(() => draft[key] = result.isEmpty ? null : result);
-                }
-              },
-        child: Row(
-          children: [
-            Expanded(child: Text(display, semanticsLabel: '$label $display')),
-            const Icon(Symbols.calendar_month),
-          ],
-        ),
-      ),
+        items: [
+          for (final choice in choices)
+            PopupMenuItem(value: choice, child: Text(choice)),
+        ],
+      );
+      if (selected != null && mounted) {
+        setState(() => draft['grind'] = selected);
+      }
+    });
+  }
+
+  Widget _recipe(bool ice) {
+    final key = ice ? 'iceRecipe' : 'hotRecipe';
+    return _select(
+      ice ? 'アイス用レシピ' : 'ホット用レシピ',
+      draft[key] as String?,
+      {
+        '': '未設定',
+        for (final r in widget.c.recipes(ice))
+          r.id: r.name == CoffeeRecipe.example(ice).name && r.finish == 150
+              ? '標準（2:30）'
+              : r.name,
+      },
+      (value) => setState(() => draft[key] = value.isEmpty ? null : value),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final c = widget.c;
     final archived = draft['archived'] == true;
     return _page(widget.bean == null ? 'コーヒー豆登録' : 'コーヒー豆編集', [
       _housing(
@@ -564,49 +648,35 @@ class _BeanEditorState extends State<_BeanEditor> {
             child: _emblem(bag: Color(coffeeBagColors[draft['bag'] as int])),
           ),
           const SizedBox(height: 12),
-          for (final entry in const {
-            'name': '豆の名称',
-            'origin': '産地',
-            'roast': '焙煎度',
-            'shop': '購入店',
-          }.entries)
-            _textEntry(
-              entry.value,
-              draft[entry.key]?.toString() ?? '',
-              (v) => draft[entry.key] = v,
-            ),
-          _date('roastDate', '焙煎日'),
-          _date('opening', '開封日'),
           _textEntry(
-            '推奨挽き目',
-            draft['grind']?.toString() ?? '',
-            (v) => draft['grind'] = v,
+            '豆の名称',
+            draft['name'] as String? ?? '',
+            (v) => draft['name'] = v,
           ),
-          _textEntry('在庫量（g・任意）', stock, (v) => stock = v, number: true),
+          _pair(
+            _textEntry(
+              '産地',
+              draft['origin'] as String? ?? '',
+              (v) => draft['origin'] = v,
+            ),
+            _roast(),
+          ),
+          _textEntry(
+            '購入店',
+            draft['shop'] as String? ?? '',
+            (v) => draft['shop'] = v,
+          ),
+          _pair(_date('roastDate', '焙煎日'), _date('opening', '開封日')),
+          _pair(
+            _grind(),
+            _textEntry('在庫量（g・任意）', stock, (v) => stock = v, number: true),
+          ),
           _select('豆袋の色', draft['bag'] as int, {
             0: '濃い茶色',
             1: '栗色',
             2: 'キャラメル色',
           }, (v) => setState(() => draft['bag'] = v)),
-          for (final ice in [false, true])
-            _select(
-              ice ? 'アイス用レシピ' : 'ホット用レシピ',
-              draft[ice ? 'iceRecipe' : 'hotRecipe'] as String? ?? '',
-              {
-                '': '未設定',
-                for (final r in c.recipes(ice))
-                  r.id:
-                      r.name == CoffeeRecipe.example(ice).name &&
-                          r.finish == 150
-                      ? '標準（2:30）'
-                      : r.name,
-              },
-              (v) => setState(
-                () => draft[ice ? 'iceRecipe' : 'hotRecipe'] = v.isEmpty
-                    ? null
-                    : v,
-              ),
-            ),
+          _pair(_recipe(false), _recipe(true)),
           if (error != null) Semantics(liveRegion: true, child: Text(error!)),
           _button('登録・保存', saving ? null : save),
           _button(
@@ -633,6 +703,72 @@ class _BeanEditorState extends State<_BeanEditor> {
       ),
     ]);
   }
+}
+
+class _BeanPickerField extends StatefulWidget {
+  const _BeanPickerField({
+    required this.label,
+    required this.value,
+    required this.icon,
+    required this.decoration,
+    required this.onOpen,
+  });
+
+  final String label;
+  final String? value;
+  final IconData icon;
+  final InputDecoration decoration;
+  final Future<void> Function()? onOpen;
+
+  @override
+  State<_BeanPickerField> createState() => _BeanPickerFieldState();
+}
+
+class _BeanPickerFieldState extends State<_BeanPickerField> {
+  bool focused = false;
+  bool opened = false;
+
+  Future<void> _open() async {
+    if (opened || widget.onOpen == null) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => opened = true);
+    try {
+      await widget.onOpen!();
+    } finally {
+      if (mounted) setState(() => opened = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: widget.label,
+    value: widget.value,
+    button: true,
+    enabled: widget.onOpen != null,
+    onTap: widget.onOpen == null ? null : _open,
+    excludeSemantics: true,
+    child: InkWell(
+      onTap: widget.onOpen == null ? null : _open,
+      onFocusChange: (value) => setState(() => focused = value),
+      child: InputDecorator(
+        decoration: widget.decoration,
+        isEmpty: widget.value == null,
+        isFocused: focused || opened,
+        child: Row(
+          children: [
+            Expanded(
+              child: FittedBox(
+                alignment: AlignmentDirectional.centerStart,
+                fit: BoxFit.scaleDown,
+                child: Text(widget.value ?? '', maxLines: 1),
+              ),
+            ),
+            Icon(widget.icon, size: 20, color: _secondary),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 Future<String?> _coffeeCalendar(

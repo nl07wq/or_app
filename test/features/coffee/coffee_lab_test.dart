@@ -649,7 +649,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('クリア'));
     await tester.pumpAndSettle();
-    final opening = find.widgetWithText(OutlinedButton, '未設定').last;
+    final opening = find.text('開封日');
     await tester.scrollUntilVisible(
       opening.hitTestable(),
       120,
@@ -676,6 +676,150 @@ void main() {
     expect(c.beans.single['purchase'], '2020-02-08');
     expect(c.beans.single['roastDate'], isNull);
     expect(c.beans.single['opening'], endsWith('-15'));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    c.dispose();
+  });
+
+  testWidgets(
+    'compact bean fields float without moving and unset grind stays null',
+    (tester) async {
+      final c = CoffeeController(CoffeeRepository(FakeIndexedDbDatabase()));
+      await c.load();
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 568);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(MaterialApp(home: CoffeeLabPage(controller: c)));
+      await tester.tap(find.text('SELECT BEAN'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('REGISTER BEAN'));
+      await tester.pumpAndSettle();
+      expect(find.text('コーヒー豆登録'), findsOneWidget);
+      Finder field(String label) => find.byWidgetPredicate(
+        (widget) =>
+            widget is InputDecorator && widget.decoration.labelText == label,
+      );
+      final scroller = find.byType(Scrollable).first;
+      for (final (left, right) in [
+        ('産地', '焙煎度'),
+        ('焙煎日', '開封日'),
+        ('推奨挽き目', '在庫量（g・任意）'),
+        ('ホット用レシピ', 'アイス用レシピ'),
+      ]) {
+        await tester.scrollUntilVisible(field(left), 100, scrollable: scroller);
+        final a = tester.getRect(field(left));
+        final b = tester.getRect(field(right));
+        expect(a.top, b.top);
+        expect(a.width, b.width);
+        expect(a.height, b.height);
+        expect(b.left - a.right, 8);
+      }
+      Scrollable.of(tester.element(field('ホット用レシピ'))).position.jumpTo(0);
+      await tester.pumpAndSettle();
+      final name = find.byType(TextFormField).first;
+      final decorator = field('豆の名称');
+      final initial = tester.getRect(decorator);
+      final initialLabel = tester.getRect(find.text('豆の名称'));
+      expect(tester.widget<InputDecorator>(decorator).isEmpty, isTrue);
+      await tester.tap(name);
+      await tester.pumpAndSettle();
+      expect(tester.widget<InputDecorator>(decorator).isFocused, isTrue);
+      expect(tester.getRect(find.text('豆の名称')).top, lessThan(initialLabel.top));
+      expect(tester.getRect(decorator), initial);
+      await tester.enterText(name, '検証豆');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      expect(tester.widget<InputDecorator>(decorator).isEmpty, isFalse);
+      await tester.enterText(name, '');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      expect(tester.widget<InputDecorator>(decorator).isEmpty, isTrue);
+      expect(tester.getRect(find.text('豆の名称')), initialLabel);
+      expect(tester.getRect(decorator), initial);
+      await tester.enterText(name, '検証豆');
+      FocusManager.instance.primaryFocus?.unfocus();
+      final grind = field('推奨挽き目');
+      await tester.scrollUntilVisible(
+        grind.hitTestable(),
+        100,
+        scrollable: scroller,
+      );
+      await tester.tap(grind);
+      await tester.pumpAndSettle();
+      expect(find.text('23').hitTestable(), findsOneWidget);
+      Navigator.of(tester.element(find.text('23'))).pop();
+      await tester.pumpAndSettle();
+      expect(tester.widget<InputDecorator>(grind).isEmpty, isTrue);
+      final save = find.text('登録・保存').hitTestable();
+      await tester.scrollUntilVisible(save, 100, scrollable: scroller);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(c.beans.single['grind'], isNull);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      c.dispose();
+    },
+  );
+
+  testWidgets('bean selectors round-trip canonical and legacy choices', (
+    tester,
+  ) async {
+    final c = CoffeeController(CoffeeRepository(FakeIndexedDbDatabase()));
+    await c.load();
+    await c.change((row) {
+      row['beans'] = [
+        {...bean(), 'roast': '既存の長い自由入力値をそのまま保持する', 'grind': '4.5 / legacy'},
+      ];
+    });
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(MaterialApp(home: CoffeeLabPage(controller: c)));
+    await tester.tap(find.text('BEAN SHELF'));
+    await tester.pumpAndSettle();
+    final row = find.text(bean()['name']! as String);
+    final save = find.text('登録・保存').hitTestable();
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(c.beans.single['roast'], '既存の長い自由入力値をそのまま保持する');
+    expect(c.beans.single['grind'], '4.5 / legacy');
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    final roast = find.widgetWithText(DropdownButtonFormField<String>, '焙煎度');
+    await tester.tap(roast);
+    await tester.pumpAndSettle();
+    for (final name in [
+      'ライトロースト',
+      'シナモンロースト',
+      'ミディアムロースト',
+      'ハイロースト',
+      'シティロースト',
+      'フルシティロースト',
+      'フレンチロースト',
+      'イタリアンロースト',
+    ]) {
+      expect(find.text(name), findsWidgets);
+    }
+    await tester.tap(find.text('フレンチロースト').hitTestable());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('4.5 / legacy'));
+    await tester.pumpAndSettle();
+    expect(find.text('4.5 / legacy').hitTestable(), findsWidgets);
+    await tester.tap(find.text('30').hitTestable());
+    await tester.pumpAndSettle();
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    final saved = coffeeRows((await c.repository.load())['beans']).single;
+    expect(saved['roast'], 'フレンチロースト');
+    expect(saved['grind'], '30');
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(find.text('フレンチロースト').hitTestable(), findsOneWidget);
+    expect(find.text('30').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     c.dispose();
