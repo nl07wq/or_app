@@ -4,6 +4,7 @@ import '../../../core/models/training_session.dart';
 import '../../../core/models/training_session_v2.dart';
 import '../../../core/models/training_equipment_snapshot.dart';
 import '../../../data/indexed_db/indexed_db_database_contract.dart';
+import '../../../data/indexed_db/indexed_db_schema.dart';
 import '../../../data/indexed_db/indexed_db_store_names.dart';
 import '../../repositories/repository_exception.dart';
 import '../migration/training_record_lineage.dart';
@@ -475,6 +476,27 @@ class IndexedDbTrainingSessionRepository
     );
   }
 
+  @override
+  Future<bool> hasFormalRecordInRange(String startDate, String endDate) async {
+    final database = _database;
+    if (database is! IndexedDbRangeReader) {
+      throw UnsupportedError(
+        'TRAINING period lookup requires an indexed range.',
+      );
+    }
+    final rows = await (database as IndexedDbRangeReader).readRange(
+      IndexedDbStoreNames.trainingRecords,
+      startDate,
+      endDate,
+      indexName: IndexedDbIndexNames.byLocalDate,
+    );
+    for (final row in rows) {
+      final record = _decodeStoredRecord(row);
+      if (!await _isSuperseded(record)) return true;
+    }
+    return false;
+  }
+
   Future<List<TrainingRecordReadModel>>
   findAllRecordsIncludingSuperseded() async {
     final result = await _readAllWithIssues();
@@ -540,13 +562,7 @@ class IndexedDbTrainingSessionRepository
       final issues = <TrainingReadIssue>[];
       for (final value in stored) {
         try {
-          final record = PersistedTrainingRecord.fromRecord(value);
-          if (!TrainingRecordLineage.hasValidKnownLineage(record)) {
-            throw const FormatException(
-              'TRAINING migration lineage is inconsistent.',
-            );
-          }
-          records.add(record);
+          records.add(_decodeStoredRecord(value));
         } catch (error) {
           issues.add(
             TrainingReadIssue(
@@ -652,6 +668,18 @@ class IndexedDbTrainingSessionRepository
       for (final record in values)
         _toReadModel(record, isSuperseded: superseded.contains(record.id)),
     ];
+  }
+
+  static PersistedTrainingRecord _decodeStoredRecord(
+    Map<String, Object?> value,
+  ) {
+    final record = PersistedTrainingRecord.fromRecord(value);
+    if (!TrainingRecordLineage.hasValidKnownLineage(record)) {
+      throw const FormatException(
+        'TRAINING migration lineage is inconsistent.',
+      );
+    }
+    return record;
   }
 
   static Set<String> _supersededSourceIds(

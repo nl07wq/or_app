@@ -2,7 +2,7 @@ import 'package:or_app/data/indexed_db/indexed_db_database_contract.dart';
 import 'package:or_app/data/indexed_db/indexed_db_schema.dart';
 import 'package:or_app/data/indexed_db/indexed_db_store_names.dart';
 
-class FakeIndexedDbDatabase implements IndexedDbDatabase {
+class FakeIndexedDbDatabase implements IndexedDbDatabase, IndexedDbRangeReader {
   @override
   final int schemaVersion;
 
@@ -60,6 +60,29 @@ class FakeIndexedDbDatabase implements IndexedDbDatabase {
   @override
   Future<List<Map<String, Object?>>> findAll(String storeName) async {
     return [for (final record in _store(storeName).values) _copyMap(record)];
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> readRange(
+    String storeName,
+    String startKey,
+    String endKey, {
+    String? indexName,
+  }) async {
+    final definition = IndexedDbSchema.storeDefinitions.singleWhere(
+      (definition) => definition.name == storeName,
+    );
+    final field = indexName == null
+        ? definition.keyPath
+        : definition.indexes
+              .singleWhere((index) => index.name == indexName)
+              .keyPath;
+    return [
+      for (final row in _store(storeName).values)
+        if (row[field] case final String key
+            when key.compareTo(startKey) >= 0 && key.compareTo(endKey) <= 0)
+          _copyMap(row),
+    ]..sort((a, b) => (a[field] as String).compareTo(b[field] as String));
   }
 
   @override

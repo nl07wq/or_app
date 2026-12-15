@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/models/operation_calendar_period.dart';
 import '../../../core/services/system_diagnostics.dart';
@@ -13,8 +12,7 @@ import '../../report_sync/models/formal_record_change.dart';
 import '../../themes/base_camp/widgets/base_camp_operation_panel.dart';
 import '../models/periodic_report.dart';
 import '../pages/periodic_report_page.dart';
-
-const _presentedKey = 'or_app.periodic_report.invitation_presented.v1';
+import 'periodic_report_service.dart';
 
 class PeriodicReportRequirement {
   const PeriodicReportRequirement(this.type, this.period);
@@ -23,72 +21,48 @@ class PeriodicReportRequirement {
   final OperationCalendarPeriod period;
 }
 
-/// Bounded to the latest completed period of each type. Eligibility follows
-/// PeriodicReportFactService: the operation date must be beyond the period end.
-/// The fact service already represents missing source days/months explicitly.
+/// Bounded to the latest completed period of each type.
 Future<List<PeriodicReportRequirement>> outstandingPeriodicReports({
   required OperationLocalDate operationDate,
   required DateTime now,
   required Future<bool> Function(String id) reportExists,
+  required Future<bool> Function(
+    PeriodicReportType type,
+    DateTime anchor,
+    DateTime operationDate,
+  )
+  hasSource,
+  Set<String> suppressed = const {},
 }) async {
   final tokyo = now.toUtc().add(const Duration(hours: 9));
   final civilDate = DateTime.utc(tokyo.year, tokyo.month, tokyo.day);
   final date = operationDate.asUtcDate;
   final boundary = date.isBefore(civilDate) ? date : civilDate;
-  final periods = [
-    (
-      PeriodicReportType.weekly,
-      OperationCalendarPeriod.week(boundary).previous(),
-    ),
-    (
-      PeriodicReportType.monthly,
-      OperationCalendarPeriod.month(boundary).previous(),
-    ),
-    (
-      PeriodicReportType.yearly,
-      OperationCalendarPeriod.year(boundary).previous(),
-    ),
-  ];
   return [
-    for (final (type, period) in periods)
-      if (!await reportExists(period.id))
+    for (final (type, period) in _completedPeriods(boundary))
+      if (!suppressed.contains(period.id) &&
+          !await reportExists(period.id) &&
+          await hasSource(type, period.start, boundary))
         PeriodicReportRequirement(type, period),
   ];
 }
 
-/// Deduplication records successful foreground presentation only. A report
-/// requirement continues to be derived from the formal repository.
-class PeriodicReportInvitationHistory {
-  PeriodicReportInvitationHistory(this.preferences);
-
-  final SharedPreferences preferences;
-
-  bool wasPresented(PeriodicReportRequirement requirement) {
-    final previous = preferences.getString(
-      '$_presentedKey.${requirement.type.stableId}',
-    );
-    return previous?.split(',').contains(requirement.period.id) ?? false;
-  }
-
-  Future<void> markPresented(PeriodicReportRequirement requirement) async {
-    final key = '$_presentedKey.${requirement.type.stableId}';
-    final existing = preferences.getString(key);
-    final ids = {
-      if (existing != null) ...existing.split(','),
-      requirement.period.id,
-    };
-    if (!await preferences.setString(key, ids.join(','))) {
-      if (existing == null) {
-        await preferences.remove(key);
-      } else {
-        await preferences.setString(key, existing);
-      }
-      throw StateError(
-        'Periodic report invitation presentation could not be recorded.',
-      );
-    }
-  }
-}
+List<(PeriodicReportType, OperationCalendarPeriod)> _completedPeriods(
+  DateTime boundary,
+) => [
+  (
+    PeriodicReportType.weekly,
+    OperationCalendarPeriod.week(boundary).previous(),
+  ),
+  (
+    PeriodicReportType.monthly,
+    OperationCalendarPeriod.month(boundary).previous(),
+  ),
+  (
+    PeriodicReportType.yearly,
+    OperationCalendarPeriod.year(boundary).previous(),
+  ),
+];
 
 /// Existing foreground confirmation channel, shared by both Dashboard
 /// presentations. No work is awaited by initial layout or repository setup.
@@ -97,11 +71,13 @@ class PeriodicReportInvitations extends StatefulWidget {
     super.key,
     required this.child,
     required this.dashboardReady,
+    required this.presentedThisSession,
     this.clock,
   });
 
   final Widget child;
   final ValueListenable<bool> dashboardReady;
+  final Set<String> presentedThisSession;
   final DateTime Function()? clock;
 
   @override
@@ -115,8 +91,8 @@ class _PeriodicReportInvitationsState extends State<PeriodicReportInvitations>
   bool _running = false;
   bool _dirty = false;
   bool _visible = false;
+  Timer? _deferredReconciliation;
   Timer? _midnight;
-  final _presentedThisSession = <String>{};
   DateTime get _now => widget.clock?.call() ?? DateTime.now();
 
   @override
@@ -188,12 +164,11 @@ class _PeriodicReportInvitationsState extends State<PeriodicReportInvitations>
     binding.addPostFrameCallback((_) {
       // Give the first Dashboard frame a chance to reach the compositor
       // before starting repository acquisition.
-      unawaited(
-        Future<void>(() async {
-          _scheduled = false;
-          if (mounted) await _reconcile();
-        }),
-      );
+      if (!mounted) return;
+      _deferredReconciliation = Timer(Duration.zero, () {
+        _scheduled = false;
+        unawaited(_reconcile());
+      });
     });
     binding.ensureVisualUpdate();
   }
@@ -206,55 +181,47 @@ class _PeriodicReportInvitationsState extends State<PeriodicReportInvitations>
     try {
       final repositories = AppRepositoryRegistry.container;
       final state = await repositories.operationState.requireCurrent();
+      final service = PeriodicReportService(container: repositories);
       final outstanding = await outstandingPeriodicReports(
         operationDate: state.operationDate,
         now: _now,
         reportExists: (id) async =>
             await repositories.periodicReports.read(id) != null,
+        hasSource: service.hasInvitationSource,
+        suppressed: widget.presentedThisSession,
       );
       if (outstanding.isEmpty || !mounted || !_visible || !_foreground) return;
-      final history = PeriodicReportInvitationHistory(
-        await SharedPreferences.getInstance(),
-      );
-      final candidates = outstanding.where(
-        (item) =>
-            !_presentedThisSession.contains(item.period.id) &&
-            !history.wasPresented(item),
-      );
-      final next = candidates.firstOrNull;
-      if (next == null || !mounted || !_visible || !_foreground) return;
+      final next = outstanding.first;
       if (await repositories.periodicReports.read(next.period.id) != null) {
         _dirty = true;
         return;
       }
-      if (!mounted || !_visible || !_foreground) return;
+      if (!mounted ||
+          !_visible ||
+          !_foreground ||
+          ModalRoute.isCurrentOf(context) == false ||
+          !widget.presentedThisSession.add(next.period.id)) {
+        return;
+      }
       final name = next.type.stableId.toUpperCase();
       stopwatch.stop();
-      // Successful presentation is recorded only when the dialog actually
-      // renders. Opening or dismissing never changes formal report state.
-      Future<void>? rememberPresentation;
-      final opened = await showBaseCampOperationConfirmation(
-        context,
-        title: 'CREATE $name REPORT',
-        message:
-            '確定した期間（${_date(next.period.start)} ～ ${_date(next.period.end)}）のレポート作成へ進みます。',
-        confirmLabel: 'YES',
-        cancelLabel: 'NO',
-        barrierDismissible: false,
-        useRootNavigator: false,
-        onPresented: () {
-          _presentedThisSession.add(next.period.id);
-          rememberPresentation = history.markPresented(next).catchError((
-            Object error,
-          ) {
-            SystemDiagnostics.instance.record(
-              'PERIODIC_REPORT',
-              'INVITATION_HISTORY_FAILED',
-            );
-          });
-        },
-      );
-      await rememberPresentation;
+      var presented = false;
+      final bool opened;
+      try {
+        opened = await showBaseCampOperationConfirmation(
+          context,
+          title: 'CREATE $name REPORT',
+          message:
+              '確定した期間（${_date(next.period.start)} ～ ${_date(next.period.end)}）のレポート作成へ進みます。',
+          confirmLabel: 'YES',
+          cancelLabel: 'NO',
+          barrierDismissible: false,
+          useRootNavigator: false,
+          onPresented: () => presented = true,
+        );
+      } finally {
+        if (!presented) widget.presentedThisSession.remove(next.period.id);
+      }
       if (!mounted || !_foreground) return;
       if (opened) {
         await Navigator.of(context).push<void>(
@@ -267,7 +234,7 @@ class _PeriodicReportInvitationsState extends State<PeriodicReportInvitations>
         );
       }
       // Keep concurrent periods independent and present at most one at a time.
-      _dirty = true;
+      _dirty = _dirty || presented;
     } catch (_) {
       SystemDiagnostics.instance.record(
         'PERIODIC_REPORT',
@@ -289,6 +256,7 @@ class _PeriodicReportInvitationsState extends State<PeriodicReportInvitations>
   @override
   void dispose() {
     _midnight?.cancel();
+    _deferredReconciliation?.cancel();
     widget.dashboardReady.removeListener(_request);
     formalRecordChangeNotifier.removeListener(_onFormalRecordChange);
     WidgetsBinding.instance.removeObserver(this);

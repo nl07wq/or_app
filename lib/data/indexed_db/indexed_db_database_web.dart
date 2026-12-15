@@ -2,6 +2,9 @@
 
 import 'dart:async';
 import 'dart:html' as html;
+import 'dart:js_interop';
+
+import 'package:web/web.dart' as web;
 
 import 'indexed_db_database_contract.dart';
 import 'indexed_db_schema.dart';
@@ -67,7 +70,7 @@ Future<IndexedDbDatabase> createIndexedDbDatabase() async {
   return _WebIndexedDbDatabase(database);
 }
 
-class _WebIndexedDbDatabase implements IndexedDbDatabase {
+class _WebIndexedDbDatabase implements IndexedDbDatabase, IndexedDbRangeReader {
   final dynamic _database;
 
   const _WebIndexedDbDatabase(this._database);
@@ -112,6 +115,22 @@ class _WebIndexedDbDatabase implements IndexedDbDatabase {
       action: (transaction) => transaction.deleteById(storeName, id),
     );
   }
+
+  @override
+  Future<List<Map<String, Object?>>> readRange(
+    String storeName,
+    String startKey,
+    String endKey, {
+    String? indexName,
+  }) => runTransaction(
+    storeNames: [storeName],
+    mode: IndexedDbTransactionMode.readOnly,
+    action: (transaction) => (transaction as _WebIndexedDbTransaction)._readAll(
+      storeName,
+      range: web.IDBKeyRange.bound(startKey.toJS, endKey.toJS),
+      indexName: indexName,
+    ),
+  );
 
   @override
   Future<void> clear(String storeName) {
@@ -202,8 +221,17 @@ class _WebIndexedDbTransaction implements IndexedDbTransaction {
   }
 
   @override
-  Future<List<Map<String, Object?>>> findAll(String storeName) async {
-    final request = _store(storeName).getAll(null);
+  Future<List<Map<String, Object?>>> findAll(String storeName) =>
+      _readAll(storeName);
+
+  Future<List<Map<String, Object?>>> _readAll(
+    String storeName, {
+    web.IDBKeyRange? range,
+    String? indexName,
+  }) async {
+    final store = _store(storeName);
+    final source = indexName == null ? store : store.index(indexName);
+    final request = source.getAll(range);
     final value = await _completeRequest(request);
     return [
       for (final record in value as List)

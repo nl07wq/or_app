@@ -89,7 +89,7 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
     super.initState();
     SchedulerBinding.instance.addTimingsCallback(_recordFrameTimings);
     formalRecordChangeNotifier.addListener(_handleFormalRecordChange);
-    dailyLogConfirmationNotifier.addListener(_refreshExpanded);
+    dailyLogConfirmationNotifier.addListener(_refreshOperationDate);
   }
 
   void _recordFrameTimings(List<FrameTiming> timings) {
@@ -152,7 +152,7 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
     history?.remove();
     _startupTrace.dispose();
     formalRecordChangeNotifier.removeListener(_handleFormalRecordChange);
-    dailyLogConfirmationNotifier.removeListener(_refreshExpanded);
+    dailyLogConfirmationNotifier.removeListener(_refreshOperationDate);
     SchedulerBinding.instance.removeTimingsCallback(_recordFrameTimings);
     SystemDiagnostics.instance.record('BASE_CAMP', 'DASHBOARD_DISPOSE');
     _pages.dispose();
@@ -163,6 +163,8 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
     if (_expandedHistory != null) setState(() => _snapshot = null);
   }
 
+  void _refreshOperationDate() => setState(() => _snapshot = null);
+
   void _handleFormalRecordChange() {
     final change = formalRecordChangeNotifier.value;
     if (change.revision == 0) return;
@@ -172,7 +174,11 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
   Future<void> _refreshFormalSnapshot(FormalRecordChange change) async {
     final state = await AppRepositoryRegistry.container.operationState
         .requireCurrent();
-    if (!mounted || state.operationDate.value != change.operationDate) return;
+    if (!mounted ||
+        (change.kind != FormalRecordKind.dailyFinalized &&
+            state.operationDate.value != change.operationDate)) {
+      return;
+    }
     setState(() => _snapshot = null);
   }
 
@@ -241,7 +247,7 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
         command: command,
         plan: values[0] as DashboardPlanInformation,
         targets: values[1] as DynamicDailyTargetResult,
-        briefRecorded: brief != null,
+        briefRecorded: command.operationStatus != null,
         debriefRecorded: debrief != null,
       );
       SystemDiagnostics.instance.record(
@@ -335,7 +341,6 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
     _TerminalSnapshot snapshot,
     FoodSummary? food,
     TrainingSummary? training,
-    ActivitySummary activity,
   ) {
     final command = snapshot.command;
     const missing = DailyCommandModuleState.missing;
@@ -355,12 +360,7 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
         ],
         trainingState: command?.trainingCompletion.state ?? missing,
         lamps: [
-          for (final value in _progressLampValues(
-            snapshot,
-            food,
-            training,
-            activity,
-          ))
+          for (final value in _progressLampValues(snapshot, food, training))
             (active: value >= 1, partial: value > 0 && value < 1),
         ],
         onShrink: () => _expandedHistory?.remove(),
@@ -543,12 +543,7 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
                             ),
                           ),
                           if (_expandedPage == _TerminalPage.progress)
-                            _expandedProgress(
-                              snapshot,
-                              food,
-                              training,
-                              activity,
-                            ),
+                            _expandedProgress(snapshot, food, training),
                           if (_expandedPage == _TerminalPage.morning)
                             _expandedStatus(snapshot),
                           if (_expandedPage == _TerminalPage.sustainment)
@@ -692,7 +687,6 @@ class _TacticalTerminal extends StatelessWidget {
                         snapshot: snapshot,
                         food: food,
                         training: training,
-                        activity: activity,
                       ),
                     ),
                     _TerminalInformationPage(
@@ -2096,19 +2090,17 @@ class _ProgressPreview extends StatelessWidget {
     required this.snapshot,
     required this.food,
     required this.training,
-    required this.activity,
   });
   final _TerminalSnapshot snapshot;
   final FoodSummary? food;
   final TrainingSummary? training;
-  final ActivitySummary activity;
 
   @override
   Widget build(BuildContext context) {
     final model = snapshot.command;
     final mealCount = food?.mealCount ?? 0;
     final foodCount = mealCount.clamp(0, 3).toInt();
-    final lamps = _progressLampValues(snapshot, food, training, activity);
+    final lamps = _progressLampValues(snapshot, food, training);
     return _LcdGrid(
       key: const ValueKey('base-camp-progress-grid'),
       columns: 3,
@@ -2122,7 +2114,12 @@ class _ProgressPreview extends StatelessWidget {
         ),
         _LcdProgressCard(
           'FOOD',
-          baseCampFoodProgressText(foodCount),
+          switch (model?.foodCompletion.state) {
+            DailyCommandModuleState.invalid
+                when foodCount == 0 || foodCount == 3 =>
+              'INCOMPLETE',
+            _ => baseCampFoodProgressText(foodCount),
+          },
           progress: lamps[1],
           onTap: () => Navigator.of(context).pushNamed(AppRoutes.food),
         ),
@@ -2134,8 +2131,7 @@ class _ProgressPreview extends StatelessWidget {
         ),
         _LcdProgressCard(
           'ACTIVITY',
-          model?.activityCompletion.displayState ??
-              (activity.isRecorded ? 'COMPLETE' : 'NO DATA'),
+          model?.activityCompletion.displayState ?? 'NO DATA',
           progress: lamps[2],
           onTap: () => Navigator.of(context).pushNamed(AppRoutes.activity),
         ),
@@ -3200,17 +3196,26 @@ List<double> _progressLampValues(
   _TerminalSnapshot snapshot,
   FoodSummary? food,
   TrainingSummary? training,
-  ActivitySummary activity,
 ) => [
-  snapshot.command?.statusCompletion.isComplete == true ? 1 : 0,
-  (food?.mealCount ?? 0).clamp(0, 3) / 3,
-  snapshot.command?.activityCompletion.isComplete == true || activity.isRecorded
-      ? 1
-      : 0,
+  _completionLamp(snapshot.command?.statusCompletion),
+  _completionLamp(
+    snapshot.command?.foodCompletion,
+    partial: ((food?.mealCount ?? 0).clamp(1, 2)) / 3,
+  ),
+  _completionLamp(snapshot.command?.activityCompletion),
   snapshot.briefRecorded ? 1 : 0,
   snapshot.debriefRecorded ? 1 : 0,
   training?.completed == true ? 1 : 0,
 ];
+
+double _completionLamp(
+  DailyCommandCompletionItem? item, {
+  double partial = .5,
+}) => switch (item?.state) {
+  DailyCommandModuleState.recorded => 1,
+  DailyCommandModuleState.invalid => partial,
+  _ => 0,
+};
 
 enum _TerminalPage { progress, morning, sustainment, command }
 

@@ -92,16 +92,16 @@ class _PresentationEntry extends StatelessWidget {
   );
 }
 
-Widget _dashboardPresentationEntry(BaseCampScreen screen) {
-  return _DashboardPresentationEntry(screen: screen);
-}
-
 /// Routes are created once by Navigator.  Listening here makes an in-place
 /// SYSTEM theme selection rebuild the active HOME instead of waiting for a
 /// route recreation or an application restart.
 class _DashboardPresentationEntry extends StatefulWidget {
-  const _DashboardPresentationEntry({required this.screen});
+  const _DashboardPresentationEntry({
+    required this.screen,
+    required this.presentedReports,
+  });
   final BaseCampScreen screen;
+  final Set<String> presentedReports;
 
   @override
   State<_DashboardPresentationEntry> createState() =>
@@ -125,6 +125,7 @@ class _DashboardPresentationEntryState
     valueListenable: DeviceSettingsController.instance,
     builder: (context, settings, _) => PeriodicReportInvitations(
       dashboardReady: _ready,
+      presentedThisSession: widget.presentedReports,
       child: KeyedSubtree(
         key: ValueKey(
           settings.presentationTheme == AppPresentationTheme.baseCamp,
@@ -213,6 +214,7 @@ class _OperationRebootAppState extends State<OperationRebootApp>
   late final StartupInitializationService _initializationService;
   String? _lastInitializationMode;
   bool _appBuildRecorded = false;
+  final _presentedReports = <String>{};
   late bool _decorationsEnabled;
 
   @override
@@ -395,10 +397,14 @@ class _OperationRebootAppState extends State<OperationRebootApp>
       ),
 
       routes: {
-        AppRoutes.dashboard: (_) =>
-            _dashboardPresentationEntry(BaseCampScreen.dashboard),
-        AppRoutes.finalizedDashboard: (_) =>
-            _dashboardPresentationEntry(BaseCampScreen.finalizedDashboard),
+        AppRoutes.dashboard: (_) => _DashboardPresentationEntry(
+          screen: BaseCampScreen.dashboard,
+          presentedReports: _presentedReports,
+        ),
+        AppRoutes.finalizedDashboard: (_) => _DashboardPresentationEntry(
+          screen: BaseCampScreen.finalizedDashboard,
+          presentedReports: _presentedReports,
+        ),
         AppRoutes.logConfirmationReview: (context) {
           final page = ModalRoute.of(context)?.settings.arguments;
           return page is LogConfirmationReviewPage

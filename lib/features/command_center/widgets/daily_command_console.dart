@@ -334,17 +334,13 @@ class _DailyCommandConsoleState extends State<DailyCommandConsole>
                 : () => Navigator.pushNamed(context, rows[i].$2),
           ),
         _LogRow(
-          item: _reportItem(
-            'BRIEF',
-            model.operationStatus != null,
-            required: false,
-          ),
+          item: _reportItem('BRIEF', model.operationStatus != null),
           entry: _entry,
           index: 4,
           onTap: () => widget.onOpenReport(BriefDebriefTab.dailyBrief),
         ),
         _LogRow(
-          item: _reportItem('DEBRIEF', widget.debriefRecorded, required: true),
+          item: _reportItem('DEBRIEF', widget.debriefRecorded),
           entry: _entry,
           index: 5,
           onTap: () => widget.onOpenReport(BriefDebriefTab.dailyDebrief),
@@ -486,19 +482,14 @@ class _DailyCommandConsoleState extends State<DailyCommandConsole>
   }
 }
 
-DailyCommandCompletionItem _reportItem(
-  String label,
-  bool recorded, {
-  required bool required,
-}) => DailyCommandCompletionItem(
-  label: label,
-  state: recorded
-      ? DailyCommandModuleState.recorded
-      : required
-      ? DailyCommandModuleState.missing
-      : DailyCommandModuleState.optionalMissing,
-  missingRequirements: const [],
-);
+DailyCommandCompletionItem _reportItem(String label, bool recorded) =>
+    DailyCommandCompletionItem(
+      label: label,
+      state: recorded
+          ? DailyCommandModuleState.recorded
+          : DailyCommandModuleState.missing,
+      missingRequirements: const [],
+    );
 
 class _HousingPlate extends StatelessWidget {
   const _HousingPlate({

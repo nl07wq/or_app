@@ -54,6 +54,16 @@ class PeriodicReportService {
     reports: _container.periodicReports,
   );
 
+  Future<bool> hasInvitationSource(
+    PeriodicReportType type,
+    DateTime anchor,
+    DateTime operationDate,
+  ) => _facts.hasInvitationSource(
+    reportType: type,
+    anchor: anchor,
+    currentOperationDate: operationDate,
+  );
+
   Future<PeriodicReportPreparation> prepare({
     required PeriodicReportType type,
     required DateTime anchor,

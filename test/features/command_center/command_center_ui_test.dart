@@ -1,11 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'dart:io';
+import 'dart:ui' as ui;
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:or_app/core/engine/activity_summary.dart';
 import 'package:or_app/core/engine/food_summary.dart';
 import 'package:or_app/core/navigation/app_routes.dart';
 import 'package:or_app/core/services/daily_log_confirmation_validation.dart';
+import 'package:or_app/core/services/daily_log_confirmation_state.dart';
+import 'package:or_app/core/models/daily_log_confirmation_status.dart';
 import 'package:or_app/core/services/device_settings_controller.dart';
 import 'package:or_app/core/services/touch_ripple_audio.dart';
 import 'package:or_app/core/theme/app_spacing.dart';
@@ -115,6 +120,95 @@ void main() {
   });
 
   tearDown(AppRepositoryRegistry.resetForTesting);
+
+  for (final (width, negative) in [(320.0, false), (390.0, true)]) {
+    testWidgets('formal DAILY LOG lamps at ${width.toInt()}px INV=$negative', (
+      tester,
+    ) async {
+      final settings = DeviceSettingsController.instance;
+      final original = settings.value;
+      addTearDown(() => settings.resetForTesting(original));
+      settings.resetForTesting(
+        DeviceSettings(
+          baseCampLcdNegative: negative,
+          ambientProcessingEnabled: false,
+          reducedMotion: ReducedMotionPreference.on,
+        ),
+      );
+      final captureKey = GlobalKey();
+      if (const bool.fromEnvironment('CAPTURE_DAILY_LOG')) {
+        await tester.runAsync(() async {
+          for (final (family, asset) in [
+            ('PressStart2P', 'PressStart2P-Regular.ttf'),
+            ('MPlus1Code', 'MPLUS1Code-wght.ttf'),
+          ]) {
+            await (FontLoader(
+              family,
+            )..addFont(rootBundle.load('assets/fonts/$asset'))).load();
+          }
+        });
+      }
+      await _pump(
+        tester,
+        width: width,
+        height: 844,
+        baseCamp: true,
+        captureKey: captureKey,
+      );
+      final console = find.byType(DailyCommandConsole);
+      Finder result(String module, String value) => find.descendant(
+        of: find.ancestor(
+          of: find.descendant(of: console, matching: find.text(module)),
+          matching: find.byType(InkWell),
+        ),
+        matching: find.text('[ $value ]'),
+      );
+      Color? color(String module, [String value = 'NO DATA']) =>
+          tester.widget<Text>(result(module, value)).style?.color;
+      final requiredRed = color('STATUS');
+      expect(requiredRed, const Color(0xffff554d));
+      for (final module in ['FOOD', 'ACTIVITY', 'BRIEF', 'DEBRIEF']) {
+        expect(color(module), requiredRed);
+      }
+      expect(color('TRAINING'), const Color(0xff849b70));
+      expect(find.text('FINALIZE BLOCKED'), findsOneWidget);
+      if (const bool.fromEnvironment('CAPTURE_DAILY_LOG')) {
+        final boundary =
+            captureKey.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary;
+        final image = boundary.toImageSync(pixelRatio: 1);
+        await tester.runAsync(() async {
+          final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+          Directory('build/evidence').createSync(recursive: true);
+          File(
+            'build/evidence/daily-log-${width.toInt()}-inv-$negative.png',
+          ).writeAsBytesSync(bytes!.buffer.asUint8List());
+        });
+        image.dispose();
+      }
+      final repositories = AppRepositoryRegistry.container;
+      await repositories.morningBriefs.create(_morningBriefV2('2026-08-02'));
+      notifyMorningBriefChanged();
+      await _settleDashboard(tester);
+      expect(color('BRIEF'), requiredRed);
+      final before = await repositories.operationState.requireCurrent();
+      final previousConfirmation = dailyLogConfirmationNotifier.value;
+      addTearDown(
+        () => dailyLogConfirmationNotifier.value = previousConfirmation,
+      );
+      await repositories.operationState.save(
+        before.copyWith(operationDate: before.operationDate.addDays(1)),
+        expectedRevision: before.revision,
+      );
+      dailyLogConfirmationNotifier.value =
+          DailyLogConfirmationStatus.unconfirmed(DateTime(2026, 8, 2));
+      await _settleDashboard(tester);
+      expect(color('BRIEF', 'COMPLETE'), const Color(0xff80ef70));
+      expect(color('TRAINING'), const Color(0xff849b70));
+      expect(find.text('FINALIZE BLOCKED'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('root COMMAND CENTER does not expose an invalid back action', (
     tester,

@@ -1338,6 +1338,11 @@ void main() {
       final page = find.byKey(
         const ValueKey('base-camp-terminal-page-progress'),
       );
+      final compactComplete = find.descendant(
+        of: page,
+        matching: find.text('COMPLETE'),
+      );
+      expect(compactComplete, findsOneWidget);
       await tester.tap(
         find.descendant(of: page, matching: find.byIcon(Icons.open_in_full)),
       );
@@ -1375,6 +1380,9 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(percentage(), 20);
+      await tester.tap(find.byKey(const ValueKey('base-camp-shrink-progress')));
+      await tester.pump();
+      expect(compactComplete, findsOneWidget);
     },
   );
 

@@ -82,6 +82,15 @@ class IndexedDbDailyAggregateRepository implements DailyAggregateRepository {
     if (startDate.compareTo(endDate) > 0) {
       throw ArgumentError('startDate must not be after endDate.');
     }
+    final database = _database;
+    if (database case final IndexedDbRangeReader reader) {
+      final rows = await reader.readRange(
+        IndexedDbStoreNames.dailyAggregateRecords,
+        startDate,
+        endDate,
+      );
+      return List.unmodifiable(rows.map(DailyAggregateV1.fromJson));
+    }
     final values =
         [
               for (final record in await _database.findAll(

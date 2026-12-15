@@ -26,6 +26,8 @@ abstract interface class TrainingSessionRepository {
 
   Future<List<TrainingRecordReadModel>> findAllRecords();
 
+  Future<bool> hasFormalRecordInRange(String startDate, String endDate);
+
   Future<List<TrainingRecordReadModel>> findRecordsByLocalDate(
     String localDate,
   );

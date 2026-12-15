@@ -1,5 +1,14 @@
 enum IndexedDbTransactionMode { readOnly, readWrite }
 
+abstract interface class IndexedDbRangeReader {
+  Future<List<Map<String, Object?>>> readRange(
+    String storeName,
+    String startKey,
+    String endKey, {
+    String? indexName,
+  });
+}
+
 abstract interface class IndexedDbTransaction {
   Future<void> put(String storeName, Map<String, Object?> record);
 

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../../../core/services/daily_log_confirmation_state.dart';
 
 import 'package:or_app/core/widgets/global_touch_ripple.dart';
 import 'package:or_app/core/services/touch_ripple_audio.dart';
@@ -401,6 +402,7 @@ class _DailyCommandPageState extends State<_DailyCommandPage> {
     trainingSummaryNotifier,
     activitySummaryNotifier,
     morningBriefRevisionNotifier,
+    dailyLogConfirmationNotifier,
   ];
   final ScrollController _scrollController = ScrollController();
 

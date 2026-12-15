@@ -1,4 +1,5 @@
 import '../../../core/models/operation_calendar_period.dart';
+import '../../daily_aggregate/models/daily_aggregate_v1.dart';
 import '../../daily_aggregate/repository/daily_aggregate_repository.dart';
 import '../../training/models/training_record_read_model.dart';
 import '../../training/repository/training_session_repository.dart';
@@ -32,6 +33,70 @@ class PeriodicReportFactService {
   final DailyAggregateRepository dailyAggregates;
   final TrainingSessionRepository training;
   final PeriodicReportRepository reports;
+
+  /// Eligibility for an unsolicited invitation. Source-package generation
+  /// still represents missing days and missing monthly inputs as before.
+  Future<bool> hasInvitationSource({
+    required PeriodicReportType reportType,
+    required DateTime anchor,
+    required DateTime currentOperationDate,
+  }) async {
+    final period = _period(reportType, anchor);
+    if (!period.isCompleteAt(currentOperationDate)) return false;
+    if (reportType == PeriodicReportType.yearly) {
+      for (final id in _monthlySourceIds(period)) {
+        final source = (await reports.read(id))?.facts;
+        if (source != null &&
+            (source.trainingSessionCount > 0 ||
+                source.operationStatusCounts.values.any((count) => count > 0) ||
+                source.metrics.entries.any(_hasMonthlyEvidence))) {
+          return true;
+        }
+      }
+      return false;
+    }
+    final start = _date(period.start);
+    final end = _date(period.end);
+    final aggregates = await dailyAggregates.getRange(start, end);
+    return aggregates.any(_hasDailyEvidence) ||
+        await training.hasFormalRecordInRange(start, end);
+  }
+
+  // Aggregate creation can supply hydration=0 without a FOOD record and
+  // compute calorie balance from estimates. Neither alone proves a source.
+  static bool _hasDailyEvidence(DailyAggregateV1 value) =>
+      value.weightKg != null ||
+      value.bodyFatPercent != null ||
+      value.sleepDurationMinutes != null ||
+      value.sleepScore != null ||
+      value.plantarFasciitisLevel != null ||
+      value.actualWorkMinutes != null ||
+      value.intakeCaloriesKcal != null ||
+      value.proteinG != null ||
+      value.fatG != null ||
+      value.carbsG != null ||
+      (value.hydrationMl ?? 0) > 0 ||
+      value.officialSteps != null ||
+      value.measuredSteps != null ||
+      value.digestiveCount != null ||
+      value.digestiveEvents.isNotEmpty ||
+      value.operationStatus != null;
+
+  static bool _hasMonthlyEvidence(MapEntry<String, PeriodicMetricFact> entry) =>
+      entry.value.sampleCount > 0 &&
+      switch (entry.key) {
+        'calorieBalanceKcal' => false,
+        'hydrationMl' => (entry.value.maximum ?? 0) > 0,
+        _ => true,
+      };
+
+  static Iterable<String> _monthlySourceIds(OperationCalendarPeriod period) =>
+      Iterable.generate(
+        12,
+        (month) => OperationCalendarPeriod.month(
+          DateTime.utc(period.start.year, month + 1),
+        ).id,
+      );
 
   Future<PeriodicReportFacts> generate({
     required PeriodicReportType reportType,
@@ -180,10 +245,7 @@ class PeriodicReportFactService {
     final monthly = <PeriodicReportFacts>[];
     final sourceIds = <String>[];
     final missingIds = <String>[];
-    for (var month = 1; month <= 12; month++) {
-      final id =
-          'monthly:${period.start.year.toString().padLeft(4, '0')}-'
-          '${month.toString().padLeft(2, '0')}';
+    for (final id in _monthlySourceIds(period)) {
       final report = await reports.read(id);
       if (report == null) {
         missingIds.add(id);
