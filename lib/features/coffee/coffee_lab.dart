@@ -65,7 +65,10 @@ Widget _emblem({Color? bag}) => CustomPaint(
   size: Size(bag == null ? 26 : 48, bag == null ? 26 : 64),
   painter: CoffeeArt(bag: bag),
 );
-Widget _housing(Widget child) => Container(
+Widget _housing(
+  Widget child, {
+  EdgeInsetsGeometry padding = const EdgeInsets.all(12),
+}) => Container(
   decoration: BoxDecoration(
     gradient: const LinearGradient(
       begin: Alignment.topCenter,
@@ -75,7 +78,7 @@ Widget _housing(Widget child) => Container(
     border: Border.all(color: _border),
     borderRadius: BorderRadius.circular(12),
   ),
-  padding: const EdgeInsets.all(12),
+  padding: padding,
   child: child,
 );
 Widget _button(String text, VoidCallback? action, {bool selected = true}) =>
@@ -1205,7 +1208,7 @@ class CoffeeMiniTimer extends StatelessWidget {
       }
       return SafeArea(
         child: Padding(
-          padding: const EdgeInsets.all(8),
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
           child: ValueListenableBuilder(
             valueListenable: controller.tick,
             builder: (context, elapsed, _) {
@@ -1219,36 +1222,45 @@ class CoffeeMiniTimer extends StatelessWidget {
                   child: InkWell(
                     onTap: onOpen,
                     child: _housing(
-                      DefaultTextStyle(
-                        style: const TextStyle(
-                          fontFamily: 'MPlus1Code',
-                          color: _text,
-                          fontSize: 11,
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _emblem(),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'COFFEE TIMER  ${coffeeTime(seconds)}',
-                                    style: const TextStyle(color: _warm),
-                                  ),
-                                  Text(
-                                    '${stage.name}  ·  ${stage.scale} g',
-                                    maxLines: 2,
-                                  ),
-                                ],
-                              ),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 44),
+                        child: MediaQuery.withClampedTextScaling(
+                          maxScaleFactor: 1.1,
+                          child: DefaultTextStyle(
+                            style: const TextStyle(
+                              fontFamily: 'MPlus1Code',
+                              color: _text,
+                              fontSize: 11,
                             ),
-                          ],
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _emblem(),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'COFFEE TIMER  ${coffeeTime(seconds)}',
+                                        style: const TextStyle(color: _warm),
+                                      ),
+                                      Text(
+                                        '${stage.name}  ·  ${stage.scale} g',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
                     ),
                   ),
                 ),
