@@ -40,7 +40,12 @@ class CoffeeRepository {
         throw const FormatException('Duplicate recipe.');
       }
     }
-    recipeIds.addAll(['example-hot', 'example-ice']);
+    recipeIds.addAll([
+      'example-hot',
+      'example-ice',
+      'example-hot-v11',
+      'example-ice-v11',
+    ]);
     if (row['selected'] != null && !beanIds.contains(row['selected'])) {
       throw const FormatException('Selected bean is missing.');
     }

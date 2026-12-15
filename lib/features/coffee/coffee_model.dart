@@ -138,22 +138,26 @@ class CoffeeRecipe {
     drawAlarm: row['drawAlarm'] as bool,
     finishAlarm: row['finishAlarm'] as bool,
   );
-  factory CoffeeRecipe.example(bool ice) => CoffeeRecipe(
-    ice ? 'example-ice' : 'example-hot',
-    ice ? 'ICE / ILLUSTRATIVE' : 'HOT / ILLUSTRATIVE',
+  factory CoffeeRecipe.example(
+    bool ice, {
+    bool legacy = false,
+    bool alternate = false,
+  }) => CoffeeRecipe(
+    '${ice ? 'example-ice' : 'example-hot'}${alternate ? '-v11' : ''}',
+    '${ice ? 'ICE' : 'HOT'} / ILLUSTRATIVE${alternate ? ' 2:30' : ''}',
     ice,
     15,
     94,
     '',
     .4,
-    const [
-      CoffeeStage('BLOOM', 0, 30, 20),
-      CoffeeStage('FIRST POUR', 30, 75, 25),
-      CoffeeStage('SECOND POUR', 75, 120, 25),
-      CoffeeStage('FINAL POUR', 120, 165, 30),
+    [
+      const CoffeeStage('BLOOM', 0, 30, 20),
+      CoffeeStage('FIRST POUR', 30, legacy ? 75 : 60, 25),
+      CoffeeStage('SECOND POUR', legacy ? 75 : 60, legacy ? 120 : 90, 25),
+      CoffeeStage('FINAL POUR', legacy ? 120 : 90, legacy ? 165 : 120, 30),
     ],
-    165,
-    195,
+    legacy ? 165 : 120,
+    legacy ? 195 : 150,
   );
   CoffeeJson get json => {
     'id': id,
@@ -284,6 +288,7 @@ CoffeeJson validateCoffeeBean(CoffeeJson bean) {
     'roast',
     'shop',
     'purchase',
+    'roastDate',
     'opening',
     'grind',
   ]) {
@@ -291,7 +296,7 @@ CoffeeJson validateCoffeeBean(CoffeeJson bean) {
       throw const FormatException('Invalid bean metadata.');
     }
   }
-  for (final key in ['purchase', 'opening']) {
+  for (final key in ['purchase', 'opening', 'roastDate']) {
     final value = bean[key] as String?;
     if (value == null || value.isEmpty) continue;
     coffeeDate(value);

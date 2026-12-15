@@ -1,7 +1,9 @@
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
+import '../../core/widgets/startup_gate.dart';
 import 'coffee_art.dart';
 import 'coffee_controller.dart';
 import 'coffee_model.dart';
@@ -20,14 +22,74 @@ class CoffeeScope extends InheritedWidget {
   const CoffeeScope({
     super.key,
     required this.controller,
+    this.onOpen,
     required super.child,
   });
   final CoffeeController? controller;
+  final VoidCallback? onOpen;
   static CoffeeController? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<CoffeeScope>()?.controller;
   @override
   bool updateShouldNotify(CoffeeScope oldWidget) =>
       oldWidget.controller != controller;
+}
+
+Widget? coffeeToolbarTitle(BuildContext context, Widget? title) {
+  final scope = context.dependOnInheritedWidgetOfExactType<CoffeeScope>();
+  final c = scope?.controller;
+  final open = scope?.onOpen;
+  if (c == null || open == null) return title;
+  return ListenableBuilder(
+    listenable: Listenable.merge([c, c.timerRoute]),
+    builder: (context, _) {
+      if (!c.available ||
+          !c.active ||
+          c.timerRoute.value ||
+          StartupGate.blocksDashboard(context) ||
+          MediaQuery.viewInsetsOf(context).bottom > 0) {
+        return title ?? const SizedBox.shrink();
+      }
+      return LayoutBuilder(
+        builder: (context, bounds) {
+          if (bounds.maxWidth < 138) return title ?? const SizedBox.shrink();
+          final compact = bounds.maxWidth < 260;
+          final timerWidth = compact ? 92.0 : 170.0;
+          return Row(
+            children: [
+              Expanded(
+                child: ClipRect(
+                  key: const ValueKey('coffee-toolbar-title'),
+                  child: title is Text && title.data != null
+                      ? Text(
+                          title.data!,
+                          style: title.style,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          semanticsLabel: title.data,
+                        )
+                      : DefaultTextStyle.merge(
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          child: title ?? const SizedBox.shrink(),
+                        ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              SizedBox(
+                key: const ValueKey('coffee-toolbar-timer'),
+                width: timerWidth,
+                child: CoffeeMiniTimer(
+                  controller: c,
+                  onOpen: open,
+                  compact: compact,
+                ),
+              ),
+            ],
+          );
+        },
+      );
+    },
+  );
 }
 
 ThemeData _coffeeTheme() {
@@ -114,15 +176,27 @@ Widget _button(String text, VoidCallback? action, {bool selected = true}) =>
         ),
       ),
     );
-Widget _page(String title, List<Widget> children, {bool logo = false}) => Theme(
+Widget _page(
+  String title,
+  List<Widget> children, {
+  bool logo = false,
+  Widget? footer,
+}) => Theme(
   data: _coffeeTheme(),
   child: Scaffold(
     appBar: AppBar(
-      title: Row(
-        children: [
-          if (logo) ...[_emblem(), const SizedBox(width: 8)],
-          Expanded(child: Text(title)),
-        ],
+      title: Builder(
+        builder: (context) => coffeeToolbarTitle(
+          context,
+          logo
+              ? Row(
+                  children: [
+                    if (logo) ...[_emblem(), const SizedBox(width: 8)],
+                    Expanded(child: Text(title)),
+                  ],
+                )
+              : Text(title),
+        )!,
       ),
     ),
     body: SafeArea(
@@ -136,13 +210,24 @@ Widget _page(String title, List<Widget> children, {bool logo = false}) => Theme(
         ),
       ),
     ),
+    bottomNavigationBar: footer == null
+        ? null
+        : SafeArea(
+            top: false,
+            minimum: const EdgeInsets.symmetric(horizontal: 10),
+            child: footer,
+          ),
   ),
 );
 Widget _stack(List<Widget> children) =>
     Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
 Future<T?> _open<T>(BuildContext context, Widget page) =>
     Navigator.of(context).push<T>(MaterialPageRoute(builder: (_) => page));
-Future<bool> _confirm(BuildContext context, String title) async =>
+Future<bool> _confirm(
+  BuildContext context,
+  String title, {
+  bool japanese = false,
+}) async =>
     await showDialog<bool>(
       context: context,
       builder: (context) => Theme(
@@ -152,11 +237,11 @@ Future<bool> _confirm(BuildContext context, String title) async =>
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('CANCEL'),
+              child: Text(japanese ? 'キャンセル' : 'CANCEL'),
             ),
             TextButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('CONFIRM'),
+              child: Text(japanese ? '確認' : 'CONFIRM'),
             ),
           ],
         ),
@@ -225,7 +310,7 @@ class CoffeeLabPage extends StatelessWidget {
               style: const TextStyle(fontSize: 22, color: _warm),
             ),
             _button(
-              'SELECT BEAN',
+              '豆を選択',
               c.data == null ? null : () => _open(context, _BeanShelf(c)),
             ),
             _button(
@@ -271,7 +356,7 @@ class _BeanShelf extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: c,
     builder: (context, _) => _page('BEAN SHELF', [
-      _button('ADD BEAN', () => _open(context, _BeanEditor(c))),
+      _button('コーヒー豆登録', () => _open(context, _BeanEditor(c))),
       for (final bean in c.beans)
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
@@ -284,8 +369,8 @@ class _BeanShelf extends StatelessWidget {
                 [
                   bean['roast'],
                   bean['grind'],
-                  if (bean['archived'] == true) 'ARCHIVED',
-                  if (c.selected?['id'] == bean['id']) 'SELECTED',
+                  if (bean['archived'] == true) '保管済み',
+                  if (c.selected?['id'] == bean['id']) '選択中',
                 ].whereType<String>().where((s) => s.isNotEmpty).join(' · '),
               ),
               trailing: const Icon(Symbols.chevron_right),
@@ -312,111 +397,332 @@ class _BeanEditorState extends State<_BeanEditor> {
   };
   late String stock = widget.bean?['stock']?.toString() ?? '';
   String? error;
+  bool saving = false;
 
-  Future<void> save({bool select = false}) async {
+  Future<void> save({bool select = false, bool? archived}) async {
+    if (saving) return;
+    if ((draft['name'] as String? ?? '').trim().isEmpty) {
+      setState(() => error = '豆の名称を入力してください。');
+      return;
+    }
+    final amount = double.tryParse(stock.trim());
+    if (stock.trim().isNotEmpty &&
+        (amount == null ||
+            !amount.isFinite ||
+            amount < 0 ||
+            amount > 1000000)) {
+      setState(() => error = '在庫量は0〜1000000 gの範囲で入力してください。');
+      return;
+    }
+    setState(() {
+      saving = true;
+      error = null;
+    });
     try {
-      draft['name'] = coffeeName(draft['name']);
-      draft['stock'] = stock.trim().isEmpty
-          ? null
-          : coffeeNumber(double.tryParse(stock));
+      final updated = {
+        ...draft,
+        'name': coffeeName(draft['name']),
+        'stock': amount,
+        'archived': archived ?? draft['archived'],
+      };
       final ok = await widget.c.change((state) {
         final beans = coffeeRows(state['beans']);
-        final index = beans.indexWhere((row) => row['id'] == draft['id']);
+        final index = beans.indexWhere((row) => row['id'] == updated['id']);
         if (index < 0) {
-          beans.add(draft);
+          beans.add(updated);
         } else {
-          // Last use may have changed while this editor was open.
           beans[index] = {
             ...beans[index],
-            ...draft,
+            ...updated,
             'last': beans[index]['last'],
+            'favorite': beans[index]['favorite'],
           };
         }
         state['beans'] = beans;
-        if (select) state['selected'] = draft['id'];
-        if (draft['archived'] == true && state['selected'] == draft['id']) {
+        if (select) state['selected'] = updated['id'];
+        if (updated['archived'] == true && state['selected'] == updated['id']) {
           state['selected'] = null;
         }
       });
       if (!mounted) return;
       if (ok) {
+        final messenger = ScaffoldMessenger.of(context);
         Navigator.pop(context);
+        messenger.showSnackBar(
+          const SnackBar(content: Text('コーヒー豆の情報を保存しました。')),
+        );
       } else {
-        setState(() => error = widget.c.error);
+        setState(() => error = '保存できませんでした。もう一度お試しください。');
       }
-    } catch (e) {
-      if (mounted) setState(() => error = e.toString());
+    } catch (_) {
+      if (mounted) setState(() => error = '保存できませんでした。もう一度お試しください。');
+    } finally {
+      if (mounted) setState(() => saving = false);
     }
+  }
+
+  Widget _fixedLabel(String label, Widget input) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: _stack([
+      Semantics(
+        header: true,
+        child: Text(label, style: const TextStyle(color: _secondary)),
+      ),
+      const SizedBox(height: 6),
+      input,
+    ]),
+  );
+
+  Widget _textEntry(
+    String label,
+    String value,
+    ValueChanged<String> onChange, {
+    bool number = false,
+  }) => _fixedLabel(
+    label,
+    TextFormField(
+      initialValue: value,
+      enabled: !saving,
+      onChanged: onChange,
+      keyboardType: number
+          ? const TextInputType.numberWithOptions(decimal: true)
+          : null,
+      decoration: const InputDecoration(
+        constraints: BoxConstraints(minHeight: 48),
+      ),
+    ),
+  );
+
+  Widget _select<T>(
+    String label,
+    T value,
+    Map<T, String> entries,
+    ValueChanged<T> changed,
+  ) => _fixedLabel(
+    label,
+    DropdownButtonFormField<T>(
+      initialValue: entries.containsKey(value) ? value : null,
+      isExpanded: true,
+      decoration: const InputDecoration(
+        constraints: BoxConstraints(minHeight: 48),
+      ),
+      items: [
+        for (final entry in entries.entries)
+          DropdownMenuItem(
+            value: entry.key,
+            child: Text(entry.value, maxLines: 2),
+          ),
+      ],
+      onChanged: saving
+          ? null
+          : (next) {
+              if (next != null) changed(next);
+            },
+    ),
+  );
+
+  Widget _date(String key, String label) {
+    final value = draft[key] as String?;
+    final display = value == null || value.isEmpty ? '未設定' : value;
+    return _fixedLabel(
+      label,
+      OutlinedButton(
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(44, 48),
+          backgroundColor: _display,
+          foregroundColor: _text,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+        ),
+        onPressed: saving
+            ? null
+            : () async {
+                FocusScope.of(context).unfocus();
+                final result = await _coffeeCalendar(context, label, value);
+                if (result != null && mounted) {
+                  setState(() => draft[key] = result.isEmpty ? null : result);
+                }
+              },
+        child: Row(
+          children: [
+            Expanded(child: Text(display, semanticsLabel: '$label $display')),
+            const Icon(Symbols.calendar_month),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final c = widget.c;
-    return _page(widget.bean == null ? 'ADD BEAN' : 'BEAN DETAILS', [
+    final archived = draft['archived'] == true;
+    return _page(widget.bean == null ? 'コーヒー豆登録' : 'コーヒー豆編集', [
       _housing(
         _stack([
           Align(
             alignment: Alignment.centerLeft,
             child: _emblem(bag: Color(coffeeBagColors[draft['bag'] as int])),
           ),
+          const SizedBox(height: 12),
           for (final entry in const {
-            'name': 'BEAN NAME',
-            'origin': 'ORIGIN',
-            'roast': 'ROAST LEVEL',
-            'shop': 'PURCHASE SHOP',
-            'purchase': 'PURCHASE DATE (YYYY-MM-DD)',
-            'opening': 'OPENING DATE (YYYY-MM-DD)',
-            'grind': 'RECOMMENDED GRIND',
+            'name': '豆の名称',
+            'origin': '産地',
+            'roast': '焙煎度',
+            'shop': '購入店',
           }.entries)
-            _field(
+            _textEntry(
               entry.value,
               draft[entry.key]?.toString() ?? '',
               (v) => draft[entry.key] = v,
             ),
-          _field('OPTIONAL STOCK (g)', stock, (v) => stock = v, number: true),
-          _choice(
-            'KRAFT BAG COLOR',
-            draft['bag'] as int,
-            {0: 'DARK ROAST', 1: 'CHESTNUT', 2: 'CARAMEL'},
-            (v) => setState(() => draft['bag'] = v),
+          _date('roastDate', '焙煎日'),
+          _date('opening', '開封日'),
+          _textEntry(
+            '推奨挽き目',
+            draft['grind']?.toString() ?? '',
+            (v) => draft['grind'] = v,
           ),
+          _textEntry('在庫量（g・任意）', stock, (v) => stock = v, number: true),
+          _select('豆袋の色', draft['bag'] as int, {
+            0: '濃い茶色',
+            1: '栗色',
+            2: 'キャラメル色',
+          }, (v) => setState(() => draft['bag'] = v)),
           for (final ice in [false, true])
-            _choice(
-              '${ice ? 'ICE' : 'HOT'} PREFERRED RECIPE',
+            _select(
+              ice ? 'アイス用レシピ' : 'ホット用レシピ',
               draft[ice ? 'iceRecipe' : 'hotRecipe'] as String? ?? '',
-              {'': 'NONE', for (final r in c.recipes(ice)) r.id: r.name},
+              {
+                '': '未設定',
+                for (final r in c.recipes(ice))
+                  r.id:
+                      r.name == CoffeeRecipe.example(ice).name &&
+                          r.finish == 150
+                      ? '標準（2:30）'
+                      : r.name,
+              },
               (v) => setState(
                 () => draft[ice ? 'iceRecipe' : 'hotRecipe'] = v.isEmpty
                     ? null
                     : v,
               ),
             ),
-          _button('SAVE BEAN', () => save()),
+          if (error != null) Semantics(liveRegion: true, child: Text(error!)),
+          _button('登録・保存', saving ? null : save),
           _button(
-            'SAVE & SELECT',
-            draft['archived'] == true ? null : () => save(select: true),
+            '保存して選択',
+            saving || archived ? null : () => save(select: true),
           ),
           if (widget.bean != null)
             _button(
-              draft['archived'] == true ? 'RESTORE BEAN' : 'ARCHIVE BEAN',
-              () async {
-                if (!await _confirm(
-                  context,
-                  draft['archived'] == true
-                      ? 'Restore bean?'
-                      : 'Archive this bean?',
-                )) {
-                  return;
-                }
-                draft['archived'] = draft['archived'] != true;
-                await save();
-              },
+              archived ? '豆を復元' : '豆を保管',
+              saving
+                  ? null
+                  : () async {
+                      if (await _confirm(
+                            context,
+                            archived ? '豆を復元しますか？' : 'この豆を保管しますか？',
+                            japanese: true,
+                          ) &&
+                          mounted) {
+                        await save(archived: !archived);
+                      }
+                    },
             ),
-          if (error != null) Text(error!),
         ]),
       ),
     ]);
   }
+}
+
+Future<String?> _coffeeCalendar(
+  BuildContext context,
+  String label,
+  String? raw,
+) {
+  final original = DateTime.tryParse(raw ?? '');
+  var selected = original;
+  return showDialog<String>(
+    context: context,
+    builder: (context) => Theme(
+      data: _coffeeTheme(),
+      child: Localizations.override(
+        context: context,
+        delegates: const [_CoffeeCalendarDelegate()],
+        child: StatefulBuilder(
+          builder: (context, setState) => AlertDialog(
+            backgroundColor: _background,
+            title: Text(label),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+            content: SizedBox(
+              width: 322,
+              child: SingleChildScrollView(
+                child: CalendarDatePicker(
+                  initialDate: original,
+                  firstDate: DateTime(1),
+                  lastDate: DateTime(9999, 12, 31),
+                  onDateChanged: (value) => setState(() => selected = value),
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: raw == null || raw.isEmpty
+                    ? null
+                    : () => Navigator.pop(context, ''),
+                child: const Text('クリア'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('キャンセル'),
+              ),
+              TextButton(
+                onPressed: selected == null
+                    ? null
+                    : () {
+                        final date = selected!;
+                        Navigator.pop(
+                          context,
+                          '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}',
+                        );
+                      },
+                child: const Text('決定'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _CoffeeCalendarDelegate
+    extends LocalizationsDelegate<MaterialLocalizations> {
+  const _CoffeeCalendarDelegate();
+  @override
+  bool isSupported(Locale locale) => true;
+  @override
+  Future<MaterialLocalizations> load(Locale locale) =>
+      SynchronousFuture(const _CoffeeCalendarLabels());
+  @override
+  bool shouldReload(_CoffeeCalendarDelegate old) => false;
+}
+
+class _CoffeeCalendarLabels extends DefaultMaterialLocalizations {
+  const _CoffeeCalendarLabels();
+  @override
+  List<String> get narrowWeekdays => const ['日', '月', '火', '水', '木', '金', '土'];
+  @override
+  String formatMonthYear(DateTime date) => '${date.year}年${date.month}月';
+  @override
+  String formatFullDate(DateTime date) =>
+      '${formatMonthYear(date)}${date.day}日（${narrowWeekdays[date.weekday % 7]}）';
+  @override
+  String get nextMonthTooltip => '翌月';
+  @override
+  String get previousMonthTooltip => '前月';
+  @override
+  String get selectYearSemanticsLabel => '年を選択';
 }
 
 class _BrewSettings extends StatefulWidget {
@@ -947,11 +1253,18 @@ class _CoffeeOptions extends StatelessWidget {
             (v) => _set('warning', v),
           ),
           _Gain(c),
-          _button('TEST ALARM', c.testSound),
-          if (c.soundUnavailable) const Text('SOUND UNAVAILABLE'),
-          const Text(
-            'Alarms may be suspended when the app is hidden, locked, or closed.',
+          _button('TEST ALARM', c.active ? null : c.testSound),
+          _button(
+            'カウントダウン試聴',
+            c.active ? null : () => c.testSound(countdown: true),
           ),
+          if (c.active && c.soundUnavailable)
+            _button(
+              'アラーム音を再有効化 / SOUND ON',
+              () => c.reactivateSound(gesture: true),
+            ),
+          if (c.soundUnavailable) const Text('アラーム音を利用できません。'),
+          const Text('バックグラウンド中はアラームが鳴らない場合があります。'),
           _error(c),
         ]),
       ),
@@ -1131,7 +1444,13 @@ class _CoffeeTimerPageState extends State<CoffeeTimerPage> {
               ),
             if (session?.phase == CoffeePhase.paused)
               const Text('PAUSED', style: TextStyle(color: _warm)),
-            if (c.soundUnavailable) const Text('SOUND UNAVAILABLE'),
+            if (c.soundUnavailable && c.settings['alarm'] != false) ...[
+              const Text('バックグラウンド中はアラームが鳴らない場合があります。'),
+              _button(
+                'アラーム音を再有効化 / SOUND ON',
+                () => c.reactivateSound(gesture: true),
+              ),
+            ],
             if (session == null)
               _button('START', c.busy ? null : () => c.start(brew))
             else
@@ -1191,81 +1510,69 @@ class CoffeeMiniTimer extends StatelessWidget {
     super.key,
     required this.controller,
     required this.onOpen,
+    required this.compact,
   });
   final CoffeeController controller;
   final VoidCallback onOpen;
+  final bool compact;
+
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([controller, controller.timerRoute]),
-    builder: (context, _) {
-      final current = controller.session;
-      if (current == null ||
-          !controller.available ||
-          !controller.active ||
-          controller.timerRoute.value ||
-          MediaQuery.viewInsetsOf(context).bottom > 0) {
-        return const SizedBox.shrink();
-      }
-      return SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-          child: ValueListenableBuilder(
-            valueListenable: controller.tick,
-            builder: (context, elapsed, _) {
-              final seconds = controller.elapsed ~/ 1000;
-              final stage = current.brew.stage(seconds);
-              return Semantics(
-                button: true,
-                label: 'Return to active Coffee Timer',
-                child: Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    onTap: onOpen,
-                    child: _housing(
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: 44),
-                        child: MediaQuery.withClampedTextScaling(
-                          maxScaleFactor: 1.1,
-                          child: DefaultTextStyle(
-                            style: const TextStyle(
-                              fontFamily: 'MPlus1Code',
-                              color: _text,
-                              fontSize: 11,
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                _emblem(),
-                                const SizedBox(width: 6),
-                                Flexible(
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        'COFFEE TIMER  ${coffeeTime(seconds)}',
-                                        style: const TextStyle(color: _warm),
-                                      ),
-                                      Text(
-                                        '${stage.name}  ·  ${stage.scale} g',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: controller.tick,
+    builder: (context, _, _) {
+      final session = controller.session;
+      if (session == null || !controller.active) return const SizedBox.shrink();
+      final seconds = controller.elapsed ~/ 1000;
+      final elapsed = coffeeTime(seconds);
+      final stage = session.brew.stage(seconds);
+      return Semantics(
+        button: true,
+        label:
+            'Return to active Coffee Timer. $elapsed. ${stage.name}. ${stage.scale} g.',
+        excludeSemantics: true,
+        onTap: onOpen,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: onOpen,
+            child: _housing(
+              SizedBox(
+                height: 44,
+                child: Row(
+                  children: [
+                    _emblem(),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: FittedBox(
+                        alignment: Alignment.centerLeft,
+                        fit: BoxFit.scaleDown,
+                        child: DefaultTextStyle(
+                          style: const TextStyle(
+                            fontFamily: 'MPlus1Code',
+                            color: _text,
+                            fontSize: 11,
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                compact ? elapsed : 'COFFEE TIMER  $elapsed',
+                                style: const TextStyle(color: _warm),
+                              ),
+                              if (!compact)
+                                Text('${stage.name} · ${stage.scale} g'),
+                            ],
                           ),
                         ),
                       ),
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
                     ),
-                  ),
+                  ],
                 ),
-              );
-            },
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 5),
+            ),
           ),
         ),
       );
@@ -1290,90 +1597,102 @@ class _ReviewState extends State<_Review> {
   @override
   Widget build(BuildContext context) {
     final c = widget.c, s = widget.session;
-    return _page(widget.record == null ? 'BREW REVIEW' : 'EDIT BREW RECORD', [
-      _housing(_details(s)),
-      _housing(
-        _stack([
-          for (final entry in const {
-            'water': 'ACTUAL HOT WATER (g)',
-            'ice': 'ACTUAL ICE (g)',
-            'yield': 'ACTUAL EXTRACTED YIELD (g)',
-            'usage': 'RECORDED BEAN USAGE (g)',
-          }.entries)
-            if (entry.key != 'usage' || widget.record == null)
+    return _page(
+      widget.record == null ? 'BREW REVIEW' : 'EDIT BREW RECORD',
+      [
+        _housing(_details(s)),
+        _housing(
+          _stack([
+            for (final entry in const {
+              'water': 'ACTUAL HOT WATER (g)',
+              'ice': 'ACTUAL ICE (g)',
+              'yield': 'ACTUAL EXTRACTED YIELD (g)',
+              'usage': 'RECORDED BEAN USAGE (g)',
+            }.entries)
+              if (entry.key != 'usage' || widget.record == null)
+                _field(
+                  entry.value,
+                  review[entry.key]?.toString() ?? '',
+                  (v) => raw[entry.key] = v,
+                  number: true,
+                ),
+            for (final metric in coffeeTaste)
+              _choice(
+                metric,
+                (review[metric] ?? 0) as int,
+                {0: 'UNRECORDED', for (var i = 1; i <= 5; i++) i: '$i'},
+                (rating) => setState(
+                  () => review[metric] = rating == 0 ? null : rating,
+                ),
+              ),
+            for (final entry in const {
+              'notes': 'BREW NOTES',
+              'taste': 'TASTING NOTES',
+              'adjustment': 'NEXT-BREW ADJUSTMENT',
+            }.entries)
               _field(
                 entry.value,
                 review[entry.key]?.toString() ?? '',
-                (v) => raw[entry.key] = v,
-                number: true,
+                (v) => review[entry.key] = v,
+                lines: 3,
               ),
-          for (final metric in coffeeTaste)
-            _choice(
-              metric,
-              (review[metric] ?? 0) as int,
-              {0: 'UNRECORDED', for (var i = 1; i <= 5; i++) i: '$i'},
-              (rating) =>
-                  setState(() => review[metric] = rating == 0 ? null : rating),
-            ),
-          for (final entry in const {
-            'notes': 'BREW NOTES',
-            'taste': 'TASTING NOTES',
-            'adjustment': 'NEXT-BREW ADJUSTMENT',
-          }.entries)
-            _field(
-              entry.value,
-              review[entry.key]?.toString() ?? '',
-              (v) => review[entry.key] = v,
-              lines: 3,
-            ),
-        ]),
-      ),
-      _button(
-        'SAVE BREW RECORD',
-        saving
-            ? null
-            : () async {
-                setState(() => saving = true);
-                try {
-                  for (final entry in raw.entries) {
-                    review[entry.key] = entry.value.trim().isEmpty
-                        ? null
-                        : coffeeNumber(double.tryParse(entry.value));
-                  }
-                  final stored = widget.record == null
-                      ? await c.save(review)
-                      : await c.change((state) {
-                          final records = coffeeRows(state['logs']);
-                          records.firstWhere((r) => r['id'] == s.id)['review'] =
-                              review;
-                          state['logs'] = records;
-                        });
-                  if (!context.mounted) return;
-                  if (stored) {
-                    if (widget.record != null) {
-                      Navigator.pop(context);
-                    } else {
-                      Navigator.of(context).pushReplacement(
-                        MaterialPageRoute(builder: (_) => _BrewDetail(c, s.id)),
-                      );
-                    }
-                  } else {
-                    setState(() => error = c.error);
-                  }
-                } catch (e) {
-                  if (mounted) setState(() => error = e.toString());
-                } finally {
-                  if (mounted) setState(() => saving = false);
+          ]),
+        ),
+        if (MediaQuery.viewInsetsOf(context).bottom > 0) _saveButton(),
+        if (widget.record == null)
+          _button('DISCARD BREW', () async {
+            if (!await _confirm(context, 'Discard the stopped brew?')) return;
+            if (await c.discard() && context.mounted) Navigator.pop(context);
+          }),
+        if (error != null) Text(error!),
+      ],
+      footer: MediaQuery.viewInsetsOf(context).bottom > 0
+          ? null
+          : ColoredBox(color: _background, child: _saveButton()),
+    );
+  }
+
+  Widget _saveButton() {
+    final c = widget.c, s = widget.session;
+    return _button(
+      'SAVE BREW RECORD',
+      saving
+          ? null
+          : () async {
+              setState(() => saving = true);
+              try {
+                for (final entry in raw.entries) {
+                  review[entry.key] = entry.value.trim().isEmpty
+                      ? null
+                      : coffeeNumber(double.tryParse(entry.value));
                 }
-              },
-      ),
-      if (widget.record == null)
-        _button('DISCARD BREW', () async {
-          if (!await _confirm(context, 'Discard the stopped brew?')) return;
-          if (await c.discard() && context.mounted) Navigator.pop(context);
-        }),
-      if (error != null) Text(error!),
-    ]);
+                final stored = widget.record == null
+                    ? await c.save(review)
+                    : await c.change((state) {
+                        final records = coffeeRows(state['logs']);
+                        records.firstWhere((r) => r['id'] == s.id)['review'] =
+                            review;
+                        state['logs'] = records;
+                      });
+                if (!mounted) return;
+                if (stored) {
+                  if (widget.record != null) {
+                    Navigator.pop(context);
+                  } else {
+                    Navigator.of(context).pushReplacement(
+                      MaterialPageRoute(builder: (_) => _BrewDetail(c, s.id)),
+                    );
+                  }
+                } else {
+                  setState(() => error = c.error);
+                }
+              } catch (e) {
+                if (mounted) setState(() => error = e.toString());
+              } finally {
+                if (mounted) setState(() => saving = false);
+              }
+            },
+    );
   }
 }
 

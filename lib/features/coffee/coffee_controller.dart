@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/widgets.dart';
@@ -11,10 +12,19 @@ import 'coffee_model.dart';
 import 'coffee_platform.dart';
 import 'coffee_repository.dart';
 
+typedef CoffeeAlarmEvent = ({
+  String id,
+  int at,
+  int transition,
+  int priority,
+  List<int> pattern,
+});
+
 class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
   CoffeeController(
     this.repository, {
     DateTime Function()? clock,
+    this.monotonicMilliseconds,
     CoffeePlatform? platform,
   }) : _clock = clock ?? DateTime.now,
        _platform = platform ?? CoffeePlatform() {
@@ -27,6 +37,9 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
   final DateTime Function() _clock;
   final CoffeePlatform _platform;
   final _monotonic = Stopwatch()..start();
+  final int Function()? monotonicMilliseconds;
+  int get _monotonicNow =>
+      monotonicMilliseconds?.call() ?? _monotonic.elapsedMilliseconds;
   CoffeeJson? data;
   CoffeeSession? session;
   String? error;
@@ -37,6 +50,9 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
   bool _wakeRequested = false;
   int _highestElapsed = 0;
   int _wall = 0, _mono = 0;
+  int _soundUntil = 0, _soundPriority = 0;
+  (String, int)? _alarmScheduleKey;
+  List<CoffeeAlarmEvent> _alarmSchedule = const [];
   Timer? _timer;
   Future<void>? _initializing;
   final tick = ValueNotifier<int>(0);
@@ -78,8 +94,15 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
       data?['recipes'] ?? [],
     ).map(CoffeeRecipe.read).where((r) => r.ice == ice).toList();
     final example = CoffeeRecipe.example(ice);
-    if (!values.any((recipe) => recipe.id == example.id)) {
+    final index = values.indexWhere((recipe) => recipe.id == example.id);
+    if (index == -1) {
       values.insert(0, example);
+    } else if (jsonEncode(values[index].json) ==
+        jsonEncode(CoffeeRecipe.example(ice, legacy: true).json)) {
+      values[index] = example;
+    } else if (jsonEncode(values[index].json) != jsonEncode(example.json) &&
+        !values.any((recipe) => recipe.id == '${example.id}-v11')) {
+      values.add(CoffeeRecipe.example(ice, alternate: true));
     }
     return values;
   }
@@ -93,6 +116,7 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
     try {
       _apply(await repository.load());
       await _updateAlarms(skip: true);
+      if (active && _visible) await reactivateSound();
     } catch (e) {
       error = e.toString();
     }
@@ -106,7 +130,9 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
 
   void _apply(CoffeeJson state) {
     final previous = session?.id;
+    final alarmWasEnabled = settings['alarm'] != false;
     data = state;
+    if (alarmWasEnabled && settings['alarm'] == false) _cancelSound();
     session = state['session'] == null
         ? null
         : CoffeeSession.read(coffeeMap(state['session']));
@@ -162,15 +188,51 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
     return written;
   }
 
-  Future<void> testSound() async {
+  Future<void> reactivateSound({bool gesture = false}) async {
     if (settings['alarm'] == false) return;
+    final unlocked = await (gesture
+        ? _platform.unlock()
+        : _platform.reactivate());
+    if (_disposed || !_visible) return;
+    soundUnavailable = !unlocked;
+    _signal();
+  }
+
+  Future<void> testSound({bool countdown = false}) async {
+    if (active || !_visible || settings['alarm'] == false) return;
     final unlocked = await _platform.unlock();
+    if (_disposed || active || !_visible) return;
     soundUnavailable =
         !unlocked ||
-        !_platform.play(const [
-          120,
-        ], coffeeNumber(settings['gain'] ?? .7, max: 1));
+        !_platform.play(
+          countdown
+              ? const [
+                  100,
+                  -900,
+                  100,
+                  -900,
+                  100,
+                  -900,
+                  100,
+                  -900,
+                  100,
+                  -900,
+                  100,
+                  100,
+                  100,
+                ]
+              : const [120],
+          coffeeNumber(settings['gain'] ?? .7, max: 1),
+          hz: countdown ? 1800 : 2000,
+          gap: countdown ? 70 : 100,
+          confirmationFrom: countdown ? 5 : null,
+        );
     _signal();
+  }
+
+  void _cancelSound() {
+    _platform.stop();
+    _soundUntil = 0;
   }
 
   Future<bool> start(CoffeeBrew brew) async {
@@ -178,18 +240,20 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
         ? _platform.unlock()
         : Future.value(false);
     return _perform(() async {
+      _cancelSound();
       final snapshot = CoffeeBrew.read(brew.json);
       final time = now;
+      final id = coffeeId();
       _wall = 0;
       final next = CoffeeSession(
-        coffeeId(),
+        id,
         snapshot,
         CoffeePhase.running,
         time,
         0,
         null,
         time,
-        {'start'},
+        {'$id/start'},
       );
       await _write((state) {
         if (state['session'] != null) {
@@ -201,6 +265,7 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
         soundUnavailable =
             !await sound ||
             !_visible ||
+            _disposed ||
             !_platform.play(const [
               120,
             ], coffeeNumber(settings['gain'] ?? .7, max: 1));
@@ -211,6 +276,7 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
   Future<bool> pause() => _perform(() async {
     final current = session;
     if (current == null || current.phase != CoffeePhase.running) return;
+    _cancelSound();
     final time = current.phase == CoffeePhase.running
         ? current.started + current.pauses + elapsed
         : max(now, current.checked);
@@ -218,7 +284,6 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
       current,
       current.change(phase: CoffeePhase.paused, boundary: time, checked: time),
     );
-    _platform.stop();
   });
 
   Future<bool> resume() {
@@ -246,6 +311,7 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
   Future<bool> stop() => _perform(() async {
     final current = session;
     if (current == null || current.phase == CoffeePhase.stopped) return;
+    _cancelSound();
     final time = current.phase == CoffeePhase.running
         ? current.started + current.pauses + elapsed
         : max(now, current.checked);
@@ -264,12 +330,11 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
         operationDate: date,
       ),
     );
-    _platform.stop();
   });
 
   Future<bool> discard() => _perform(() async {
+    _cancelSound();
     if (session case final current?) await _replace(current, null);
-    _platform.stop();
   });
 
   Future<bool> save(CoffeeJson review) => _perform(() async {
@@ -322,30 +387,41 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
     });
   });
 
-  static List<({String id, int at, int priority, List<int> pattern})>
-  alarmEvents(CoffeeBrew brew, int warning) {
+  static List<CoffeeAlarmEvent> alarmEvents(CoffeeBrew brew, int warning) {
     final r = brew.recipe;
-    final events = <({String id, int at, int priority, List<int> pattern})>[];
-    void add(String id, int second, List<int> pattern) {
-      events.add((id: id, at: second * 1000, priority: 1, pattern: pattern));
-      if (warning > 0 && second > warning) {
+    final events = <CoffeeAlarmEvent>[];
+    void add(String id, int second, int earliest, {bool finish = false}) {
+      final transition = second * 1000;
+      events.add((
+        id: id,
+        at: transition,
+        transition: transition,
+        priority: finish ? 2 : 1,
+        pattern: finish
+            ? const [100, 100, 100, -180, 100, 100, 100]
+            : const [100, 100, 100],
+      ));
+      for (var offset = warning; offset > 0; offset--) {
+        final at = second - offset;
+        if (at < earliest || at <= 0) continue;
         events.add((
-          id: 'warning-$id',
-          at: (second - warning) * 1000,
+          id: '$id/countdown-$offset',
+          at: at * 1000,
+          transition: transition,
           priority: 0,
-          pattern: const [120],
+          pattern: const [100],
         ));
       }
     }
 
     for (var i = 1; i < r.stages.length; i++) {
       if (r.stages[i].alarm) {
-        add('stage-$i', r.stages[i].start, const [120, 120, -150, 120, 120]);
+        add('stage-$i', r.stages[i].start, r.stages[i - 1].start);
       }
     }
-    if (r.drawAlarm) add('draw', r.draw, const [500]);
+    if (r.drawAlarm) add('draw', r.draw, r.stages.last.start);
     if (r.finishAlarm) {
-      add('finish', r.finish, const [120, 120, 120, -150, 120, 120, 120]);
+      add('finish', r.finish, r.draw, finish: true);
     }
     return events..sort(
       (a, b) => a.at != b.at
@@ -358,22 +434,32 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
     final current = session;
     if (current == null || current.phase != CoffeePhase.running) return;
     final time = now;
-    final mono = _monotonic.elapsedMilliseconds;
+    final mono = _monotonicNow;
     final invalid =
         time < current.checked ||
         (!skip && _wall != 0 && ((time - _wall) - (mono - _mono)).abs() > 2500);
     _wall = time;
     _mono = mono;
     final elapsed = this.elapsed;
-    final due = alarmEvents(current.brew, (settings['warning'] ?? 5) as int)
+    String key(CoffeeAlarmEvent event) => '${current.id}/${event.id}';
+    final warning = (settings['warning'] ?? 5) as int;
+    final scheduleKey = (current.id, warning);
+    if (scheduleKey != _alarmScheduleKey) {
+      _alarmScheduleKey = scheduleKey;
+      _alarmSchedule = alarmEvents(current.brew, warning);
+    }
+    final due = _alarmSchedule
         .where(
-          (event) => event.at <= elapsed && !current.events.contains(event.id),
+          (event) =>
+              event.at <= elapsed &&
+              !current.events.contains(key(event)) &&
+              !current.events.contains(event.id),
         )
         .toList();
     if (due.isEmpty && (!invalid || current.clockWarning) && !skip) return;
     final next = current.change(
       checked: max(time, current.started + current.pauses + elapsed),
-      events: {...current.events, ...due.map((e) => e.id)},
+      events: {...current.events, ...due.map(key)},
       warning: invalid || current.clockWarning,
     );
     final applied = await _replace(current, next);
@@ -382,13 +468,41 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
         !skip &&
         !invalid &&
         _visible &&
-        due.isNotEmpty &&
-        elapsed - due.first.at < 1200 &&
+        !_disposed &&
         settings['alarm'] != false) {
+      final playbackElapsed = this.elapsed;
+      final eligible =
+          due
+              .where(
+                (event) =>
+                    playbackElapsed - event.at <= 500 &&
+                    (event.priority != 0 || playbackElapsed < event.transition),
+              )
+              .toList()
+            ..sort(
+              (a, b) => b.priority != a.priority
+                  ? b.priority.compareTo(a.priority)
+                  : b.at.compareTo(a.at),
+            );
+      if (eligible.isEmpty) return;
+      final event = eligible.first;
+      final mono = _monotonicNow;
+      if (mono < _soundUntil && event.priority <= _soundPriority) return;
+      final gap = event.priority == 0 ? 0 : 70;
       soundUnavailable = !_platform.play(
-        due.first.pattern,
+        event.pattern,
         coffeeNumber(settings['gain'] ?? .7, max: 1),
+        hz: event.priority == 0 ? 1800 : 2200,
+        gap: gap,
       );
+      _soundPriority = event.priority;
+      _soundUntil =
+          mono +
+          event.pattern.fold<int>(
+            10,
+            (total, tone) => total + tone.abs() + (tone > 0 ? gap : 0),
+          ) -
+          gap;
       _signal();
     }
   }
@@ -431,11 +545,12 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
     if (visible == _visible) return;
     _visible = visible;
     if (!visible) {
-      _platform.stop();
+      _cancelSound();
       _schedule();
     } else {
       _skipNext = true;
       if (!_disposed) tick.value = elapsed;
+      if (active) unawaited(reactivateSound());
       _schedule();
     }
   }

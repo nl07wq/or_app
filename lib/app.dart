@@ -407,24 +407,24 @@ class _OperationRebootAppState extends State<OperationRebootApp>
                                   onEvent: onEvent,
                                 )
                               : null,
-                          foregroundAccessory: _coffee == null
-                              ? const SizedBox.shrink()
-                              : CoffeeMiniTimer(
-                                  controller: _coffee!,
-                                  onOpen: () {
-                                    final coffee = _coffee!;
-                                    if (coffee.timerRoute.value) return;
-                                    coffee.timerRoute.value = true;
-                                    _coffeeNavigator.currentState?.push<void>(
-                                      MaterialPageRoute(
-                                        builder: (_) =>
-                                            CoffeeTimerPage(controller: coffee),
-                                      ),
-                                    );
-                                  },
-                                ),
                           child: CoffeeScope(
                             controller: _coffee,
+                            onOpen: () {
+                              if (_coffee == null) return;
+                              final coffee = _coffee!;
+                              if (coffee.timerRoute.value || !coffee.active) {
+                                return;
+                              }
+                              final navigator = _coffeeNavigator.currentState;
+                              if (navigator == null) return;
+                              coffee.timerRoute.value = true;
+                              navigator.push<void>(
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      CoffeeTimerPage(controller: coffee),
+                                ),
+                              );
+                            },
                             child: child ?? const SizedBox.shrink(),
                           ),
                         ),

@@ -10,10 +10,22 @@ class CoffeePlatform {
   web.WakeLockSentinel? _lock;
   bool _desired = false;
   bool _requesting = false;
+  bool _disposed = false;
 
   Future<bool> unlock() async {
     try {
-      final audio = _audio ??= web.AudioContext();
+      if (_disposed) return false;
+      _audio ??= web.AudioContext();
+      return await reactivate();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> reactivate() async {
+    final audio = _audio;
+    if (_disposed || audio == null) return false;
+    try {
       if (audio.state != 'running') {
         await audio.resume().toDart.timeout(const Duration(seconds: 2));
       }
@@ -23,9 +35,15 @@ class CoffeePlatform {
     }
   }
 
-  bool play(List<int> pattern, double gain) {
+  bool play(
+    List<int> pattern,
+    double gain, {
+    int hz = 2000,
+    int gap = 100,
+    int? confirmationFrom,
+  }) {
     final audio = _audio;
-    if (audio == null || audio.state != 'running') return false;
+    if (_disposed || audio == null || audio.state != 'running') return false;
     stop();
     if (gain == 0) return true;
     var start = audio.currentTime + .01;
@@ -33,6 +51,7 @@ class CoffeePlatform {
       List<JSNumber>.filled(6, 0.toJS).toJS,
       <double>[0, 1, 0, .24, 0, .08].map((v) => v.toJS).toList().toJS,
     );
+    var toneIndex = 0;
     for (final tone in pattern) {
       if (tone < 0) {
         start += -tone / 1000;
@@ -41,13 +60,16 @@ class CoffeePlatform {
       final osc = audio.createOscillator();
       final envelope = audio.createGain();
       osc.setPeriodicWave(wave);
-      osc.frequency.value = 2000;
+      final isConfirmation =
+          confirmationFrom != null && toneIndex >= confirmationFrom;
+      osc.frequency.value = isConfirmation ? 2200 : hz.toDouble();
+      toneIndex++;
       osc.connect(envelope);
       envelope.connect(audio.destination);
       final end = start + tone / 1000;
       envelope.gain.setValueAtTime(0, start);
-      envelope.gain.linearRampToValueAtTime(gain * .16, start + .007);
-      envelope.gain.setValueAtTime(gain * .16, end - .007);
+      envelope.gain.linearRampToValueAtTime(gain * .16, start + .005);
+      envelope.gain.setValueAtTime(gain * .16, end - .005);
       envelope.gain.linearRampToValueAtTime(0, end);
       osc.onended = ((web.Event _) {
         _oscillators.remove(osc);
@@ -57,7 +79,8 @@ class CoffeePlatform {
       _oscillators.add(osc);
       osc.start(start);
       osc.stop(end);
-      start = end + .1;
+      start =
+          end + (confirmationFrom == null || isConfirmation ? gap / 1000 : 0);
     }
     return true;
   }
@@ -102,6 +125,7 @@ class CoffeePlatform {
   }
 
   void dispose() {
+    _disposed = true;
     stop();
     keepAwake(false);
     _audio?.close();

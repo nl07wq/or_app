@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:or_app/core/state/app_initialization_state.dart';
+import 'package:or_app/core/widgets/operation_app_bar.dart';
 import 'package:or_app/data/indexed_db/indexed_db_store_names.dart';
 import 'package:or_app/features/coffee/coffee_controller.dart';
 import 'package:or_app/features/coffee/coffee_lab.dart';
@@ -45,13 +46,27 @@ CoffeeBrew brew({
 class _Instrument extends CoffeePlatform {
   final alarms = <List<int>>[];
   final wake = <bool>[];
+  final frequencies = <int>[];
+  int cancellations = 0;
   @override
   Future<bool> unlock() async => true;
   @override
-  bool play(List<int> pattern, double gain) {
+  Future<bool> reactivate() async => false;
+  @override
+  bool play(
+    List<int> pattern,
+    double gain, {
+    int hz = 2000,
+    int gap = 100,
+    int? confirmationFrom,
+  }) {
     alarms.add(pattern);
+    frequencies.add(hz);
     return true;
   }
+
+  @override
+  void stop() => cancellations++;
 
   @override
   Future<void> keepAwake(bool enabled) async {
@@ -201,7 +216,11 @@ void main() {
       );
       await b.load();
       expect(b.elapsed, 80000);
-      expect(b.session!.events, containsAll(['start', 'stage-1', 'stage-2']));
+      final id = b.session!.id;
+      expect(
+        b.session!.events,
+        containsAll(['$id/start', '$id/stage-1', '$id/stage-2']),
+      );
       expect(platform.alarms, hasLength(1));
       expect(await b.pause(), isTrue);
       now = now.add(const Duration(seconds: 12));
@@ -376,27 +395,289 @@ void main() {
   test('alarm precedence and patterns preserve actual events', () {
     final b = brew();
     final events = CoffeeController.alarmEvents(b, 5);
-    expect(events.where((e) => e.at == 75000).single.pattern, [
-      120,
-      120,
-      -150,
-      120,
-      120,
-    ]);
-    expect(events.where((e) => e.id == 'draw').single.pattern, [500]);
+    expect(events.where((e) => e.at == 30000).single.pattern, [100, 100, 100]);
+    expect(
+      events
+          .where((e) => e.id.startsWith('stage-1/countdown'))
+          .map((e) => e.at)
+          .toSet(),
+      {25000, 26000, 27000, 28000, 29000},
+    );
+    expect(events.where((e) => e.id == 'draw').single.pattern, [100, 100, 100]);
     expect(events.where((e) => e.id == 'finish').single.pattern, [
-      120,
-      120,
-      120,
-      -150,
-      120,
-      120,
-      120,
+      100,
+      100,
+      100,
+      -180,
+      100,
+      100,
+      100,
     ]);
     expect(events.any((e) => e.at == 0), isFalse);
     expect(
       CoffeeController.alarmEvents(b, 0).any((e) => e.priority == 0),
       isFalse,
     );
+  });
+
+  testWidgets(
+    'foreground countdown plays once and resume skips expired tones',
+    (tester) async {
+      var clock = stamp;
+      final platform = _Instrument();
+      final c = CoffeeController(
+        CoffeeRepository(FakeIndexedDbDatabase()),
+        clock: () => clock,
+        monotonicMilliseconds: () => clock.difference(stamp).inMilliseconds,
+        platform: platform,
+      );
+      await c.load();
+      await c.start(brew());
+      for (var sec = 1; sec <= 30; sec++) {
+        for (var i = 0; i < 5; i++) {
+          clock = clock.add(const Duration(milliseconds: 200));
+          await tester.pump(const Duration(milliseconds: 200));
+        }
+      }
+      expect(platform.frequencies, [2000, 1800, 1800, 1800, 1800, 1800, 2200]);
+      final beforePause = platform.cancellations;
+      await c.pause();
+      expect(platform.cancellations, beforePause + 1);
+      await c.resume();
+      c.didChangeAppLifecycleState(AppLifecycleState.paused);
+      clock = clock.add(const Duration(seconds: 34));
+      c.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(c.elapsed, 64000);
+      expect(c.soundUnavailable, isTrue);
+      expect(platform.alarms, hasLength(7));
+      expect(platform.wake, containsAllInOrder([true, false, true]));
+      await c.reactivateSound(gesture: true);
+      expect(c.soundUnavailable, isFalse);
+      await c.discard();
+      c.dispose();
+    },
+  );
+
+  test(
+    'default upgrade preserves custom recipes and unresolved old dates',
+    () async {
+      final repository = CoffeeRepository(FakeIndexedDbDatabase());
+      final original = CoffeeRecipe.example(false, legacy: true);
+      final custom = {
+        ...CoffeeRecipe.example(true, legacy: true).json,
+        'name': 'Custom ICE',
+      };
+      final oldBean = {...bean(), 'purchase': '2021-03-04'};
+      await repository.change((row) {
+        row['recipes'] = [original.json, custom];
+        row['beans'] = [oldBean];
+      });
+      final c = CoffeeController(repository);
+      await c.load();
+      expect(c.recipes(false).single.finish, 150);
+      expect(c.recipes(true).map((r) => r.finish), [195, 150]);
+      expect(c.recipes(true).map((r) => r.id).toSet(), hasLength(2));
+      expect(c.beans.single['roastDate'], isNull);
+      expect(c.beans.single['purchase'], '2021-03-04');
+      await c.change(
+        (row) => row['beans'] = [
+          {...oldBean, 'roastDate': '2020-02-29'},
+        ],
+      );
+      expect(
+        coffeeRows((await repository.load())['beans']).single['roastDate'],
+        '2020-02-29',
+      );
+      expect(
+        () => validateCoffeeBean({...oldBean, 'roastDate': '2021-02-29'}),
+        throwsFormatException,
+      );
+      expect(original.finish, 195);
+      c.dispose();
+    },
+  );
+
+  testWidgets(
+    '320 and 390 toolbar reserve separate regions with an active brew',
+    (tester) async {
+      final c = CoffeeController(CoffeeRepository(FakeIndexedDbDatabase()));
+      await c.load();
+      await c.start(brew());
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      for (final size in [
+        const Size(320, 568),
+        const Size(390, 768),
+        const Size(390, 844),
+      ]) {
+        tester.view.physicalSize = size;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: CoffeeScope(
+              controller: c,
+              onOpen: () {},
+              child: Builder(
+                builder: (context) => Scaffold(
+                  appBar: operationAppBar(
+                    context,
+                    title: const Text('LONG ROUTE TITLE'),
+                    leading: IconButton(
+                      key: const ValueKey('leading'),
+                      icon: const Icon(Icons.arrow_back),
+                      onPressed: () {},
+                    ),
+                    actions: [
+                      IconButton(
+                        key: const ValueKey('trailing'),
+                        icon: const Icon(Icons.menu),
+                        onPressed: () {},
+                      ),
+                    ],
+                  ),
+                  body: const SizedBox(key: ValueKey('body')),
+                ),
+              ),
+            ),
+          ),
+        );
+        final mini = tester.getRect(
+          find.byKey(const ValueKey('coffee-toolbar-timer')),
+        );
+        final title = tester.getRect(
+          find.byKey(const ValueKey('coffee-toolbar-title')),
+        );
+        expect(mini.height, greaterThanOrEqualTo(44));
+        expect(mini.left, greaterThanOrEqualTo(title.right));
+        expect(
+          mini.right,
+          lessThanOrEqualTo(
+            tester.getRect(find.byKey(const ValueKey('trailing'))).left,
+          ),
+        );
+        expect(
+          title.left,
+          greaterThanOrEqualTo(
+            tester.getRect(find.byKey(const ValueKey('leading'))).right,
+          ),
+        );
+        expect(tester.getRect(find.byKey(const ValueKey('body'))).top, 56);
+        expect(tester.takeException(), isNull);
+      }
+      await tester.pumpWidget(const SizedBox());
+      c.dispose();
+    },
+  );
+
+  testWidgets('320px STOP opens review with reachable verified save', (
+    tester,
+  ) async {
+    final db = FakeIndexedDbDatabase();
+    final container = AppRepositoryContainer.indexedDb(db);
+    await container.operationState.createInitial(
+      OperationLocalDate.parse(date),
+    );
+    AppRepositoryRegistry.beginStartup(
+      controller: AppInitializationController()..markReady(),
+    );
+    AppRepositoryRegistry.install(container);
+    final c = CoffeeController(CoffeeRepository(db));
+    await c.load();
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CoffeeTimerPage(controller: c, pending: brew()),
+      ),
+    );
+    await c.start(brew());
+    await tester.pumpAndSettle();
+    final stop = find.text('STOP').hitTestable();
+    await tester.scrollUntilVisible(stop, 175);
+    await tester.tap(stop);
+    await tester.pumpAndSettle();
+    final save = find.text('SAVE BREW RECORD').hitTestable();
+    expect(save, findsOneWidget);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(c.session, isNull);
+    expect(coffeeRows((await c.repository.load())['logs']), hasLength(1));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    c.dispose();
+  });
+
+  testWidgets('Japanese bean calendar supports cancel, select and clear', (
+    tester,
+  ) async {
+    final c = CoffeeController(CoffeeRepository(FakeIndexedDbDatabase()));
+    await c.load();
+    await c.change((row) {
+      row['beans'] = [
+        {...bean(), 'purchase': '2020-02-08', 'roastDate': '2020-02-03'},
+      ];
+    });
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(MaterialApp(home: CoffeeLabPage(controller: c)));
+    await tester.tap(find.text('BEAN SHELF'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(bean()['name']! as String));
+    await tester.pumpAndSettle();
+    final name = find.byType(TextFormField).first;
+    await tester.enterText(name, '試験豆を編集');
+    tester.testTextInput.hide();
+    final roast = find.text('2020-02-03').hitTestable();
+    await tester.scrollUntilVisible(
+      roast,
+      130,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(roast);
+    await tester.pumpAndSettle();
+    expect(find.text('2020年2月'), findsOneWidget);
+    expect(find.text('日'), findsOneWidget);
+    await tester.tap(find.text('キャンセル'));
+    await tester.pumpAndSettle();
+    expect(roast, findsOneWidget);
+    await tester.tap(roast);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('クリア'));
+    await tester.pumpAndSettle();
+    final opening = find.widgetWithText(OutlinedButton, '未設定').last;
+    await tester.scrollUntilVisible(
+      opening.hitTestable(),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(opening);
+    await tester.pumpAndSettle();
+    final confirm = find.widgetWithText(TextButton, '決定');
+    expect(tester.widget<TextButton>(confirm).onPressed, isNull);
+    await tester.tap(find.text('15').hitTestable().last);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextButton>(confirm).onPressed, isNotNull);
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    final save = find.text('登録・保存').hitTestable();
+    await tester.scrollUntilVisible(
+      save,
+      170,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(c.beans.single['name'], '試験豆を編集');
+    expect(c.beans.single['purchase'], '2020-02-08');
+    expect(c.beans.single['roastDate'], isNull);
+    expect(c.beans.single['opening'], endsWith('-15'));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    c.dispose();
   });
 }

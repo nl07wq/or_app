@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show FramePhase;
 
+import 'package:or_app/features/coffee/coffee_lab.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -444,7 +445,10 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
                   foregroundColor: const Color(0xffe8e2c9),
                   surfaceTintColor: Colors.transparent,
                   titleSpacing: 16,
-                  title: const Text('COMMAND TERMINAL'),
+                  title: coffeeToolbarTitle(
+                    context,
+                    const Text('COMMAND TERMINAL'),
+                  ),
                   actions: const [SystemMenuButton()],
                 ),
                 body: SafeArea(

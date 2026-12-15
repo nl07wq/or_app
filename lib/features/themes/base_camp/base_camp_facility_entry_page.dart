@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:or_app/features/coffee/coffee_lab.dart';
 import 'package:flutter/material.dart';
 
 import 'package:or_app/core/services/device_settings_controller.dart';
@@ -48,7 +49,7 @@ class BaseCampFacilityEntryPage extends StatelessWidget {
         foregroundColor: const Color(0xffe8e2c9),
         surfaceTintColor: Colors.transparent,
         titleSpacing: 16,
-        title: switch (title) {
+        title: coffeeToolbarTitle(context, switch (title) {
           'STATUS' => baseCampSaveTitle(
             context,
             BaseCampSaveModule.status,
@@ -70,7 +71,7 @@ class BaseCampFacilityEntryPage extends StatelessWidget {
             Text(title),
           ),
           _ => Text(title),
-        },
+        }),
       ),
       body: LayoutBuilder(
         builder: (context, constraints) {

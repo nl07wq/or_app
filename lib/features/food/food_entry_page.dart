@@ -1,3 +1,4 @@
+import 'package:or_app/features/coffee/coffee_lab.dart';
 import 'package:flutter/material.dart';
 
 import '../themes/base_camp/widgets/base_camp_save_terminal.dart';
@@ -225,10 +226,13 @@ class _FoodEntryPageState extends State<FoodEntryPage> {
                   leading: Navigator.canPop(context)
                       ? const FoodVfdBackButton()
                       : null,
-                  title: baseCampSaveTitle(
+                  title: coffeeToolbarTitle(
                     context,
-                    BaseCampSaveModule.food,
-                    const Text('FOOD ENTRY'),
+                    baseCampSaveTitle(
+                      context,
+                      BaseCampSaveModule.food,
+                      const Text('FOOD ENTRY'),
+                    ),
                   ),
                 )
               : foodFeatureAppBar(

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../features/coffee/coffee_lab.dart';
 import 'global_touch_ripple.dart';
 import 'presentation_capabilities.dart';
 
@@ -55,28 +56,33 @@ AppBar operationAppBar(
           padding: EdgeInsets.symmetric(
             horizontal: gap + math.max(leadingExtent, actionsExtent),
           ),
-          child: Center(
-            child: IgnorePointer(
-              child: Semantics(
-                header: true,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    data,
-                    textAlign: TextAlign.center,
-                    maxLines: 1,
-                    softWrap: false,
-                    style: const TextStyle(
-                      inherit: false,
-                      fontFamily: 'MPlus1Code',
-                      color: Colors.white,
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
+          child: Builder(
+            builder: (context) => coffeeToolbarTitle(
+              context,
+              Center(
+                child: IgnorePointer(
+                  child: Semantics(
+                    header: true,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        data,
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        softWrap: false,
+                        style: const TextStyle(
+                          inherit: false,
+                          fontFamily: 'MPlus1Code',
+                          color: Colors.white,
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
+            )!,
           ),
         ),
       );
@@ -85,7 +91,7 @@ AppBar operationAppBar(
   }
   return AppBar(
     key: key,
-    title: title,
+    title: title == null && classic ? null : coffeeToolbarTitle(context, title),
     leading: leading,
     actions: actions,
     flexibleSpace: flexibleSpace,
