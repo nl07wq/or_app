@@ -1237,78 +1237,92 @@ class _ExerciseTrendGraph extends StatelessWidget {
           ),
           SizedBox(
             height: 104,
-            child: LineChart(
-              LineChartData(
-                minX: 0,
-                maxX: (data.points.length - 1).toDouble(),
-                minY: minY,
-                maxY: maxY,
-                gridData: FlGridData(
-                  show: true,
-                  drawVerticalLine: false,
-                  horizontalInterval: (maxY - minY) / 2,
-                  getDrawingHorizontalLine: (_) => FlLine(
-                    color: Colors.white.withValues(alpha: .10),
-                    strokeWidth: 1,
-                  ),
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0, end: 1),
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 400),
+              curve: Curves.easeOutCubic,
+              builder: (context, reveal, child) => ClipRect(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  widthFactor: reveal,
+                  child: child,
                 ),
-                borderData: FlBorderData(show: false),
-                titlesData: FlTitlesData(
-                  topTitles: const AxisTitles(
-                    sideTitles: SideTitles(showTitles: false),
-                  ),
-                  leftTitles: const AxisTitles(
-                    sideTitles: SideTitles(showTitles: false),
-                  ),
-                  rightTitles: const AxisTitles(
-                    sideTitles: SideTitles(showTitles: false),
-                  ),
-                  bottomTitles: AxisTitles(
-                    sideTitles: SideTitles(
-                      showTitles: true,
-                      reservedSize: 22,
-                      interval: _trendLabelInterval(data.points.length),
-                      getTitlesWidget: (value, _) {
-                        final index = value.round();
-                        if (index < 0 || index >= data.points.length) {
-                          return const SizedBox.shrink();
-                        }
-                        return Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Text(
-                            _shortDate(data.points[index].operationDate),
-                            style: Theme.of(context).textTheme.labelSmall,
-                          ),
-                        );
-                      },
+              ),
+              child: LineChart(
+                LineChartData(
+                  minX: 0,
+                  maxX: (data.points.length - 1).toDouble(),
+                  minY: minY,
+                  maxY: maxY,
+                  gridData: FlGridData(
+                    show: true,
+                    drawVerticalLine: false,
+                    horizontalInterval: (maxY - minY) / 2,
+                    getDrawingHorizontalLine: (_) => FlLine(
+                      color: Colors.white.withValues(alpha: .10),
+                      strokeWidth: 1,
                     ),
                   ),
-                ),
-                lineTouchData: const LineTouchData(enabled: false),
-                lineBarsData: [
-                  LineChartBarData(
-                    spots: [
-                      for (var index = 0; index < data.points.length; index++)
-                        FlSpot(index.toDouble(), data.points[index].value),
-                    ],
-                    isCurved: false,
-                    color: colors.primary,
-                    barWidth: 2,
-                    dotData: FlDotData(
-                      show: true,
-                      getDotPainter: (spot, _, _, _) => FlDotCirclePainter(
-                        radius: spot.x.round() == data.points.length - 1
-                            ? 4
-                            : 2.5,
-                        color: spot.x.round() == data.points.length - 1
-                            ? colors.tertiary
-                            : colors.primary,
-                        strokeColor: colors.surface,
-                        strokeWidth: 1.5,
+                  borderData: FlBorderData(show: false),
+                  titlesData: FlTitlesData(
+                    topTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
+                    ),
+                    leftTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
+                    ),
+                    rightTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
+                    ),
+                    bottomTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        reservedSize: 22,
+                        interval: _trendLabelInterval(data.points.length),
+                        getTitlesWidget: (value, _) {
+                          final index = value.round();
+                          if (index < 0 || index >= data.points.length) {
+                            return const SizedBox.shrink();
+                          }
+                          return Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              _shortDate(data.points[index].operationDate),
+                              style: Theme.of(context).textTheme.labelSmall,
+                            ),
+                          );
+                        },
                       ),
                     ),
                   ),
-                ],
+                  lineTouchData: const LineTouchData(enabled: false),
+                  lineBarsData: [
+                    LineChartBarData(
+                      spots: [
+                        for (var index = 0; index < data.points.length; index++)
+                          FlSpot(index.toDouble(), data.points[index].value),
+                      ],
+                      isCurved: false,
+                      color: colors.primary,
+                      barWidth: 2,
+                      dotData: FlDotData(
+                        show: true,
+                        getDotPainter: (spot, _, _, _) => FlDotCirclePainter(
+                          radius: spot.x.round() == data.points.length - 1
+                              ? 4
+                              : 2.5,
+                          color: spot.x.round() == data.points.length - 1
+                              ? colors.tertiary
+                              : colors.primary,
+                          strokeColor: colors.surface,
+                          strokeWidth: 1.5,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

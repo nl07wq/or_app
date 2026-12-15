@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/widgets/presentation_capabilities.dart';
 
@@ -23,6 +24,7 @@ import 'widgets/training_manual_card.dart';
 import 'widgets/training_sync_card.dart';
 import 'training_plan_import_page.dart';
 import 'training_edit_page.dart';
+import 'training_design.dart';
 
 const _trainingEditDescription = 'トレーニングで使用する種目・器具を登録・編集・管理します。';
 
@@ -76,6 +78,9 @@ class _TrainingPageState extends State<TrainingPage> {
   @override
   Widget build(BuildContext context) {
     if (_isBaseCampEntry) return _buildBaseCampEntry(context);
+    if (PresentationCapabilities.staticAppBarOf(context)) {
+      return _buildClassicEntry(context);
+    }
     final mediaQuery = MediaQuery.of(context);
     final horizontalPadding = mediaQuery.size.width < 360 ? 4.0 : AppSpacing.lg;
     final contentTopPadding =
@@ -244,52 +249,232 @@ class _TrainingPageState extends State<TrainingPage> {
     );
   }
 
-  Widget _buildBaseCampEntry(BuildContext context) => BaseCampFacilityEntryPage(
-    title: 'TRAINING',
-    imageAsset: baseCampTrainingEntryAsset,
-    actions: [
-      const BaseCampFacilityEntryAction(
-        description: '本日のトレーニング内容を記録します。',
-        child: TrainingManualCard(),
+  Widget _buildBaseCampEntry(BuildContext context) =>
+      const _TrainingBaseCampEntry();
+
+  Widget _buildClassicEntry(BuildContext context) => Theme(
+    data: Theme.of(context).copyWith(
+      scaffoldBackgroundColor: trainingClassicBackground,
+      colorScheme: Theme.of(context).colorScheme.copyWith(
+        primary: trainingClassicBlue,
+        surface: trainingClassicBackground,
       ),
-      BaseCampFacilityEntryAction(
-        description: '記録をもとに次回のトレーニングプランを作成します。',
-        child: OperationButton(
-          icon: Icons.event_note_outlined,
-          text: 'PLAN',
-          frostedGradient: true,
-          onPressed: () => Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const TrainingPlanImportPage()),
+    ),
+    child: Scaffold(
+      backgroundColor: trainingClassicBackground,
+      appBar: operationAppBar(
+        context,
+        centerTitle: true,
+        title: const Text('TRAINING'),
+        leading: Navigator.canPop(context) ? const ClassicBackButton() : null,
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+        children: [
+          const Text(
+            'MODERN FITNESS',
+            style: TextStyle(color: trainingClassicMuted, letterSpacing: 1.4),
           ),
-        ),
-      ),
-      const BaseCampFacilityEntryAction(
-        description: '保存済みのトレーニング履歴を確認・編集します。',
-        child: TrainingHistoryButton(),
-      ),
-      BaseCampFacilityEntryAction(
-        description: 'トレーニング記録の分析レポートを作成・確認します。',
-        child: OperationButton(
-          icon: Icons.analytics_outlined,
-          text: 'ANALYSIS REPORT',
-          frostedGradient: true,
-          onPressed: () => Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const TrainingAnalysisPage()),
+          const SizedBox(height: 10),
+          TrainingClassicMenuCard(
+            title: 'TRAINING ENTRY',
+            description: '本日のトレーニング内容を記録します。',
+            icon: Icons.fitness_center,
+            child: const TrainingManualCard(),
           ),
-        ),
+          const SizedBox(height: 8),
+          TrainingClassicMenuCard(
+            title: 'PLAN',
+            description: '記録をもとに次回のトレーニングプランを作成します。',
+            icon: Icons.event_note_outlined,
+            child: OperationButton(
+              icon: Icons.event_note_outlined,
+              text: 'PLAN',
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const TrainingPlanImportPage(),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          const TrainingClassicMenuCard(
+            title: 'RECORD',
+            description: '保存済みのトレーニング履歴を確認・編集します。',
+            icon: Icons.history,
+            child: TrainingHistoryButton(),
+          ),
+          const SizedBox(height: 8),
+          TrainingClassicMenuCard(
+            title: 'ANALYSIS REPORT',
+            description: 'トレーニング記録を選択して分析します。',
+            icon: Icons.analytics_outlined,
+            child: OperationButton(
+              icon: Icons.analytics_outlined,
+              text: 'REPORT',
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const TrainingAnalysisPage()),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          const TrainingClassicMenuCard(
+            title: 'TRAINING EDIT',
+            description: _trainingEditDescription,
+            icon: Icons.edit_outlined,
+            child: _TrainingEditButton(),
+          ),
+          const SizedBox(height: 8),
+          const TrainingClassicMenuCard(
+            title: 'SYNC TRAINING',
+            description: 'ChatGPTからトレーニング記録を取り込みます。',
+            icon: Icons.sync,
+            child: TrainingSyncCard(),
+          ),
+        ],
       ),
-      const BaseCampFacilityEntryAction(
-        heading: 'TRAINING EDIT',
-        description: _trainingEditDescription,
-        child: _TrainingEditButton(),
+    ),
+  );
+}
+
+class _TrainingBaseCampEntry extends StatefulWidget {
+  const _TrainingBaseCampEntry();
+
+  @override
+  State<_TrainingBaseCampEntry> createState() => _TrainingBaseCampEntryState();
+}
+
+class _TrainingBaseCampEntryState extends State<_TrainingBaseCampEntry> {
+  static const _preferenceKey = 'trainingFacilityPresentation';
+  bool _showImage = false;
+  bool _loaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPresentation();
+  }
+
+  Future<void> _loadPresentation() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      _showImage = prefs.getBool(_preferenceKey) ?? false;
+      _loaded = true;
+    });
+  }
+
+  Future<void> _togglePresentation() async {
+    final next = !_showImage;
+    setState(() => _showImage = next);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_preferenceKey, next);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: trainingIndustrialBackground,
+    appBar: AppBar(
+      backgroundColor: trainingIndustrialBackground,
+      foregroundColor: trainingIndustrialText,
+      title: const Text('TRAINING'),
+    ),
+    body: LayoutBuilder(
+      builder: (context, constraints) => Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+            child: Semantics(
+              button: true,
+              label: 'TRAINING facility presentation toggle',
+              child: GestureDetector(
+                onTap: _loaded ? _togglePresentation : null,
+                child: AnimatedCrossFade(
+                  duration: const Duration(milliseconds: 180),
+                  firstChild: const TrainingFacilityPlate(),
+                  secondChild: _facilityImage(),
+                  crossFadeState: _showImage
+                      ? CrossFadeState.showSecond
+                      : CrossFadeState.showFirst,
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                12,
+                4,
+                12,
+                MediaQuery.paddingOf(context).bottom + 20,
+              ),
+              child: TrainingIndustrialMenu(
+                children: [
+                  TrainingIndustrialAction(
+                    title: 'TRAINING ENTRY',
+                    description: '本日のトレーニング内容を記録します。',
+                    child: const TrainingManualCard(),
+                  ),
+                  TrainingIndustrialAction(
+                    title: 'PLAN',
+                    description: '記録をもとに次回のプランを作成します。',
+                    child: OperationButton(
+                      icon: Icons.event_note_outlined,
+                      text: 'PLAN',
+                      onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const TrainingPlanImportPage(),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const TrainingIndustrialAction(
+                    title: 'RECORD',
+                    description: '保存済みの履歴を確認・編集します。',
+                    child: TrainingHistoryButton(),
+                  ),
+                  TrainingIndustrialAction(
+                    title: 'ANALYSIS REPORT',
+                    description: 'トレーニング記録を分析します。',
+                    child: OperationButton(
+                      icon: Icons.analytics_outlined,
+                      text: 'REPORT',
+                      onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const TrainingAnalysisPage(),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const TrainingIndustrialAction(
+                    title: 'TRAINING EDIT',
+                    description: _trainingEditDescription,
+                    child: _TrainingEditButton(),
+                  ),
+                  const TrainingIndustrialAction(
+                    title: 'SYNC TRAINING',
+                    description: 'ChatGPTからトレーニング記録を取り込みます。',
+                    child: TrainingSyncCard(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
-      const BaseCampFacilityEntryAction(
-        description: 'ChatGPTからトレーニング記録を取り込みます。',
-        child: TrainingSyncCard(),
-      ),
-    ],
+    ),
+  );
+
+  Widget _facilityImage() => ClipRRect(
+    borderRadius: BorderRadius.circular(5),
+    child: AspectRatio(
+      aspectRatio: 16 / 9,
+      child: Image.asset(baseCampTrainingEntryAsset, fit: BoxFit.cover),
+    ),
   );
 }
 

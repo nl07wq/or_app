@@ -43,6 +43,7 @@ import 'widgets/training_led_back_button.dart';
 import 'widgets/training_kinetic_scaffold.dart';
 import 'widgets/training_exercise_v2_editor.dart';
 import 'widgets/training_session_v2_form.dart';
+import 'training_design.dart';
 
 class TrainingEntryPage extends StatefulWidget {
   final TrainingRecordReadModel? existingRecord;
@@ -556,9 +557,45 @@ class _TrainingEntryPageState extends State<TrainingEntryPage> {
       isEditing: _isEditing,
     );
     final baseCamp = BaseCampPresentation.isActive(context);
-    return BaseCampRetroTerminalScreen(
-      screenKey: 'training',
-      child: TrainingKineticScaffold(
+    Widget surface(Widget child) {
+      if (baseCamp) {
+        return Theme(
+          data: Theme.of(context).copyWith(
+            scaffoldBackgroundColor: trainingIndustrialBackground,
+            colorScheme: Theme.of(context).colorScheme.copyWith(
+              primary: trainingAmber,
+              surface: trainingIndustrialHousing,
+              onSurface: trainingIndustrialText,
+              outline: trainingIndustrialBorder,
+            ),
+            textTheme: Theme.of(context).textTheme.apply(
+              bodyColor: trainingIndustrialText,
+              displayColor: trainingIndustrialText,
+            ),
+          ),
+          child: child,
+        );
+      }
+      if (classic) {
+        return Theme(
+          data: Theme.of(context).copyWith(
+            scaffoldBackgroundColor: trainingClassicBackground,
+            colorScheme: Theme.of(context).colorScheme.copyWith(
+              primary: trainingClassicBlue,
+              surface: trainingClassicCard,
+              onSurface: trainingClassicText,
+            ),
+            cardColor: trainingClassicCard,
+          ),
+          child: child,
+        );
+      }
+      return BaseCampRetroTerminalScreen(screenKey: 'training', child: child);
+    }
+
+    return surface(
+      TrainingKineticScaffold(
+        industrial: true,
         appBar: operationAppBar(
           context,
           title: classic

@@ -8,15 +8,22 @@ import '../../themes/base_camp/base_camp_presentation.dart';
 import '../../themes/base_camp/base_camp_retro_terminal.dart';
 
 import 'training_ambient_comparison.dart';
+import '../training_design.dart';
 
 /// Keeps the KINETIC ENGINE in viewport coordinates while the route body
 /// scrolls above it. The wrapper deliberately preserves Scaffold's normal
 /// body origin so existing TRAINING layouts do not shift under the AppBar.
 class TrainingKineticScaffold extends StatefulWidget {
-  const TrainingKineticScaffold({super.key, this.appBar, required this.body});
+  const TrainingKineticScaffold({
+    super.key,
+    this.appBar,
+    required this.body,
+    this.industrial = true,
+  });
 
   final PreferredSizeWidget? appBar;
   final Widget body;
+  final bool industrial;
 
   @override
   State<TrainingKineticScaffold> createState() =>
@@ -113,9 +120,41 @@ class _TrainingKineticScaffoldState extends State<TrainingKineticScaffold> {
         ],
       ),
     );
-    if (baseCamp) {
+    if (baseCamp && !widget.industrial) {
       return BaseCampRetroTerminalScreen(
         screenKey: 'training-feature',
+        child: scaffold,
+      );
+    }
+    if (baseCamp && widget.industrial) {
+      return Theme(
+        data: inheritedTheme.copyWith(
+          scaffoldBackgroundColor: trainingIndustrialBackground,
+          colorScheme: inheritedTheme.colorScheme.copyWith(
+            primary: trainingAmber,
+            surface: trainingIndustrialHousing,
+            onSurface: trainingIndustrialText,
+            outline: trainingIndustrialBorder,
+          ),
+          textTheme: inheritedTheme.textTheme.apply(
+            bodyColor: trainingIndustrialText,
+            displayColor: trainingIndustrialText,
+          ),
+        ),
+        child: scaffold,
+      );
+    }
+    if (classic) {
+      return Theme(
+        data: inheritedTheme.copyWith(
+          scaffoldBackgroundColor: trainingClassicBackground,
+          colorScheme: inheritedTheme.colorScheme.copyWith(
+            primary: trainingClassicBlue,
+            surface: trainingClassicCard,
+            onSurface: trainingClassicText,
+          ),
+          cardColor: trainingClassicCard,
+        ),
         child: scaffold,
       );
     }
