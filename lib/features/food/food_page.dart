@@ -22,7 +22,12 @@ import 'widgets/food_summary_card.dart';
 import 'models/food_summary_state.dart';
 import '../../core/engine/food_summary.dart';
 import 'food_catalog_page.dart';
+import 'food_entry_page.dart';
+import 'food_history_page.dart';
 import '../coffee/coffee_lab.dart';
+import '../../core/services/daily_state_restore_service.dart';
+import '../report_sync/models/report_sync_envelope.dart';
+import '../report_sync/pages/report_sync_exchange_page.dart';
 import '../themes/base_camp/base_camp_facility_entry_page.dart';
 import '../themes/base_camp/base_camp_presentation.dart';
 
@@ -166,7 +171,10 @@ class _FoodPageState extends State<FoodPage> {
             description: '食品を検索または手入力して、食事を記録します。',
             icon: Icons.edit_note,
             classic: true,
-            child: const FoodManualCard(),
+            onPressed: () => Navigator.push<void>(
+              context,
+              MaterialPageRoute(builder: (_) => const FoodEntryPage()),
+            ),
           ),
           const SizedBox(height: 8),
           FoodMenuCard(
@@ -174,7 +182,10 @@ class _FoodPageState extends State<FoodPage> {
             description: '保存済みの食事履歴を確認・編集します。',
             icon: Icons.history,
             classic: true,
-            child: const FoodHistoryButton(),
+            onPressed: () => Navigator.push<void>(
+              context,
+              MaterialPageRoute(builder: (_) => const FoodHistoryPage()),
+            ),
           ),
           const SizedBox(height: 8),
           FoodMenuCard(
@@ -182,13 +193,9 @@ class _FoodPageState extends State<FoodPage> {
             description: '食品・商品情報と栄養データを登録して再利用します。',
             icon: Icons.storage_outlined,
             classic: true,
-            child: OperationButton(
-              icon: Icons.storage_outlined,
-              text: 'OPEN',
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const FoodCatalogPage()),
-              ),
+            onPressed: () => Navigator.push<void>(
+              context,
+              MaterialPageRoute(builder: (_) => const FoodCatalogPage()),
             ),
           ),
           const SizedBox(height: 8),
@@ -197,7 +204,7 @@ class _FoodPageState extends State<FoodPage> {
             description: 'ChatGPTから食事記録を取り込みます。',
             icon: Icons.sync,
             classic: true,
-            child: const FoodSyncCard(),
+            onPressed: () => _openFoodSync(context),
           ),
           const SizedBox(height: 8),
           FoodMenuCard(
@@ -205,7 +212,7 @@ class _FoodPageState extends State<FoodPage> {
             description: 'コーヒーの抽出、豆の管理、テイスティング記録。',
             icon: Icons.coffee_outlined,
             classic: true,
-            child: _coffeeEntry(context),
+            onPressed: () => _openCoffee(context),
           ),
         ],
       ),
@@ -224,6 +231,27 @@ class _FoodPageState extends State<FoodPage> {
                 builder: (_) => CoffeeLabPage(controller: controller),
               ),
             ),
+    );
+  }
+
+  Future<void> _openFoodSync(BuildContext context) async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const ReportSyncExchangePage(
+          exchangeType: ReportSyncExchangeType.food,
+          presentation: ReportSyncPresentationVariant.food,
+        ),
+      ),
+    );
+    await DailyStateRestoreService.restore(force: true);
+  }
+
+  void _openCoffee(BuildContext context) {
+    final controller = CoffeeScope.maybeOf(context);
+    if (controller == null) return;
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => CoffeeLabPage(controller: controller)),
     );
   }
 }

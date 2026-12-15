@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 const trainingIndustrialBackground = Color(0xff222420);
 const trainingIndustrialHousing = Color(0xff353831);
@@ -242,9 +243,8 @@ class TrainingClassicMenuCard extends StatelessWidget {
   );
 }
 
-/// Exact vector translation of the approved TRAINING SVG menu source.
-/// The painter owns only static decoration; the six switches remain real
-/// semantic Flutter controls layered over the painted menu rows.
+/// Approved TRAINING menu source with real semantic controls layered over the
+/// static SVG. The supplied SVG remains the visual authority.
 class TrainingSvgMenu extends StatelessWidget {
   const TrainingSvgMenu({
     super.key,
@@ -263,19 +263,24 @@ class TrainingSvgMenu extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final width = constraints.maxWidth;
-      final scale = width / 526;
-      final height = 742 * scale;
+      final scale = width / 320;
+      final height = 440 * scale;
       return SizedBox(
         width: width,
         height: height,
         child: Stack(
           children: [
-            Positioned.fill(child: CustomPaint(painter: _TrainingSvgPainter())),
+            Positioned.fill(
+              child: SvgPicture.asset(
+                'assets/design_reference/food_training_v1_1/training_base_menu.svg',
+                fit: BoxFit.fill,
+              ),
+            ),
             Positioned(
-              left: 37 * scale,
-              top: 99 * scale,
-              width: 452 * scale,
-              height: 192 * scale,
+              left: 18 * scale,
+              top: 60 * scale,
+              width: 284 * scale,
+              height: 108 * scale,
               child: Semantics(
                 button: true,
                 label: 'TRAINING facility presentation toggle',
@@ -287,7 +292,7 @@ class TrainingSvgMenu extends StatelessWidget {
                         : const Duration(milliseconds: 180),
                     opacity: showFacilityImage ? 1 : 0,
                     child: ClipRRect(
-                      borderRadius: BorderRadius.circular(10 * scale),
+                      borderRadius: BorderRadius.circular(4 * scale),
                       child: facilityImage,
                     ),
                   ),
@@ -296,12 +301,12 @@ class TrainingSvgMenu extends StatelessWidget {
             ),
             for (var i = 0; i < 6; i++)
               Positioned(
-                left: 37 * scale,
+                left: 18 * scale,
                 top:
-                    (312 + i * 65) * scale -
-                    ((44 - 56 * scale).clamp(0, 44).toDouble() / 2),
-                width: 452 * scale,
-                height: (56 * scale).clamp(44, double.infinity).toDouble(),
+                    (182 + i * 40) * scale -
+                    ((44 - 34 * scale).clamp(0, 44).toDouble() / 2),
+                width: 284 * scale,
+                height: (34 * scale).clamp(44, double.infinity).toDouble(),
                 child: Semantics(
                   button: true,
                   label: _labels[i],

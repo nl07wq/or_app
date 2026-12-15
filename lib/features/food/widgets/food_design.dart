@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 const foodFieldBackground = Color(0xffa99b7d);
 const foodFieldHeader = Color(0xff424a37);
@@ -70,9 +71,33 @@ class FoodFacilityIllustration extends StatelessWidget {
   const FoodFacilityIllustration({super.key});
 
   @override
-  Widget build(BuildContext context) => CustomPaint(
-    painter: _FoodFacilityPainter(),
-    child: const AspectRatio(aspectRatio: 336 / 151, child: SizedBox.expand()),
+  Widget build(BuildContext context) => ClipRect(
+    child: LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final scale = width / 320;
+        return SizedBox(
+          width: width,
+          height: width * 128 / 286,
+          child: OverflowBox(
+            alignment: Alignment.topCenter,
+            minWidth: width,
+            maxWidth: width,
+            minHeight: 550 * scale,
+            maxHeight: 550 * scale,
+            child: Transform.translate(
+              offset: Offset(0, -64 * scale),
+              child: SvgPicture.asset(
+                'assets/design_reference/food_training_v1_1/food_base_menu.svg',
+                width: width,
+                height: 550 * scale,
+                fit: BoxFit.fill,
+              ),
+            ),
+          ),
+        );
+      },
+    ),
   );
 }
 
@@ -160,13 +185,15 @@ class FoodMenuCard extends StatelessWidget {
     required this.title,
     required this.description,
     required this.icon,
-    required this.child,
+    this.child,
+    this.onPressed,
     this.classic = false,
   });
   final String title;
   final String description;
   final IconData icon;
-  final Widget child;
+  final Widget? child;
+  final VoidCallback? onPressed;
   final bool classic;
 
   @override
@@ -174,36 +201,53 @@ class FoodMenuCard extends StatelessWidget {
     final primary = classic ? foodPantryPrimary : const Color(0xff414735);
     final secondary = classic ? foodPantrySecondary : foodFieldSecondary;
     final border = classic ? foodPantryBorder : foodFieldBorder;
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: classic ? foodPantryCard : foodFieldCard,
-        border: Border.all(color: border),
+    return Material(
+      color: classic ? foodPantryCard : foodFieldCard,
+      borderRadius: BorderRadius.circular(classic ? 10 : 5),
+      child: InkWell(
+        onTap: onPressed,
         borderRadius: BorderRadius.circular(classic ? 10 : 5),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, color: classic ? foodPantryAction : foodFieldButton),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(color: primary, fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  description,
-                  style: TextStyle(color: secondary, fontSize: 12),
-                ),
-              ],
-            ),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 58),
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            border: Border.all(color: border),
+            borderRadius: BorderRadius.circular(classic ? 10 : 5),
           ),
-          const SizedBox(width: 8),
-          SizedBox(width: 124, child: child),
-        ],
+          child: Row(
+            children: [
+              Icon(icon, color: classic ? foodPantryAction : foodFieldButton),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        color: primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      description,
+                      style: TextStyle(color: secondary, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (child != null) ...[
+                SizedBox(width: 124, child: child),
+              ] else
+                Icon(
+                  Icons.chevron_right,
+                  color: classic ? foodPantrySecondary : foodFieldSecondary,
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }
