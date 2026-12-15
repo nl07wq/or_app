@@ -2504,6 +2504,7 @@ class FoodCatalogDetailPage extends StatelessWidget {
         padding: const EdgeInsets.all(AppSpacing.lg),
         child: Builder(
           builder: (terminalContext) {
+            final supply = isFoodSupply(terminalContext);
             final palette = BaseCampTerminalPaletteScope.maybeOf(
               terminalContext,
             );
@@ -2518,34 +2519,42 @@ class FoodCatalogDetailPage extends StatelessWidget {
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          DecoratedBox(
-                            decoration: BoxDecoration(
-                              color:
-                                  palette?.background ??
-                                  const Color(0xCC172330),
-                              borderRadius: BorderRadius.circular(
-                                palette == null ? 12 : 4,
-                              ),
-                              border: Border.all(
-                                color:
-                                    palette?.auxiliaryText ??
-                                    const Color(0xFF304659),
-                              ),
-                            ),
-                            child: FoodThumbnail(
+                          if (supply)
+                            FoodSupplyThumbnail(
                               visualKey: entry.visualKey,
-                              size: 52,
+                              width: 52,
+                              height: 52,
+                            )
+                          else
+                            DecoratedBox(
+                              decoration: BoxDecoration(
+                                color:
+                                    palette?.background ??
+                                    const Color(0xCC172330),
+                                borderRadius: BorderRadius.circular(
+                                  palette == null ? 12 : 4,
+                                ),
+                                border: Border.all(
+                                  color:
+                                      palette?.auxiliaryText ??
+                                      const Color(0xFF304659),
+                                ),
+                              ),
+                              child: FoodThumbnail(
+                                visualKey: entry.visualKey,
+                                size: 52,
+                              ),
                             ),
-                          ),
                           const SizedBox(width: AppSpacing.md),
                           Expanded(
                             child: Text(
                               entry.name,
                               key: const ValueKey('food-detail-name'),
                               style: TextStyle(
-                                color:
-                                    palette?.primaryText ??
-                                    const Color(0xFFF1F7FF),
+                                color: supply
+                                    ? supplyInk
+                                    : palette?.primaryText ??
+                                          const Color(0xFFF1F7FF),
                                 fontSize: 16,
                                 fontWeight: FontWeight.w700,
                                 height: 1.3,
@@ -2556,8 +2565,9 @@ class FoodCatalogDetailPage extends StatelessWidget {
                       ),
                       const SizedBox(height: AppSpacing.md),
                       Divider(
-                        color:
-                            palette?.auxiliaryText ?? const Color(0xFF2A4254),
+                        color: supply
+                            ? supplyBorder
+                            : palette?.auxiliaryText ?? const Color(0xFF2A4254),
                         height: 1,
                       ),
                       if (entry.brand != null) _detail('BRAND', entry.brand!),
@@ -2591,7 +2601,20 @@ class FoodCatalogDetailPage extends StatelessWidget {
                   AppSpacing.gapMD,
                   FoodPfcBalanceCard(
                     nutrition: nutrition,
-                    style: FoodPfcBalanceStyle.foodDetail,
+                    style: supply
+                        ? const FoodPfcBalanceStyle(
+                            colors: [
+                              Color(0xff596c45),
+                              Color(0xff80612e),
+                              Color(0xff456c6e),
+                            ],
+                            trackColor: supplySecondary,
+                            dividerColor: supplyBorder,
+                            ringWidth: foodDetailPfcRingWidth,
+                            donutSize: 112,
+                            cardDecoration: BoxDecoration(color: supplyPanel),
+                          )
+                        : FoodPfcBalanceStyle.foodDetail,
                   ),
                 ],
                 if (!appInitializationController.value.isReadOnly) ...[
@@ -2600,18 +2623,30 @@ class FoodCatalogDetailPage extends StatelessWidget {
                     icon: Icons.edit,
                     text: 'EDIT',
                     onPressed: () => _edit(terminalContext),
-                    backgroundColor: const Color(0xFF1D3244),
-                    borderColor: const Color(0xFF3B7A9C),
-                    foregroundColor: const Color(0xFFF1F7FF),
+                    backgroundColor: supply
+                        ? supplyActive
+                        : const Color(0xFF1D3244),
+                    borderColor: supply
+                        ? supplyBorder
+                        : const Color(0xFF3B7A9C),
+                    foregroundColor: supply
+                        ? supplyLight
+                        : const Color(0xFFF1F7FF),
                   ),
                   AppSpacing.gapSM,
                   _FoodDetailActionButton(
                     icon: Icons.delete_outline,
                     text: 'DELETE',
                     onPressed: () => _delete(terminalContext),
-                    backgroundColor: const Color(0xFF151B24),
-                    borderColor: const Color(0xFF47323C),
-                    foregroundColor: const Color(0xFFE7ADB8),
+                    backgroundColor: supply
+                        ? supplySecondary
+                        : const Color(0xFF151B24),
+                    borderColor: supply
+                        ? supplyBorder
+                        : const Color(0xFF47323C),
+                    foregroundColor: supply
+                        ? const Color(0xff934837)
+                        : const Color(0xFFE7ADB8),
                   ),
                 ],
               ],
@@ -2703,7 +2738,9 @@ class _FoodDetailInformationRow extends StatelessWidget {
       decoration: BoxDecoration(
         border: Border(
           bottom: BorderSide(
-            color: palette?.auxiliaryText ?? const Color(0xFF273D4B),
+            color: supply
+                ? supplyBorder
+                : palette?.auxiliaryText ?? const Color(0xFF273D4B),
           ),
         ),
       ),
@@ -2730,14 +2767,19 @@ class _MetadataChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final supply = isFoodSupply(context);
     final palette = BaseCampTerminalPaletteScope.maybeOf(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
       decoration: BoxDecoration(
-        color: palette?.background ?? const Color(0xCC17212C),
-        borderRadius: BorderRadius.circular(palette == null ? 12 : 4),
+        color: supply
+            ? supplySecondary
+            : palette?.background ?? const Color(0xCC17212C),
+        borderRadius: BorderRadius.circular(supply || palette != null ? 4 : 12),
         border: Border.all(
-          color: palette?.auxiliaryText ?? const Color(0xFF304659),
+          color: supply
+              ? supplyBorder
+              : palette?.auxiliaryText ?? const Color(0xFF304659),
         ),
       ),
       child: Row(
@@ -2746,7 +2788,9 @@ class _MetadataChip extends StatelessWidget {
           Text(
             label,
             style: TextStyle(
-              color: palette?.auxiliaryText ?? const Color(0xFF7898AB),
+              color: supply
+                  ? supplyMuted
+                  : palette?.auxiliaryText ?? const Color(0xFF7898AB),
               fontSize: 10,
               fontWeight: FontWeight.w700,
             ),
@@ -2755,9 +2799,11 @@ class _MetadataChip extends StatelessWidget {
           Flexible(
             child: Text(
               value,
-              overflow: TextOverflow.ellipsis,
+              overflow: supply ? TextOverflow.visible : TextOverflow.ellipsis,
               style: TextStyle(
-                color: palette?.primaryText ?? const Color(0xFF91AEB8),
+                color: supply
+                    ? supplyInk
+                    : palette?.primaryText ?? const Color(0xFF91AEB8),
                 fontSize: 11,
               ),
             ),
@@ -2787,12 +2833,13 @@ class _FoodDetailActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final supply = isFoodSupply(context);
     final palette = BaseCampTerminalPaletteScope.maybeOf(context);
     final effectiveBackground = palette?.field ?? backgroundColor;
     final effectiveBorder = palette?.auxiliaryText ?? borderColor;
     final effectiveForeground = palette?.primaryText ?? foregroundColor;
     return SizedBox(
-      height: 60,
+      height: supply ? 44 : 60,
       child: ElevatedButton.icon(
         onPressed: onPressed,
         icon: Icon(icon, color: effectiveForeground),
@@ -2802,7 +2849,9 @@ class _FoodDetailActionButton extends StatelessWidget {
           foregroundColor: effectiveForeground,
           elevation: 0,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(palette == null ? 15 : 4),
+            borderRadius: BorderRadius.circular(
+              supply || palette != null ? 4 : 15,
+            ),
             side: BorderSide(color: effectiveBorder),
           ),
         ),
