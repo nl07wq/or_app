@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="390" height="56" viewBox="0 0 390 56">
+<rect width="390" height="56" fill="#424B37"/>
+<path d="M25 18 L15 28 L25 38 M15 28 H34" fill="none" stroke="#E5DEC6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="195" y="25" text-anchor="middle" font-family="Arial,sans-serif" font-size="20" font-weight="700" letter-spacing="3" fill="#E5DEC6">FOOD</text>
+<text x="195" y="40" text-anchor="middle" font-family="Arial,sans-serif" font-size="9" letter-spacing="2" fill="#E5DEC6">FIELD SUPPLY</text>
+</svg>

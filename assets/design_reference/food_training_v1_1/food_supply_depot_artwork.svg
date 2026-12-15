@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="17 64 286 128">
+<path d="M22 102L160 69L298 102V179H22Z" fill="#8d8062" stroke="#bfb08b" stroke-width="2"/>
+<path d="M160 70L160 149" stroke="#c2b493" stroke-width="1.5" fill="none"/>
+<path d="M153 86h14l3 9h-20z" fill="#ead5a0" stroke="#665a42"/>
+<rect x="30" y="104" width="62" height="76" rx="1" fill="#595641" stroke="#b5a682" stroke-width="1.2"/>
+<rect x="36" y="109" width="13" height="16" rx="2" fill="#b9a67d"/>
+<rect x="38" y="114" width="9" height="6" rx="0" fill="#e0d5b7"/>
+<rect x="54" y="109" width="13" height="16" rx="2" fill="#c8b99a"/>
+<rect x="56" y="114" width="9" height="6" rx="0" fill="#e0d5b7"/>
+<rect x="72" y="109" width="13" height="16" rx="2" fill="#7b8a78"/>
+<rect x="74" y="114" width="9" height="6" rx="0" fill="#e0d5b7"/>
+<rect x="33" y="126" width="56" height="2" rx="0" fill="#b5a682"/>
+<rect x="36" y="133" width="13" height="16" rx="2" fill="#b9a67d"/>
+<rect x="38" y="138" width="9" height="6" rx="0" fill="#e0d5b7"/>
+<rect x="54" y="133" width="13" height="16" rx="2" fill="#c8b99a"/>
+<rect x="56" y="138" width="9" height="6" rx="0" fill="#e0d5b7"/>
+<rect x="72" y="133" width="13" height="16" rx="2" fill="#7b8a78"/>
+<rect x="74" y="138" width="9" height="6" rx="0" fill="#e0d5b7"/>
+<rect x="33" y="150" width="56" height="2" rx="0" fill="#b5a682"/>
+<rect x="36" y="157" width="13" height="16" rx="2" fill="#b9a67d"/>
+<rect x="38" y="162" width="9" height="6" rx="0" fill="#e0d5b7"/>
+<rect x="54" y="157" width="13" height="16" rx="2" fill="#c8b99a"/>
+<rect x="56" y="162" width="9" height="6" rx="0" fill="#e0d5b7"/>
+<rect x="72" y="157" width="13" height="16" rx="2" fill="#7b8a78"/>
+<rect x="74" y="162" width="9" height="6" rx="0" fill="#e0d5b7"/>
+<rect x="33" y="174" width="56" height="2" rx="0" fill="#b5a682"/>
+<rect x="228" y="104" width="62" height="76" rx="1" fill="#595641" stroke="#b5a682" stroke-width="1.2"/>
+<rect x="234" y="109" width="13" height="16" rx="2" fill="#b9a67d"/>
+<rect x="236" y="114" width="9" height="6" rx="0" fill="#e0d5b7"/>
+<rect x="252" y="109" width="13" height="16" rx="2" fill="#c8b99a"/>
+<rect x="254" y="114" width="9" height="6" rx="0" fill="#e0d5b7"/>
+<rect x="270" y="109" width="13" height="16" rx="2" fill="#7b8a78"/>
+<rect x="272" y="114" width="9" height="6" rx="0" fill="#e0d5b7"/>
+<rect x="231" y="126" width="56" height="2" rx="0" fill="#b5a682"/>
+<rect x="234" y="133" width="13" height="16" rx="2" fill="#b9a67d"/>
+<rect x="236" y="138" width="9" height="6" rx="0" fill="#e0d5b7"/>
+<rect x="252" y="133" width="13" height="16" rx="2" fill="#c8b99a"/>
+<rect x="254" y="138" width="9" height="6" rx="0" fill="#e0d5b7"/>
+<rect x="270" y="133" width="13" height="16" rx="2" fill="#7b8a78"/>
+<rect x="272" y="138" width="9" height="6" rx="0" fill="#e0d5b7"/>
+<rect x="231" y="150" width="56" height="2" rx="0" fill="#b5a682"/>
+<rect x="234" y="157" width="13" height="16" rx="2" fill="#b9a67d"/>
+<rect x="236" y="162" width="9" height="6" rx="0" fill="#e0d5b7"/>
+<rect x="252" y="157" width="13" height="16" rx="2" fill="#c8b99a"/>
+<rect x="254" y="162" width="9" height="6" rx="0" fill="#e0d5b7"/>
+<rect x="270" y="157" width="13" height="16" rx="2" fill="#7b8a78"/>
+<rect x="272" y="162" width="9" height="6" rx="0" fill="#e0d5b7"/>
+<rect x="231" y="174" width="56" height="2" rx="0" fill="#b5a682"/>
+<path d="M104 155L121 138H199L216 155V179H104Z" fill="#a99a78" stroke="#645b46"/>
+<path d="M104 155L216 155" stroke="#645b46" stroke-width="1" fill="none"/>
+<rect x="111" y="160" width="29" height="18" rx="1" fill="#8f8265" stroke="#c4b48d" stroke-width="1.2"/>
+<rect x="117" y="165" width="17" height="5" rx="0" fill="#d5c6a2"/>
+<rect x="146" y="160" width="29" height="18" rx="1" fill="#8f8265" stroke="#c4b48d" stroke-width="1.2"/>
+<rect x="152" y="165" width="17" height="5" rx="0" fill="#d5c6a2"/>
+<rect x="181" y="160" width="29" height="18" rx="1" fill="#8f8265" stroke="#c4b48d" stroke-width="1.2"/>
+<rect x="187" y="165" width="17" height="5" rx="0" fill="#d5c6a2"/>
+<rect x="85" y="173" width="150" height="16" rx="2" fill="#404936"/>
+</svg>
