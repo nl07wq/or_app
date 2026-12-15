@@ -11,6 +11,12 @@ import 'package:flutter/cupertino.dart'
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
+import 'core/state/app_initialization_state.dart';
+import 'features/coffee/coffee_controller.dart';
+import 'features/coffee/coffee_lab.dart';
+import 'features/coffee/coffee_repository.dart';
+import 'features/repositories/app_repository_container.dart';
+
 import 'core/navigation/app_routes.dart';
 import 'core/services/device_settings_controller.dart';
 import 'core/services/diagnostic_navigator_observer.dart';
@@ -216,6 +222,9 @@ class _OperationRebootAppState extends State<OperationRebootApp>
   bool _appBuildRecorded = false;
   final _presentedReports = <String>{};
   late bool _decorationsEnabled;
+  final _coffeeNavigator = GlobalKey<NavigatorState>();
+  CoffeeController? _coffee;
+  bool _recoverCoffeeScheduled = false;
 
   @override
   void initState() {
@@ -259,6 +268,26 @@ class _OperationRebootAppState extends State<OperationRebootApp>
 
   void _recordInitializationState() {
     final state = _initializationService.controller.value;
+    if (state.mode == PersistenceMode.indexedDbReadWrite &&
+        AppRepositoryRegistry.hasContainer &&
+        !_recoverCoffeeScheduled) {
+      _recoverCoffeeScheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !AppRepositoryRegistry.hasContainer) return;
+        setState(() {
+          _coffee = CoffeeController(
+            CoffeeRepository(AppRepositoryRegistry.container.database),
+          );
+        });
+        unawaited(_coffee!.load());
+      });
+    }
+    if (state.mode == PersistenceMode.maintenance) {
+      _coffee?.setAvailable(false);
+    } else if (state.mode == PersistenceMode.indexedDbReadWrite &&
+        _lastInitializationMode == PersistenceMode.maintenance.name) {
+      _coffee?.setAvailable(true);
+    }
     if (_lastInitializationMode == state.mode.name) return;
     _lastInitializationMode = state.mode.name;
     StartupDiagnostic.instance.record(
@@ -293,6 +322,7 @@ class _OperationRebootAppState extends State<OperationRebootApp>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     DeviceSettingsController.instance.removeListener(_releaseClassicAmbient);
+    _coffee?.dispose();
     StartupDiagnostic.instance.record('FLUTTER', 'APP_ROOT_DISPOSE');
     _initializationService.controller.removeListener(
       _recordInitializationState,
@@ -315,6 +345,7 @@ class _OperationRebootAppState extends State<OperationRebootApp>
       StartupDiagnostic.instance.record('FLUTTER', 'APP_ROOT_BUILD');
     }
     return MaterialApp(
+      navigatorKey: _coffeeNavigator,
       title: 'Operation Reboot',
       debugShowCheckedModeBanner: false,
       theme: _appTheme(),
@@ -376,7 +407,26 @@ class _OperationRebootAppState extends State<OperationRebootApp>
                                   onEvent: onEvent,
                                 )
                               : null,
-                          child: child ?? const SizedBox.shrink(),
+                          foregroundAccessory: _coffee == null
+                              ? const SizedBox.shrink()
+                              : CoffeeMiniTimer(
+                                  controller: _coffee!,
+                                  onOpen: () {
+                                    final coffee = _coffee!;
+                                    if (coffee.timerRoute.value) return;
+                                    coffee.timerRoute.value = true;
+                                    _coffeeNavigator.currentState?.push<void>(
+                                      MaterialPageRoute(
+                                        builder: (_) =>
+                                            CoffeeTimerPage(controller: coffee),
+                                      ),
+                                    );
+                                  },
+                                ),
+                          child: CoffeeScope(
+                            controller: _coffee,
+                            child: child ?? const SizedBox.shrink(),
+                          ),
                         ),
                         if (settings.brightness < 1)
                           IgnorePointer(

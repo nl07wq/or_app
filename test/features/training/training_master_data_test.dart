@@ -305,7 +305,7 @@ void main() {
         database: database,
         clock: () => DateTime.utc(2026, 8, 25),
       ).createCurrentBundle();
-      expect(bundle.normal.schemaVersion, 19);
+      expect(bundle.normal.schemaVersion, 20);
       final restored = FakeIndexedDbDatabase();
       final importer = BackupImportService(
         database: restored,

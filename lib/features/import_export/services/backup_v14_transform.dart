@@ -139,8 +139,10 @@ abstract final class BackupV14Transform {
     final fullSections = normal.schemaVersion >= 15
         ? BackupSections.allCurrent.where(
             (section) =>
-                normal.schemaVersion >= 19 ||
-                section != BackupSections.customEquipment,
+                (normal.schemaVersion >= 19 ||
+                    section != BackupSections.customEquipment) &&
+                (normal.schemaVersion >= 20 ||
+                    section != BackupSections.coffeeLab),
           )
         : BackupSections.all;
     for (final section in fullSections) {

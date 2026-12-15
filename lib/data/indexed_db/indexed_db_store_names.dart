@@ -35,6 +35,7 @@ abstract final class IndexedDbStoreNames {
   static const reminderOccurrenceStates = 'reminder_occurrence_states';
   // Presentation-only binary assets. These are deliberately excluded from
   // canonical backup sections and daily records.
+  static const coffeeLab = 'coffee_lab_v1';
   static const baseCampAssets = 'base_camp_assets';
 
   static const legacy = [morningFacts, trainings];
@@ -70,5 +71,5 @@ abstract final class IndexedDbStoreNames {
 
   static const drafts = [activityDrafts, activeTrainingDrafts, baseCampAssets];
 
-  static const all = [...legacy, ...canonical, ...drafts];
+  static const all = [...legacy, ...canonical, ...drafts, coffeeLab];
 }

@@ -17,6 +17,7 @@ import 'widgets/food_manual_card.dart';
 import 'widgets/food_sync_card.dart';
 import 'widgets/food_vfd_back_button.dart';
 import 'food_catalog_page.dart';
+import '../coffee/coffee_lab.dart';
 import '../themes/base_camp/base_camp_facility_entry_page.dart';
 import '../themes/base_camp/base_camp_presentation.dart';
 
@@ -116,6 +117,8 @@ class _FoodPageState extends State<FoodPage> {
             AppSpacing.gapMD,
 
             const FoodSyncCard(),
+            AppSpacing.gapXL,
+            _coffeeEntry(context),
           ],
         ),
       ),
@@ -150,6 +153,25 @@ class _FoodPageState extends State<FoodPage> {
         description: 'ChatGPTから食事記録を取り込みます。',
         child: FoodSyncCard(),
       ),
+      BaseCampFacilityEntryAction(
+        description: 'コーヒーの抽出、豆の管理、テイスティング記録。',
+        child: _coffeeEntry(context),
+      ),
     ],
   );
+
+  Widget _coffeeEntry(BuildContext context) {
+    final controller = CoffeeScope.maybeOf(context);
+    return OperationButton(
+      icon: Icons.coffee_outlined,
+      text: 'COFFEE LAB',
+      onPressed: controller == null
+          ? null
+          : () => Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (_) => CoffeeLabPage(controller: controller),
+              ),
+            ),
+    );
+  }
 }

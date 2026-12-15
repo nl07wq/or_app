@@ -1,4 +1,5 @@
 import '../../../data/indexed_db/indexed_db_store_names.dart';
+import '../../coffee/coffee_repository.dart';
 import '../../activity/models/persisted_activity_record.dart';
 import '../../daily_log_confirmation/models/persisted_daily_log_confirmation_record.dart';
 import '../../daily_aggregate/models/daily_aggregate_v1.dart';
@@ -32,6 +33,7 @@ import 'backup_schema_diagnostics.dart';
 
 abstract final class BackupStoreRegistry {
   static const stores = <String, String>{
+    BackupSections.coffeeLab: IndexedDbStoreNames.coffeeLab,
     BackupSections.status: IndexedDbStoreNames.statusRecords,
     BackupSections.activity: IndexedDbStoreNames.activityRecords,
     BackupSections.food: IndexedDbStoreNames.foodRecords,
@@ -65,6 +67,8 @@ abstract final class BackupStoreRegistry {
 
   static void validateRecord(String section, Map<String, Object?> record) {
     switch (section) {
+      case BackupSections.coffeeLab:
+        CoffeeRepository.validate(record);
       case BackupSections.status:
         PersistedStatusRecord.fromRecord(record);
       case BackupSections.activity:

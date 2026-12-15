@@ -84,7 +84,8 @@ class BackupImportService {
                   (section) =>
                       (section != BackupSections.operationState ||
                           approvedPlan.package.schemaVersion >= 3) &&
-                      (section != BackupSections.customEquipment ||
+                      ((section != BackupSections.customEquipment &&
+                              section != BackupSections.coffeeLab) ||
                           approvedPlan.package.includedSections.contains(
                             section,
                           )),

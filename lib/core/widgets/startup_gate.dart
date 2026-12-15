@@ -25,6 +25,7 @@ typedef StartupBootPresentationBuilder =
 class StartupGate extends StatefulWidget {
   final StartupInitializationService service;
   final Widget child;
+  final Widget? foregroundAccessory;
   final bool showBootSequence;
   final BootSequenceEventListener? onBootEvent;
   final BootStartupTraceListener? onBootTrace;
@@ -35,6 +36,7 @@ class StartupGate extends StatefulWidget {
     super.key,
     required this.service,
     required this.child,
+    this.foregroundAccessory,
     this.showBootSequence = false,
     this.onBootEvent,
     this.onBootTrace,
@@ -270,7 +272,25 @@ class _StartupGateState extends State<StartupGate> {
     animation: FontReadinessService.instance,
     builder: (context, _) {
       final readiness = FontReadinessService.instance;
-      if (readiness.isReady || _allowFontFallback) return widget.child;
+      if (readiness.isReady || _allowFontFallback) {
+        final accessory = widget.foregroundAccessory;
+        if (accessory == null) return widget.child;
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            widget.child,
+            if (!_bootPresentationMounted)
+              Positioned(
+                top: 0,
+                right: 56,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 184),
+                  child: accessory,
+                ),
+              ),
+          ],
+        );
+      }
       if (readiness.state == FontReadinessState.failed) {
         return OrLoadingSurface(
           scope: OrLoadingScope.fullscreen,
