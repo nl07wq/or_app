@@ -21,6 +21,7 @@ import 'package:or_app/features/repositories/app_repository_container.dart';
 import 'package:or_app/features/themes/base_camp/base_camp_presentation.dart';
 import 'package:or_app/features/themes/base_camp/base_camp_retro_terminal.dart';
 import 'package:or_app/features/themes/base_camp/widgets/base_camp_communication_motion.dart';
+import 'package:or_app/features/themes/base_camp/widgets/base_camp_access_key.dart';
 import 'package:or_app/features/training/services/exercise_name_localization.dart';
 
 import '../../repositories/indexed_db/fake_indexed_db_database.dart';
@@ -712,6 +713,95 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  for (final (type, start) in const [
+    (PeriodicReportType.weekly, '2026-08-24'),
+    (PeriodicReportType.monthly, '2026-08-01'),
+    (PeriodicReportType.yearly, '2025-01-01'),
+  ]) {
+    testWidgets('BASE CAMP ${type.name} import keeps dark JSON while editing', (
+      tester,
+    ) async {
+      final fixture = await _install(operationDate: '2026-09-08');
+      final report = _report(type, start);
+      _seedReport(fixture.database, report);
+      if (type == PeriodicReportType.yearly) {
+        _seedReport(
+          fixture.database,
+          _report(PeriodicReportType.monthly, start),
+        );
+      } else {
+        await fixture.container.dailyAggregates.put(
+          _daily(start, weight: 98, steps: 8000, calories: 2100),
+        );
+      }
+      final original = fixture.database.rawRecord(
+        IndexedDbStoreNames.periodicReportRecords,
+        report.id,
+      );
+      await _pump(
+        tester,
+        width: 320,
+        height: 850,
+        child: BaseCampScreenEntry(
+          screen: BaseCampScreen.commandCenter,
+          child: PeriodicReportPage(
+            initialType: type,
+            initialAnchor: DateTime.parse(start),
+          ),
+        ),
+      );
+      final revision = find.byKey(
+        const ValueKey('periodic-report-create-revision'),
+      );
+      final action = find.descendant(
+        of: revision,
+        matching: find.byType(BaseCampAccessKey),
+      );
+      tester.widget<BaseCampAccessKey>(action).onPressed!();
+      await tester.pumpAndSettle();
+      final input = find.byKey(
+        const ValueKey('periodic-report-response-input'),
+      );
+      await tester.ensureVisible(input);
+      await tester.pumpAndSettle();
+      TextField field() => tester.widget<TextField>(input);
+      expect(field().decoration!.labelText, 'PASTE RESPONSE JSON');
+      expect(
+        field().decoration!.floatingLabelBehavior,
+        FloatingLabelBehavior.never,
+      );
+      expect(field().decoration!.fillColor, const Color(0xff030b05));
+      expect(field().controller!.text, isEmpty);
+
+      await tester.tap(input);
+      await tester.pump();
+      final editable = find.descendant(
+        of: input,
+        matching: find.byType(EditableText),
+      );
+      expect(tester.widget<EditableText>(editable).focusNode.hasFocus, isTrue);
+      const payload = '{"text":"長い日本語の分析と English instructions"}';
+      await tester.enterText(input, payload);
+      expect(field().controller!.text, payload);
+      expect(field().decoration!.fillColor, const Color(0xff030b05));
+      await tester.ensureVisible(find.text('VALIDATE'));
+      await tester.tap(find.text('VALIDATE'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('CLEAR'));
+      await tester.tap(find.text('CLEAR'));
+      await tester.pumpAndSettle();
+      expect(field().controller!.text, isEmpty);
+      expect(
+        fixture.database.rawRecord(
+          IndexedDbStoreNames.periodicReportRecords,
+          report.id,
+        ),
+        original,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('import action bar clears transient state but keeps report', (
     tester,

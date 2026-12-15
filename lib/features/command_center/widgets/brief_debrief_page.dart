@@ -29,6 +29,7 @@ import '../../operation_date/models/operation_state.dart';
 import '../../operation_date/models/daily_finalize_result.dart';
 import '../../operation_date/models/operation_local_date.dart';
 import '../../operation_date/services/daily_finalize_coordinator_factory.dart';
+import '../../themes/base_camp/base_camp_presentation.dart';
 import '../../themes/base_camp/base_camp_retro_terminal.dart';
 import '../../themes/base_camp/widgets/base_camp_operation_panel.dart';
 import '../services/daily_estimated_total_burn_service.dart';
@@ -737,7 +738,9 @@ class _DailyDebriefDetailPage extends StatelessWidget {
         title: const Text('DAILY DEBRIEF'),
       ),
       body: ListView(
-        padding: AppSpacing.cardPadding,
+        padding: BaseCampPresentation.isActive(context)
+            ? const EdgeInsets.all(12)
+            : AppSpacing.cardPadding,
         children: [_DailyDebriefDetail(record: record)],
       ),
     ),
@@ -822,7 +825,7 @@ class _DailyDebriefDetail extends StatelessWidget {
             children: [
               _DailyDebriefHeader(record: record),
               for (var index = 0; index < sections.length; index++) ...[
-                const SizedBox(height: 24),
+                SizedBox(height: _reportCrt(context) ? 10 : 24),
                 sections[index],
               ],
             ],
@@ -851,17 +854,25 @@ class _DailyDebriefHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final outcome = record.analysis.commanderIntentEvaluation?.outcome;
+    if (_reportCrt(context)) {
+      return _ReportInstrument(
+        title: 'DAILY DEBRIEF',
+        identity: dailyDebriefPresentationIdentity(
+          record.localDate,
+          record.revision,
+        ),
+        status: outcome == null
+            ? null
+            : _CommanderIntentOutcomeIndicator(
+                outcome: outcome,
+                keyPrefix: 'daily-debrief-header-outcome',
+              ),
+      );
+    }
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: BaseCampTerminalPaletteScope.maybeOf(context) != null
-            ? BaseCampInstrumentLcd.foregroundFor(
-                context,
-              ).withValues(alpha: .06)
-            : Theme.of(context).colorScheme.surfaceContainerHighest,
-        border: BaseCampTerminalPaletteScope.maybeOf(context) != null
-            ? Border.all(color: consoleDivider)
-            : null,
+        color: Theme.of(context).colorScheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(16),
       ),
       child: Row(
@@ -1054,9 +1065,11 @@ class _DebriefBulletList extends StatelessWidget {
             children: [
               Text(
                 '•',
-                style: Theme.of(
-                  context,
-                ).textTheme.bodyLarge?.copyWith(color: color),
+                style: _reportCrt(context)
+                    ? _reportBody
+                    : Theme.of(
+                        context,
+                      ).textTheme.bodyLarge?.copyWith(color: color),
               ),
               const SizedBox(width: 10),
               Expanded(child: _ReadableText(values[index], color: color)),
@@ -1134,10 +1147,12 @@ class _DebriefPanel extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final baseCamp = BaseCampTerminalPaletteScope.maybeOf(context) != null;
     final panel = Container(
-      padding: padding,
+      padding: baseCamp ? const EdgeInsets.all(8) : padding,
       decoration: BoxDecoration(
         color: baseCamp
-            ? consolePanel
+            ? (tone == _DebriefPanelTone.primary
+                  ? const Color(0xff102218)
+                  : const Color(0xff06140a))
             : switch (tone) {
                 _DebriefPanelTone.primary => colors.primaryContainer,
                 _DebriefPanelTone.secondary =>
@@ -1145,8 +1160,8 @@ class _DebriefPanel extends StatelessWidget {
                 _DebriefPanelTone.neutral => colors.surfaceContainerLow,
                 _DebriefPanelTone.subtle => colors.surfaceContainerHighest,
               },
-        border: baseCamp ? Border.all(color: consoleDivider) : null,
-        borderRadius: BorderRadius.circular(14),
+        border: baseCamp ? Border.all(color: _reportDivider) : null,
+        borderRadius: BorderRadius.circular(baseCamp ? 3 : 14),
       ),
       child: child,
     );
@@ -1174,11 +1189,13 @@ class _DebriefSubsectionLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Text(
     text,
-    style: Theme.of(context).textTheme.labelLarge?.copyWith(
-      color: color,
-      fontWeight: FontWeight.w800,
-      letterSpacing: 0.7,
-    ),
+    style: _reportCrt(context)
+        ? _reportMeta
+        : Theme.of(context).textTheme.labelLarge?.copyWith(
+            color: color,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.7,
+          ),
   );
 }
 
@@ -1232,7 +1249,11 @@ class _MorningBriefCard extends StatelessWidget {
                 record: record,
                 revision: revisionOverride ?? record.revision,
               ),
-              const SizedBox(height: 28),
+              if (_reportCrt(context)) ...[
+                const SizedBox(height: 8),
+                _CommanderIntentBlock(text: record.commanderIntent),
+              ],
+              SizedBox(height: _reportCrt(context) ? 10 : 28),
               if (analysis == null)
                 _BriefSection(
                   icon: Icons.analytics_outlined,
@@ -1246,7 +1267,7 @@ class _MorningBriefCard extends StatelessWidget {
                 status: record.operationStatus,
                 reason: analysis?.overall,
               ),
-              const SizedBox(height: 24),
+              SizedBox(height: _reportCrt(context) ? 10 : 24),
               if (record.operatingPolicy != null)
                 _BriefSection(
                   icon: Icons.route_outlined,
@@ -1271,8 +1292,9 @@ class _MorningBriefCard extends StatelessWidget {
               else
                 _StrategicResourceSection(decision: decision),
               const SizedBox(height: 8),
-              _CommanderIntentBlock(text: record.commanderIntent),
-              const SizedBox(height: 24),
+              if (!_reportCrt(context))
+                _CommanderIntentBlock(text: record.commanderIntent),
+              SizedBox(height: _reportCrt(context) ? 10 : 24),
               _TodayActions(actions: record.actions),
               if (showRevisionHistory &&
                   record.previousRevisions.isNotEmpty) ...[
@@ -1294,6 +1316,101 @@ class _MorningBriefCard extends StatelessWidget {
   }
 }
 
+bool _reportCrt(BuildContext context) =>
+    BaseCampTerminalPaletteScope.maybeOf(context) != null;
+
+final _reportBody = consoleBody.copyWith(
+  color: const Color(0xffb6e6aa),
+  fontSize: 14,
+  height: 1.6,
+);
+const _reportHeading = TextStyle(
+  color: Color(0xffa9d78d),
+  fontFamily: 'PressStart2P',
+  fontSize: 11,
+  height: 1.55,
+  fontFamilyFallback: ['MPlus1Code'],
+);
+final _reportMeta = _reportBody.copyWith(
+  color: const Color(0xff92b184),
+  fontSize: 11,
+  height: 1.35,
+);
+const _reportPeak = Color(0xffb6ffa1);
+const _reportDivider = Color(0xff2e5033);
+
+BoxDecoration _reportBox(Color face, Color border, {double radius = 3}) =>
+    BoxDecoration(
+      color: face,
+      border: Border.all(color: border),
+      borderRadius: BorderRadius.circular(radius),
+    );
+
+BoxDecoration get _reportHousing =>
+    _reportBox(const Color(0xff515a45), const Color(0xff929c7f), radius: 4);
+BoxDecoration get _reportScreen =>
+    _reportBox(const Color(0xff06140a), const Color(0xff6b8056));
+BoxDecoration get _reportLcd =>
+    _reportBox(const Color(0xff263e28), const Color(0xff4f7448));
+
+class _ReportInstrument extends StatelessWidget {
+  const _ReportInstrument({
+    required this.title,
+    required this.identity,
+    this.status,
+  });
+
+  final String title;
+  final String identity;
+  final Widget? status;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    key: const ValueKey('report-date-status-instrument'),
+    constraints: const BoxConstraints(minHeight: 75),
+    padding: const EdgeInsets.all(8),
+    decoration: _reportHousing,
+    child: Row(
+      children: [
+        Expanded(
+          flex: 61,
+          child: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: _reportLcd,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: _reportHeading.copyWith(
+                    color: const Color(0xffd0dcbd),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  identity,
+                  style: _reportMeta.copyWith(color: const Color(0xffc5efa8)),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (status != null) ...[
+          const SizedBox(width: 6),
+          Expanded(
+            flex: 39,
+            child: Container(
+              padding: const EdgeInsets.all(6),
+              decoration: _reportLcd,
+              child: status,
+            ),
+          ),
+        ],
+      ],
+    ),
+  );
+}
+
 class _BriefReportSurface extends StatelessWidget {
   const _BriefReportSurface({required this.child});
 
@@ -1305,8 +1422,8 @@ class _BriefReportSurface extends StatelessWidget {
       return Container(
         key: const ValueKey('command-center-brief-instrument-chassis'),
         padding: const EdgeInsets.all(10),
-        decoration: consoleRecess,
-        child: DefaultTextStyle.merge(style: consoleBody, child: child),
+        decoration: _reportScreen,
+        child: DefaultTextStyle.merge(style: _reportBody, child: child),
       );
     }
     return DashboardGlassCard(child: child);
@@ -1320,68 +1437,73 @@ class _BriefHeader extends StatelessWidget {
   final int revision;
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(20),
-    decoration: BoxDecoration(
-      color: BaseCampTerminalPaletteScope.maybeOf(context) != null
-          ? consolePanel
-          : Theme.of(context).colorScheme.surfaceContainerHighest,
-      border: BaseCampTerminalPaletteScope.maybeOf(context) != null
-          ? Border.all(color: BaseCampInstrumentLcd.secondaryFor(context))
-          : null,
-      borderRadius: BorderRadius.circular(16),
-    ),
-    child: LayoutBuilder(
-      builder: (context, constraints) {
-        final title = Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.light_mode_outlined,
-              color: Theme.of(context).colorScheme.primary,
-            ),
-            const SizedBox(width: 10),
-            Flexible(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+  Widget build(BuildContext context) => _reportCrt(context)
+      ? _ReportInstrument(
+          title: 'DAILY BRIEF',
+          identity: dailyBriefPresentationIdentity(record.localDate, revision),
+          status: _OperationStatusLamp(status: record.operationStatus),
+        )
+      : Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final title = Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    'DAILY BRIEF',
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1.1,
+                  Icon(
+                    Icons.light_mode_outlined,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'DAILY BRIEF',
+                          style: Theme.of(context).textTheme.titleLarge
+                              ?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 1.1,
+                              ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          dailyBriefPresentationIdentity(
+                            record.localDate,
+                            revision,
+                          ),
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    dailyBriefPresentationIdentity(record.localDate, revision),
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
                 ],
-              ),
-            ),
-          ],
+              );
+              if (constraints.maxWidth < 430) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    title,
+                    const SizedBox(height: 16),
+                    _OperationStatusLamp(status: record.operationStatus),
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: title),
+                  const SizedBox(width: 16),
+                  _OperationStatusLamp(status: record.operationStatus),
+                ],
+              );
+            },
+          ),
         );
-        if (constraints.maxWidth < 430) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              title,
-              const SizedBox(height: 16),
-              _OperationStatusLamp(status: record.operationStatus),
-            ],
-          );
-        }
-        return Row(
-          children: [
-            Expanded(child: title),
-            const SizedBox(width: 16),
-            _OperationStatusLamp(status: record.operationStatus),
-          ],
-        );
-      },
-    ),
-  );
 }
 
 class _MorningBriefRevisionHistory extends StatelessWidget {
@@ -1423,7 +1545,9 @@ class _MorningBriefRevisionHistory extends StatelessWidget {
                     ),
                   ),
                   body: ListView(
-                    padding: AppSpacing.cardPadding,
+                    padding: BaseCampPresentation.isActive(context)
+                        ? const EdgeInsets.all(12)
+                        : AppSpacing.cardPadding,
                     children: [
                       _MorningBriefCard(
                         record: revision.record,
@@ -1482,8 +1606,16 @@ class _SituationAnalysisSection extends StatelessWidget {
           analysis.workDisplay,
           analysis.work,
         ),
-        showDivider: false,
+        showDivider: _reportCrt(context),
       ),
+      if (_reportCrt(context))
+        _AnalysisBlock(
+          icon: Icons.history,
+          title: 'CARRYOVER',
+          body: analysis.carryover,
+          display: null,
+          showDivider: false,
+        ),
     ],
   );
 }
@@ -1510,11 +1642,17 @@ class _AnalysisBlock extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     children: [
       Padding(
-        padding: const EdgeInsets.symmetric(vertical: 14),
+        padding: EdgeInsets.symmetric(vertical: _reportCrt(context) ? 8 : 14),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, size: 22, color: Theme.of(context).colorScheme.primary),
+            Icon(
+              icon,
+              size: 22,
+              color: _reportCrt(context)
+                  ? const Color(0xffa9d78d)
+                  : Theme.of(context).colorScheme.primary,
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -1522,10 +1660,12 @@ class _AnalysisBlock extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.7,
-                    ),
+                    style: _reportCrt(context)
+                        ? _reportHeading
+                        : Theme.of(context).textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.7,
+                          ),
                   ),
                   const SizedBox(height: 8),
                   if (display == null)
@@ -1541,7 +1681,8 @@ class _AnalysisBlock extends StatelessWidget {
           ],
         ),
       ),
-      if (showDivider) const Divider(height: 1),
+      if (showDivider)
+        Divider(height: 1, color: _reportCrt(context) ? _reportDivider : null),
     ],
   );
 }
@@ -1559,11 +1700,23 @@ class _StructuredAnalysisText extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      _ReadableText(
-        bodyMeasurementDisplay
-            ? formatMorningBriefBodyDisplay(display.primaryText)
-            : display.primaryText,
-      ),
+      if (_reportCrt(context))
+        Container(
+          padding: const EdgeInsets.all(7),
+          decoration: _reportLcd,
+          child: Text(
+            bodyMeasurementDisplay
+                ? formatMorningBriefBodyDisplay(display.primaryText)
+                : display.primaryText,
+            style: _reportBody.copyWith(color: const Color(0xffc5efa8)),
+          ),
+        )
+      else
+        _ReadableText(
+          bodyMeasurementDisplay
+              ? formatMorningBriefBodyDisplay(display.primaryText)
+              : display.primaryText,
+        ),
       if (display.supportingText != null) ...[
         const SizedBox(height: 8),
         _ReadableText(display.supportingText!, supporting: true),
@@ -1588,15 +1741,17 @@ class _BriefSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     margin: const EdgeInsets.only(bottom: 16),
-    padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(
-      color: emphasized
-          ? Theme.of(
-              context,
-            ).colorScheme.secondaryContainer.withValues(alpha: 0.55)
-          : Theme.of(context).colorScheme.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(14),
-    ),
+    padding: EdgeInsets.all(_reportCrt(context) ? 8 : 16),
+    decoration: _reportCrt(context)
+        ? _reportBox(const Color(0xff102218), _reportDivider)
+        : BoxDecoration(
+            color: emphasized
+                ? Theme.of(
+                    context,
+                  ).colorScheme.secondaryContainer.withValues(alpha: 0.55)
+                : Theme.of(context).colorScheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(14),
+          ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1624,18 +1779,22 @@ class _BriefSectionTitle extends StatelessWidget {
     children: [
       Icon(
         icon,
-        size: 22,
-        color: color ?? Theme.of(context).colorScheme.primary,
+        size: _reportCrt(context) ? 14 : 22,
+        color: _reportCrt(context)
+            ? const Color(0xffa9d78d)
+            : color ?? Theme.of(context).colorScheme.primary,
       ),
       const SizedBox(width: 10),
       Expanded(
         child: Text(
           title,
-          style: Theme.of(context).textTheme.titleMedium?.copyWith(
-            color: color,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 0.8,
-          ),
+          style: _reportCrt(context)
+              ? _reportHeading
+              : Theme.of(context).textTheme.titleMedium?.copyWith(
+                  color: color,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.8,
+                ),
         ),
       ),
     ],
@@ -1657,6 +1816,9 @@ class _ReadableText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (_reportCrt(context)) {
+      return Text(text, style: _reportBody);
+    }
     final paragraphs = _visualParagraphs(
       ReportHumanPresentation.analysisText(text),
     );
@@ -1671,10 +1833,7 @@ class _ReadableText extends StatelessWidget {
                         ? Theme.of(context).textTheme.bodyMedium
                         : Theme.of(context).textTheme.bodyLarge)
                     ?.copyWith(
-                      color:
-                          BaseCampTerminalPaletteScope.maybeOf(context) != null
-                          ? BaseCampInstrumentLcd.foregroundFor(context)
-                          : color,
+                      color: color,
                       height: 1.65,
                       fontSize: emphasized ? 17 : null,
                       fontWeight: emphasized ? FontWeight.w600 : null,
@@ -1684,12 +1843,7 @@ class _ReadableText extends StatelessWidget {
         ],
       ],
     );
-    if (BaseCampTerminalPaletteScope.maybeOf(context) == null) return content;
-    return BaseCampInstrumentLcd(
-      preserveGeometry: true,
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
-      child: content,
-    );
+    return content;
   }
 }
 
@@ -1720,26 +1874,37 @@ class _OperationStatusSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(
-      border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-      borderRadius: BorderRadius.circular(14),
-    ),
+    padding: EdgeInsets.all(_reportCrt(context) ? 8 : 16),
+    decoration: _reportCrt(context)
+        ? _reportBox(const Color(0xff102218), _reportDivider)
+        : BoxDecoration(
+            border: Border.all(
+              color: Theme.of(context).colorScheme.outlineVariant,
+            ),
+            borderRadius: BorderRadius.circular(14),
+          ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           'OPERATION STATUS',
-          style: Theme.of(context).textTheme.labelLarge?.copyWith(
-            fontWeight: FontWeight.w800,
-            letterSpacing: 0.8,
-          ),
+          style: _reportCrt(context)
+              ? _reportHeading
+              : Theme.of(context).textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.8,
+                ),
         ),
         const SizedBox(height: 10),
         _OperationStatusLamp(status: status, prominent: true),
         if (reason != null) ...[
           const SizedBox(height: 14),
-          Text('判定理由', style: Theme.of(context).textTheme.labelMedium),
+          Text(
+            '判定理由',
+            style: _reportCrt(context)
+                ? _reportMeta
+                : Theme.of(context).textTheme.labelMedium,
+          ),
           const SizedBox(height: 4),
           _ReadableText(reason!),
         ],
@@ -1775,28 +1940,58 @@ class _ColoredStatusLamp extends StatelessWidget {
     required this.color,
     required this.label,
     this.prominent = false,
+    this.lampKey,
   });
 
+  final Key? lampKey;
   final Color color;
   final String label;
   final bool prominent;
 
   @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      StatusLamp(color: color, size: prominent ? 20 : 18),
-      const SizedBox(width: 9),
-      Text(
-        label,
-        style: Theme.of(context).textTheme.titleMedium?.copyWith(
-          fontSize: prominent ? 19 : 18,
-          fontWeight: FontWeight.w800,
-          letterSpacing: 0.8,
-        ),
-      ),
-    ],
-  );
+  Widget build(BuildContext context) => _reportCrt(context)
+      ? Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              key: lampKey,
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                color: color,
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(color: color.withValues(alpha: .35), blurRadius: 4),
+                ],
+              ),
+            ),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                label,
+                style: _reportHeading.copyWith(
+                  color: _reportPeak,
+                  fontSize: prominent ? 10 : 9,
+                ),
+              ),
+            ),
+          ],
+        )
+      : Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            StatusLamp(color: color, size: prominent ? 20 : 18),
+            const SizedBox(width: 9),
+            Text(
+              label,
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                fontSize: prominent ? 19 : 18,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.8,
+              ),
+            ),
+          ],
+        );
 }
 
 class _StrategicResourceSection extends StatelessWidget {
@@ -1807,11 +2002,13 @@ class _StrategicResourceSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     margin: const EdgeInsets.only(bottom: 16),
-    padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(14),
-    ),
+    padding: EdgeInsets.all(_reportCrt(context) ? 8 : 16),
+    decoration: _reportCrt(context)
+        ? _reportBox(const Color(0xff102218), _reportDivider)
+        : BoxDecoration(
+            color: Theme.of(context).colorScheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(14),
+          ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1854,10 +2051,12 @@ class _DecisionField extends StatelessWidget {
       children: [
         Text(
           label,
-          style: Theme.of(context).textTheme.labelLarge?.copyWith(
-            color: Theme.of(context).colorScheme.primary,
-            fontWeight: FontWeight.w700,
-          ),
+          style: _reportCrt(context)
+              ? _reportMeta
+              : Theme.of(context).textTheme.labelLarge?.copyWith(
+                  color: Theme.of(context).colorScheme.primary,
+                  fontWeight: FontWeight.w700,
+                ),
         ),
         const SizedBox(height: 5),
         _ReadableText(value, emphasized: prominent),
@@ -1872,41 +2071,64 @@ class _CommanderIntentBlock extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => Container(
-    width: double.infinity,
-    padding: const EdgeInsets.all(20),
-    decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.primaryContainer,
-      borderRadius: BorderRadius.circular(12),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Icon(
-              Icons.flag_outlined,
-              size: 24,
-              color: Theme.of(context).colorScheme.onPrimaryContainer,
+  Widget build(BuildContext context) => _reportCrt(context)
+      ? Container(
+          padding: const EdgeInsets.all(8),
+          decoration: _reportHousing,
+          child: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: _reportBox(
+              const Color(0xff0a1c0d),
+              const Color(0xff91ae6d),
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                'COMMANDER INTENT',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  color: Theme.of(context).colorScheme.onPrimaryContainer,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.8,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('COMMANDER INTENT', style: _reportHeading),
+                const SizedBox(height: 6),
+                Text(
+                  text,
+                  style: _reportBody.copyWith(color: const Color(0xffd0ffb5)),
                 ),
-              ),
+              ],
             ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        _ReadableText(text, emphasized: true),
-      ],
-    ),
-  );
+          ),
+        )
+      : Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.primaryContainer,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.flag_outlined,
+                    size: 24,
+                    color: Theme.of(context).colorScheme.onPrimaryContainer,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'COMMANDER INTENT',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        color: Theme.of(context).colorScheme.onPrimaryContainer,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              _ReadableText(text, emphasized: true),
+            ],
+          ),
+        );
 }
 
 class _PriorityChip extends StatelessWidget {
@@ -1949,44 +2171,113 @@ class _TodayActions extends StatelessWidget {
       ),
       const SizedBox(height: 12),
       for (var index = 0; index < actions.length; index++)
-        Container(
-          margin: const EdgeInsets.only(bottom: 10),
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            border: Border.all(
-              color: Theme.of(context).colorScheme.outlineVariant,
+        if (_reportCrt(context))
+          _ReportActionRow(action: actions[index], number: index + 1)
+        else
+          Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              border: Border.all(
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
+              borderRadius: BorderRadius.circular(12),
             ),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  CircleAvatar(
-                    radius: 13,
-                    backgroundColor: Theme.of(
-                      context,
-                    ).colorScheme.primaryContainer,
-                    child: Text(
-                      '${index + 1}',
-                      style: Theme.of(context).textTheme.labelMedium,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    CircleAvatar(
+                      radius: 13,
+                      backgroundColor: Theme.of(
+                        context,
+                      ).colorScheme.primaryContainer,
+                      child: Text(
+                        '${index + 1}',
+                        style: Theme.of(context).textTheme.labelMedium,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(child: _ReadableText(actions[index].text)),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Padding(
-                padding: const EdgeInsets.only(left: 38),
-                child: _PriorityChip(priority: actions[index].priority),
-              ),
-            ],
+                    const SizedBox(width: 12),
+                    Expanded(child: _ReadableText(actions[index].text)),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Padding(
+                  padding: const EdgeInsets.only(left: 38),
+                  child: _PriorityChip(priority: actions[index].priority),
+                ),
+              ],
+            ),
           ),
-        ),
     ],
+  );
+}
+
+class _ReportActionRow extends StatelessWidget {
+  const _ReportActionRow({required this.action, required this.number});
+  final MorningBriefAction action;
+  final int number;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = switch (action.priority.toLowerCase()) {
+      'high' || 'critical' => const Color(0xffff7665),
+      'medium' => const Color(0xffe2b959),
+      'low' => const Color(0xffa9d78d),
+      _ => const Color(0xffa5af9d),
+    };
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: _ReportStripe(
+        color: color,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: 12,
+              runSpacing: 4,
+              children: [
+                Text(
+                  '$number',
+                  style: _reportHeading.copyWith(color: _reportPeak),
+                ),
+                Text(
+                  action.priority.toUpperCase(),
+                  style: _reportMeta.copyWith(color: color),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(action.text, style: _reportBody),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ReportStripe extends StatelessWidget {
+  const _ReportStripe({required this.color, required this.child});
+  final Color? color;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    decoration: _reportBox(const Color(0xff07150b), const Color(0xff56764c)),
+    child: Stack(
+      children: [
+        Positioned(
+          left: 0,
+          top: 2,
+          bottom: 2,
+          width: 4,
+          child: ColoredBox(color: color ?? _reportDivider),
+        ),
+        Padding(padding: const EdgeInsets.fromLTRB(12, 7, 8, 7), child: child),
+      ],
+    ),
   );
 }
 
@@ -2017,13 +2308,18 @@ class _MorningBriefHistory extends StatelessWidget {
                   ),
                   date: records[index].localDate,
                   preview: records[index].commanderIntent,
+                  statusLabel: records[index].operationStatus.stableId
+                      .toUpperCase(),
                   indicatorColor: _morningBriefBackNumberColor(
                     records[index].operationStatus,
                   ),
                   onTap: () => _openMorningBriefDetail(context, records[index]),
                 ),
                 if (index != records.take(_backNumberPreviewLimit).length - 1)
-                  const Divider(),
+                  if (_reportCrt(context))
+                    const SizedBox(height: 6)
+                  else
+                    const Divider(),
               ],
             ],
           ),
@@ -2047,7 +2343,11 @@ class _DailyDebriefHistory extends StatelessWidget {
             ),
             historical: records[index],
           ),
-          if (index != records.length - 1) const Divider(),
+          if (index != records.length - 1)
+            if (_reportCrt(context))
+              const SizedBox(height: 6)
+            else
+              const Divider(),
         ],
       ],
     ),
@@ -2069,6 +2369,12 @@ class _DailyDebriefBackNumberRow extends StatelessWidget {
     return _BackNumberRow(
       date: historical.record.localDate,
       preview: preview == null || preview.isEmpty ? null : preview,
+      statusLabel: evaluation == null
+          ? null
+          : _commanderIntentOutcomePresentation(
+              context,
+              evaluation.outcome,
+            ).label,
       indicatorColor: evaluation == null
           ? null
           : _commanderIntentOutcomePresentation(
@@ -2086,12 +2392,14 @@ class _BackNumberRow extends StatelessWidget {
     required this.date,
     required this.preview,
     required this.indicatorColor,
+    this.statusLabel,
     required this.onTap,
   });
 
   final String date;
   final String? preview;
   final Color? indicatorColor;
+  final String? statusLabel;
   final VoidCallback onTap;
 
   @override
@@ -2099,16 +2407,75 @@ class _BackNumberRow extends StatelessWidget {
     role: ActionableFeedbackRole.silent,
     child: Material(
       color: Colors.transparent,
-      child: ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: _BackNumberLeading(indicatorColor: indicatorColor),
-        title: Text(date),
-        subtitle: preview == null
-            ? null
-            : Text(preview!, maxLines: 2, overflow: TextOverflow.ellipsis),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: onTap,
-      ),
+      child: _reportCrt(context)
+          ? InkWell(
+              onTap: onTap,
+              child: _ReportStripe(
+                color: indicatorColor,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 34),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 3,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  date,
+                                  style: _reportMeta.copyWith(
+                                    color: const Color(0xffc6f6ab),
+                                    fontSize: 13,
+                                  ),
+                                ),
+                                if (indicatorColor != null &&
+                                    statusLabel != null)
+                                  _ColoredStatusLamp(
+                                    color: indicatorColor!,
+                                    lampKey: const ValueKey(
+                                      'back-number-outcome-dot',
+                                    ),
+                                    label: statusLabel!,
+                                  ),
+                              ],
+                            ),
+                            if (preview != null)
+                              Text(
+                                preview!,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: _reportBody.copyWith(
+                                  color: const Color(0xffa8cda0),
+                                  fontSize: 12,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right, color: _reportPeak),
+                    ],
+                  ),
+                ),
+              ),
+            )
+          : ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: _BackNumberLeading(indicatorColor: indicatorColor),
+              title: Text(date),
+              subtitle: preview == null
+                  ? null
+                  : Text(
+                      preview!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: onTap,
+            ),
     ),
   );
 }
@@ -2226,7 +2593,9 @@ class _MorningBriefDetailPage extends StatelessWidget {
         title: const Text('DAILY BRIEF'),
       ),
       body: ListView(
-        padding: AppSpacing.cardPadding,
+        padding: BaseCampPresentation.isActive(context)
+            ? const EdgeInsets.all(12)
+            : AppSpacing.cardPadding,
         children: [_MorningBriefCard(record: record)],
       ),
     ),
@@ -2250,37 +2619,53 @@ class _MorningBriefArchivePage extends StatelessWidget {
       body: ListView.separated(
         padding: AppSpacing.cardPadding,
         itemCount: records.length,
-        separatorBuilder: (_, _) => AppSpacing.gapXS,
-        itemBuilder: (context, index) => _BackNumberSurface(
-          standardCard: false,
-          child: ActionableFeedbackRegion(
-            role: ActionableFeedbackRole.silent,
-            child: Material(
-              color: Colors.transparent,
-              child: ListTile(
+        separatorBuilder: (context, _) =>
+            _reportCrt(context) ? const SizedBox(height: 6) : AppSpacing.gapXS,
+        itemBuilder: (context, index) => _reportCrt(context)
+            ? _BackNumberRow(
                 key: ValueKey(
                   'all-morning-brief-back-number-${records[index].localDate}',
                 ),
-                leading: _BackNumberLeading(
-                  indicatorColor: _morningBriefBackNumberColor(
-                    records[index].operationStatus,
+                date: records[index].localDate,
+                preview: records[index].commanderIntent,
+                indicatorColor: _morningBriefBackNumberColor(
+                  records[index].operationStatus,
+                ),
+                statusLabel: records[index].operationStatus.stableId
+                    .toUpperCase(),
+                onTap: () => _openMorningBriefDetail(context, records[index]),
+              )
+            : _BackNumberSurface(
+                standardCard: false,
+                child: ActionableFeedbackRegion(
+                  role: ActionableFeedbackRole.silent,
+                  child: Material(
+                    color: Colors.transparent,
+                    child: ListTile(
+                      key: ValueKey(
+                        'all-morning-brief-back-number-${records[index].localDate}',
+                      ),
+                      leading: _BackNumberLeading(
+                        indicatorColor: _morningBriefBackNumberColor(
+                          records[index].operationStatus,
+                        ),
+                      ),
+                      title: Text(
+                        records[index].localDate,
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      subtitle: Text(
+                        records[index].commanderIntent,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () =>
+                          _openMorningBriefDetail(context, records[index]),
+                    ),
                   ),
                 ),
-                title: Text(
-                  records[index].localDate,
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                subtitle: Text(
-                  records[index].commanderIntent,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _openMorningBriefDetail(context, records[index]),
               ),
-            ),
-          ),
-        ),
       ),
     ),
   );
@@ -2304,7 +2689,8 @@ class _DailyDebriefArchivePage extends StatelessWidget {
       body: ListView.separated(
         padding: AppSpacing.cardPadding,
         itemCount: records.length,
-        separatorBuilder: (_, _) => AppSpacing.gapXS,
+        separatorBuilder: (context, _) =>
+            _reportCrt(context) ? const SizedBox(height: 6) : AppSpacing.gapXS,
         itemBuilder: (context, index) => _BackNumberSurface(
           standardCard: false,
           child: _DailyDebriefBackNumberRow(
@@ -2357,10 +2743,15 @@ class _BackNumberSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (BaseCampTerminalPaletteScope.maybeOf(context) != null) {
-      return Container(
-        decoration: consoleRecess,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        child: DefaultTextStyle.merge(style: consoleBody, child: child),
+      return DefaultTextStyle.merge(
+        style: _reportBody,
+        child: child is Row
+            ? Container(
+                padding: const EdgeInsets.all(8),
+                decoration: _reportScreen,
+                child: child,
+              )
+            : child,
       );
     }
     return standardCard ? DashboardGlassCard(child: child) : child;

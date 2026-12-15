@@ -298,6 +298,7 @@ class _PeriodicReportPanelState extends State<PeriodicReportPanel> {
         return const Center(child: CircularProgressIndicator());
       }
       final data = snapshot.requireData;
+      final crt = BaseCampTerminalPaletteScope.maybeOf(context) != null;
       final selectedRecord = data.reports
           .where((value) => value.id == data.selected.id)
           .firstOrNull;
@@ -352,10 +353,30 @@ class _PeriodicReportPanelState extends State<PeriodicReportPanel> {
                         controller: _responseController,
                         minLines: 5,
                         maxLines: 12,
-                        decoration: const InputDecoration(
-                          labelText: 'CHATGPT RESPONSE JSON',
-                          border: OutlineInputBorder(),
-                        ),
+                        style: crt ? consoleBody.copyWith(fontSize: 13) : null,
+                        cursorColor: crt ? consoleGreen : null,
+                        decoration: crt
+                            ? const InputDecoration(
+                                labelText: 'PASTE RESPONSE JSON',
+                                floatingLabelBehavior:
+                                    FloatingLabelBehavior.never,
+                                labelStyle: TextStyle(color: Color(0xffa2c5a0)),
+                                hintText: 'Strict JSON response only',
+                                hintStyle: TextStyle(color: Color(0xffa2c5a0)),
+                                filled: true,
+                                fillColor: Color(0xff030b05),
+                                border: OutlineInputBorder(),
+                                enabledBorder: OutlineInputBorder(
+                                  borderSide: BorderSide(color: consoleDivider),
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderSide: BorderSide(color: consoleGreen),
+                                ),
+                              )
+                            : const InputDecoration(
+                                labelText: 'CHATGPT RESPONSE JSON',
+                                border: OutlineInputBorder(),
+                              ),
                       ).inputFeedback(),
                       AppSpacing.gapMD,
                       _PeriodicResponseActionBar(
@@ -389,7 +410,9 @@ class _PeriodicReportPanelState extends State<PeriodicReportPanel> {
                     _message!,
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      color: Theme.of(context).colorScheme.primary,
+                      color: crt
+                          ? consolePeak
+                          : Theme.of(context).colorScheme.primary,
                     ),
                   ),
                 ),
