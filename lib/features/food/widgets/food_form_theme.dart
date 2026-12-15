@@ -138,6 +138,23 @@ class FoodCategoryDropdown<T> extends StatelessWidget {
       isExpanded: true,
       decoration: const InputDecoration(labelText: 'CATEGORY'),
       style: selectedStyle,
+      selectedItemBuilder: isFoodSupply(context)
+          ? (_) => [
+              for (final item in values)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                      labelFor(item),
+                      maxLines: 1,
+                      style: selectedStyle,
+                    ),
+                  ),
+                ),
+            ]
+          : null,
       items: values
           .map(
             (item) => DropdownMenuItem<T>(

@@ -78,19 +78,27 @@ class FoodQuantityUnitField<T> extends StatelessWidget {
                     vertical: 9,
                   ),
                 ),
-                hint: Text(valueLabel, style: const TextStyle(fontSize: 10)),
+                hint: Text(
+                  valueLabel,
+                  style: const TextStyle(fontSize: 10),
+                  softWrap: false,
+                ),
                 icon: const Icon(Icons.arrow_drop_down, size: 12),
-                selectedItemBuilder: (context) => [
-                  for (final item in items)
-                    Align(
+                selectedItemBuilder: (_) => List<Widget>.generate(
+                  items.length,
+                  (_) => Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
                       alignment: AlignmentDirectional.centerStart,
                       child: Text(
-                        item.value == value ? valueLabel : '',
-                        style: const TextStyle(fontSize: 10),
+                        valueLabel,
+                        style: const TextStyle(fontSize: 11),
                         softWrap: false,
                       ),
                     ),
-                ],
+                  ),
+                ),
                 items: items,
                 onChanged: onUnitChanged,
               ),
