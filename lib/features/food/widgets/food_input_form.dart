@@ -207,7 +207,7 @@ class _FoodInputFormState extends State<FoodInputForm> {
   _DatabaseFoodSelection? _pendingDatabaseSelection;
   FoodRecipeDefinition? _pendingRecipeSource;
   String? _expandedMealId;
-  Future<FoodMealMasterExpansion>? _expandedMealPreview;
+  final _mealPreviews = <String, Future<FoodMealMasterExpansion>>{};
   List<_RecipeIngredientDraft> _pendingRecipeIngredients = const [];
   _RecipeAdjustmentMode _recipeAdjustmentMode =
       _RecipeAdjustmentMode.recipeQuantity;
@@ -1907,7 +1907,10 @@ class _FoodInputFormState extends State<FoodInputForm> {
     GlobalTouchRipple.previewFeedback(TouchFeedbackSound.cursor);
     setState(() {
       _inputMode = mode;
-      if (mode == _FoodEntryInputMode.databaseMeal) _mealDiscoveryFuture = null;
+      if (mode == _FoodEntryInputMode.databaseMeal) {
+        _mealDiscoveryFuture = null;
+        _mealPreviews.clear();
+      }
       inputError = null;
     });
   }
@@ -2525,29 +2528,24 @@ class _FoodInputFormState extends State<FoodInputForm> {
             const Text('MEAL NOT FOUND')
           else
             for (final meal in visible) ...[
-              _catalogResult(
-                context,
-                tile: ListTile(
-                  key: ValueKey('food-entry-inline-meal-${meal.mealMasterId}'),
-                  leading: const Icon(Icons.view_list_outlined),
-                  title: Text(meal.name),
-                  subtitle: Text('${meal.components.length} ITEMS'),
-                  trailing: Icon(
-                    isFoodSupply(context)
-                        ? _expandedMealId == meal.mealMasterId
-                              ? Icons.expand_less
-                              : Icons.chevron_right
-                        : Icons.add_circle_outline,
+              if (isFoodSupply(context))
+                _supplyMealCard(meal)
+              else
+                _catalogResult(
+                  context,
+                  tile: ListTile(
+                    key: ValueKey(
+                      'food-entry-inline-meal-${meal.mealMasterId}',
+                    ),
+                    leading: const Icon(Icons.view_list_outlined),
+                    title: Text(meal.name),
+                    subtitle: Text('${meal.components.length} ITEMS'),
+                    trailing: const Icon(Icons.add_circle_outline),
+                    onTap: _addingDatabaseItem
+                        ? null
+                        : () => _addMealDirect(meal),
                   ),
-                  onTap: _addingDatabaseItem
-                      ? null
-                      : isFoodSupply(context)
-                      ? () => _toggleMealPreview(meal)
-                      : () => _addMealDirect(meal),
                 ),
-              ),
-              if (isFoodSupply(context) && _expandedMealId == meal.mealMasterId)
-                _mealPreview(meal),
             ],
           _masterListDisclosure(
             mode: _FoodEntryInputMode.databaseMeal,
@@ -2574,74 +2572,160 @@ class _FoodInputFormState extends State<FoodInputForm> {
     );
   }
 
-  void _toggleMealPreview(FoodMealMaster meal) {
-    setState(() {
-      if (_expandedMealId == meal.mealMasterId) {
-        _expandedMealId = null;
-        _expandedMealPreview = null;
-        return;
-      }
-      final repositories = AppRepositoryRegistry.container;
-      _expandedMealId = meal.mealMasterId;
-      _expandedMealPreview = FoodMealMasterExpander(
-        foods: repositories.foodCatalog,
-        recipes: repositories.foodRecipes,
-      ).expand(meal);
-    });
+  Widget _supplyMealCard(FoodMealMaster meal) {
+    final id = meal.mealMasterId;
+    final expanded = _expandedMealId == id;
+    final repositories = AppRepositoryRegistry.container;
+    return FutureBuilder<FoodMealMasterExpansion>(
+      key: ValueKey(id),
+      future: _mealPreviews.putIfAbsent(
+        id,
+        () => FoodMealMasterExpander(
+          foods: repositories.foodCatalog,
+          recipes: repositories.foodRecipes,
+        ).expand(meal),
+      ),
+      builder: (context, snapshot) {
+        final items = snapshot.data?.items;
+        final calories = items == null
+            ? null
+            : _completePreviewTotal(items.map((item) => item.totalCalories));
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                key: ValueKey('food-entry-inline-meal-$id'),
+                onTap: _addingDatabaseItem
+                    ? null
+                    : () => setState(() {
+                        _expandedMealId = expanded ? null : id;
+                      }),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 46),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 7, 12, 7),
+                    child: Row(
+                      children: [
+                        const SizedBox(
+                          width: 34,
+                          child: Icon(
+                            Icons.view_list_outlined,
+                            color: supplyMuted,
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 11),
+                        Expanded(
+                          flex: 3,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                meal.name,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              Text(
+                                '${meal.components.length.toString().padLeft(2, '0')} ITEMS',
+                                style: const TextStyle(
+                                  fontSize: 9,
+                                  color: supplyMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (!expanded)
+                          Expanded(
+                            flex: 2,
+                            child: Padding(
+                              padding: const EdgeInsets.only(left: 8),
+                              child: Text(
+                                calories == null
+                                    ? '— kcal'
+                                    : '${FoodNutritionFormatter.calories(calories)} kcal',
+                                textAlign: TextAlign.end,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: supplyInk,
+                                ),
+                              ),
+                            ),
+                          ),
+                        const SizedBox(width: 8),
+                        Icon(
+                          expanded ? Icons.expand_more : Icons.chevron_right,
+                          size: 20,
+                          color: supplyMuted,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ).actionableFeedback(enabled: !_addingDatabaseItem),
+            ),
+            if (expanded) _mealPreview(meal, snapshot, calories),
+          ],
+        );
+      },
+    );
   }
 
   Widget _mealPreview(
     FoodMealMaster meal,
-  ) => FutureBuilder<FoodMealMasterExpansion>(
-    future: _expandedMealPreview,
-    builder: (context, snapshot) => OperationCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (snapshot.connectionState != ConnectionState.done)
-            const LinearProgressIndicator()
-          else if (snapshot.hasError)
-            const Text('MEAL PREVIEW UNAVAILABLE')
-          else if (snapshot.data case final expansion?) ...[
-            FoodSupplyNutritionLine(
-              nutrition: NutritionSnapshot(
-                calories: _completePreviewTotal(
-                  expansion.items.map((item) => item.totalCalories),
-                ),
-                protein: _completePreviewTotal(
-                  expansion.items.map((item) => item.totalProtein),
-                ),
-                fat: _completePreviewTotal(
-                  expansion.items.map((item) => item.totalFat),
-                ),
-                carbohydrate: _completePreviewTotal(
-                  expansion.items.map((item) => item.totalCarbohydrate),
-                ),
+    AsyncSnapshot<FoodMealMasterExpansion> snapshot,
+    double? calories,
+  ) => OperationCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (snapshot.connectionState != ConnectionState.done)
+          const LinearProgressIndicator()
+        else if (snapshot.hasError)
+          const Text('MEAL PREVIEW UNAVAILABLE')
+        else if (snapshot.data case final expansion?) ...[
+          FoodSupplyNutritionLine(
+            nutrition: NutritionSnapshot(
+              calories: calories,
+              protein: _completePreviewTotal(
+                expansion.items.map((item) => item.totalProtein),
+              ),
+              fat: _completePreviewTotal(
+                expansion.items.map((item) => item.totalFat),
+              ),
+              carbohydrate: _completePreviewTotal(
+                expansion.items.map((item) => item.totalCarbohydrate),
               ),
             ),
-            const SizedBox(height: 8),
-            for (final (index, item) in expansion.items.indexed)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Row(
-                  children: [
-                    Expanded(child: Text(item.name)),
-                    const SizedBox(width: 8),
-                    Text(
-                      '${_formatAmount(item.amount ?? item.quantity.toDouble())} '
-                      '${expansion.quantityUnits[index].stableId}',
-                    ),
-                  ],
-                ),
-              ),
-          ],
-          const SizedBox(height: 8),
-          ElevatedButton(
-            onPressed: _addingDatabaseItem ? null : () => _addMealDirect(meal),
-            child: const Text('＋ LOAD MEAL'),
           ),
+          const SizedBox(height: 8),
+          for (final (index, item) in expansion.items.indexed)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(
+                children: [
+                  Expanded(child: Text(item.name)),
+                  const SizedBox(width: 8),
+                  Text(
+                    '${_formatAmount(item.amount ?? item.quantity.toDouble())} '
+                    '${expansion.quantityUnits[index].stableId}',
+                  ),
+                ],
+              ),
+            ),
         ],
-      ),
+        const SizedBox(height: 8),
+        ElevatedButton(
+          onPressed: _addingDatabaseItem ? null : () => _addMealDirect(meal),
+          child: const Text('＋ LOAD MEAL'),
+        ),
+      ],
     ),
   );
 
