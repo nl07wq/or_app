@@ -2261,7 +2261,7 @@ class _ReviewState extends State<_Review> {
     return _page(
       widget.record == null ? 'BREW REVIEW' : '抽出記録編集',
       [
-        _housing(_details(s)),
+        _housing(_reviewDetails(s)),
         _housing(
           _stack([
             for (final entry in const {
@@ -2373,6 +2373,24 @@ String _brewLine(CoffeeSession s) {
   return '${s.operationDate} · ${b.recipe.ice ? 'ICE' : 'HOT'} · ${b.strength}\n'
       '${b.grind.isEmpty ? 'GRIND UNRECORDED' : b.grind} · ${b.temperature}°C · ${coffeeTime(s.elapsed(0) ~/ 1000)}';
 }
+
+Widget _reviewDetails(CoffeeSession s) => _stack([
+  Text(
+    s.brew.bean['name'] as String,
+    style: const TextStyle(color: _warm, fontSize: 21),
+  ),
+  Text(
+    '${s.operationDate} · ${s.brew.recipe.ice ? 'アイス' : 'ホット'} · ${s.brew.strength}',
+  ),
+  Text(
+    '挽き目 ${s.brew.grind.isEmpty ? '未記録' : s.brew.grind} · ${s.brew.temperature}°C',
+  ),
+  Text('レシピ ${s.brew.recipe.name} · 豆 ${s.brew.grams} g · 1:${s.brew.ratio}'),
+  Text('目標湯量 ${s.brew.hot} g · 氷 ${s.brew.ice} g · 合計 ${s.brew.total} g'),
+  Text('抽出時間 ${coffeeTime(s.elapsed(0) ~/ 1000)}'),
+  Text('一時停止 ${coffeeTime(s.pauses ~/ 1000)}'),
+  if (s.clockWarning) const Text('端末の時刻が変更されたため、計時が正確でない可能性があります。'),
+]);
 
 Widget _details(CoffeeSession s) => _stack([
   Text(
