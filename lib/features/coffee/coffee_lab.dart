@@ -2052,6 +2052,7 @@ class _CoffeeTimerPageState extends State<CoffeeTimerPage> {
               brew: brew,
               elapsedMs: ms,
               paused: session?.phase == CoffeePhase.paused,
+              active: session?.phase == CoffeePhase.running,
             );
           },
         ),

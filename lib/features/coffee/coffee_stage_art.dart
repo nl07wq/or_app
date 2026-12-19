@@ -12,11 +12,13 @@ class CoffeeStageArt extends StatefulWidget {
     required this.brew,
     required this.elapsedMs,
     required this.paused,
+    this.active = true,
     this.reducedMotion = false,
   });
   final CoffeeBrew brew;
   final int elapsedMs;
   final bool paused;
+  final bool active;
   final bool reducedMotion;
 
   @override
@@ -33,13 +35,13 @@ class _CoffeeStageArtState extends State<CoffeeStageArt>
   @override
   void initState() {
     super.initState();
-    if (!widget.reducedMotion && !widget.paused) _motion.repeat();
+    if (!widget.reducedMotion && !widget.paused && widget.active) _motion.repeat();
   }
 
   @override
   void didUpdateWidget(covariant CoffeeStageArt oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.reducedMotion || widget.paused) {
+    if (widget.reducedMotion || widget.paused || !widget.active) {
       _motion.stop();
     } else if (!_motion.isAnimating) {
       _motion.repeat();
@@ -135,7 +137,7 @@ class _CoffeeStagePainter extends CustomPainter {
       final inner = major ? 125.0 : 132.0;
       final active = i / 60 <= progress;
       final paint = Paint()
-        ..color = active ? _gold.withOpacity(pulse) : _inactive
+        ..color = active ? _gold.withValues(alpha: pulse) : _inactive
         ..strokeWidth = major ? 2.5 : 1.3
         ..strokeCap = StrokeCap.round;
       canvas.drawLine(
@@ -147,7 +149,7 @@ class _CoffeeStagePainter extends CustomPainter {
     final arc = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2
-      ..color = _amber.withOpacity(pulse);
+      ..color = _amber.withValues(alpha: pulse);
     canvas.drawArc(
       Rect.fromCircle(center: center, radius: 119),
       -math.pi / 2,
@@ -214,7 +216,7 @@ class _CoffeeStagePainter extends CustomPainter {
       );
       canvas.restore();
       final stream = Paint()
-        ..color = _primary.withOpacity(.75)
+        ..color = _primary.withValues(alpha: .75)
         ..strokeWidth = 2.5
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round;
@@ -235,7 +237,7 @@ class _CoffeeStagePainter extends CustomPainter {
         canvas.drawPath(
           p,
           Paint()
-            ..color = _primary.withOpacity(.65 * math.sin(math.pi * q))
+            ..color = _primary.withValues(alpha: .65 * math.sin(math.pi * q))
             ..style = PaintingStyle.stroke
             ..strokeWidth = 2
             ..strokeCap = StrokeCap.round,
@@ -255,7 +257,7 @@ class _CoffeeStagePainter extends CustomPainter {
       const Rect.fromLTWH(70, 87, 67, 45),
       const Radius.circular(10),
     );
-    canvas.drawRRect(server, Paint()..color = _primary.withOpacity(.10));
+    canvas.drawRRect(server, Paint()..color = _primary.withValues(alpha: .10));
     canvas.drawLine(
       const Offset(80, 88),
       const Offset(127, 88),
@@ -271,7 +273,7 @@ class _CoffeeStagePainter extends CustomPainter {
     );
     canvas.drawOval(
       Rect.fromCenter(center: Offset(103, surface), width: 72, height: 6),
-      Paint()..color = const Color(0xffb98a58).withOpacity(.8),
+      Paint()..color = const Color(0xffb98a58).withValues(alpha: .8),
     );
     canvas.restore();
     if (draw && seconds > 3) {
@@ -280,7 +282,7 @@ class _CoffeeStagePainter extends CustomPainter {
         Offset(103, 98 + q * math.max(0, surface - 98).toDouble()),
         2,
         Paint()
-          ..color = const Color(0xffb98a58).withOpacity(math.sin(math.pi * q)),
+          ..color = const Color(0xffb98a58).withValues(alpha: math.sin(math.pi * q)),
       );
     }
     canvas.restore();

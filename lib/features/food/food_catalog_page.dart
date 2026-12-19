@@ -168,7 +168,7 @@ class _FoodCatalogPageState extends State<FoodCatalogPage> {
 
   Future<void> _selectView(_FoodDatabaseView view) async {
     if (_view == view) return;
-    GlobalTouchRipple.previewFeedback(TouchFeedbackSound.water);
+    GlobalTouchRipple.previewFeedback(TouchFeedbackSound.cursor);
     setState(() {
       _view = view;
       _search.clear();
@@ -675,7 +675,7 @@ class _FoodCatalogPageState extends State<FoodCatalogPage> {
 
   void _selectCategory(FoodCatalogCategory? category) {
     if (_selectedCategory == category) return;
-    GlobalTouchRipple.previewFeedback(TouchFeedbackSound.water);
+    GlobalTouchRipple.previewFeedback(TouchFeedbackSound.cursor);
     setState(() => _selectedCategory = category);
   }
 
@@ -1297,7 +1297,7 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
     );
     if (selection == null || !mounted) return;
     if (selection.visualKey == _visualKey) return;
-    GlobalTouchRipple.previewFeedback(TouchFeedbackSound.water);
+    GlobalTouchRipple.previewFeedback(TouchFeedbackSound.cursor);
     setState(() => _visualKey = selection.visualKey);
   }
 
@@ -1786,7 +1786,7 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
                                     if (value == null) return;
                                     if (value == _category) return;
                                     GlobalTouchRipple.previewFeedback(
-                                      TouchFeedbackSound.water,
+                                      TouchFeedbackSound.cursor,
                                     );
                                     setState(() => _category = value);
                                   },
