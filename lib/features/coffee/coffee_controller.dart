@@ -402,7 +402,7 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
             ? const [100, 100, 100, -180, 100, 100, 100]
             : const [100, 100, 100],
       ));
-      for (var offset = warning; offset > 0; offset--) {
+      for (var offset = min(warning, 3); offset > 0; offset--) {
         final at = second - offset;
         if (at < earliest || at <= 0) continue;
         events.add((

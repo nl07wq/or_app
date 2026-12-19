@@ -7,6 +7,7 @@ import 'package:or_app/features/coffee/coffee_controller.dart';
 import 'package:or_app/features/coffee/coffee_art.dart';
 import 'package:or_app/features/coffee/coffee_completion.dart';
 import 'package:or_app/features/coffee/coffee_lab.dart';
+import 'package:or_app/features/coffee/coffee_stage_art.dart';
 import 'package:or_app/features/coffee/coffee_model.dart';
 import 'package:or_app/features/coffee/coffee_platform.dart';
 import 'package:or_app/features/coffee/coffee_repository.dart';
@@ -412,7 +413,7 @@ void main() {
       await tester.tap(summary);
       await tester.pumpAndSettle();
       expect(find.text('BREW RECORD'), findsOneWidget);
-      expect(find.text('Acidity: 4'), findsOneWidget);
+      expect(find.text('酸味'), findsWidgets);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       c.dispose();
@@ -668,14 +669,16 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(find.text('00:00'), findsOneWidget);
+      expect(find.byType(CoffeeStageArt), findsOneWidget);
       expect(find.text('36 g'), findsNWidgets(2));
       expect(
         tester.widget<Scaffold>(find.byType(Scaffold)).backgroundColor,
         isNull,
       );
       expect(
-        Theme.of(tester.element(find.text('BLOOM'))).scaffoldBackgroundColor,
+        Theme.of(
+          tester.element(find.byType(CoffeeStageArt)),
+        ).scaffoldBackgroundColor,
         const Color(0xff211713),
       );
       expect(tester.takeException(), isNull);
@@ -812,7 +815,7 @@ void main() {
           .where((e) => e.id.startsWith('stage-1/countdown'))
           .map((e) => e.at)
           .toSet(),
-      {25000, 26000, 27000, 28000, 29000},
+      {27000, 28000, 29000},
     );
     expect(events.where((e) => e.id == 'draw').single.pattern, [100, 100, 100]);
     expect(events.where((e) => e.id == 'finish').single.pattern, [
@@ -850,7 +853,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 200));
         }
       }
-      expect(platform.frequencies, [2000, 1800, 1800, 1800, 1800, 1800, 2200]);
+      expect(platform.frequencies, [2000, 1800, 1800, 1800, 2200]);
       final beforePause = platform.cancellations;
       await c.pause();
       expect(platform.cancellations, beforePause + 1);
@@ -861,7 +864,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       expect(c.elapsed, 64000);
       expect(c.soundUnavailable, isTrue);
-      expect(platform.alarms, hasLength(7));
+      expect(platform.alarms, hasLength(5));
       expect(platform.wake, containsAllInOrder([true, false, true]));
       await c.reactivateSound(gesture: true);
       expect(c.soundUnavailable, isFalse);
@@ -1005,7 +1008,7 @@ void main() {
       ),
     );
     await c.start(brew());
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 300));
     final stop = find.text('STOP').hitTestable();
     await tester.scrollUntilVisible(stop, 175);
     await tester.tap(stop);

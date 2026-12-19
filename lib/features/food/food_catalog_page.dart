@@ -441,17 +441,22 @@ class _FoodCatalogPageState extends State<FoodCatalogPage> {
               left: 0,
               right: 0,
               bottom: 12,
-              child: _SupplyIntakeButton(
-                label: switch (_view) {
-                  _FoodDatabaseView.food => 'REGISTER FOOD',
-                  _FoodDatabaseView.recipe => 'REGISTER RECIPE',
-                  _FoodDatabaseView.meal => 'REGISTER MEAL',
-                },
-                onPressed: switch (_view) {
-                  _FoodDatabaseView.food => _openEditor,
-                  _FoodDatabaseView.recipe => _openRecipeEditor,
-                  _FoodDatabaseView.meal => _openMealEditor,
-                },
+              child: SafeArea(
+                top: false,
+                left: false,
+                right: false,
+                child: _SupplyIntakeButton(
+                  label: switch (_view) {
+                    _FoodDatabaseView.food => 'REGISTER FOOD',
+                    _FoodDatabaseView.recipe => 'REGISTER RECIPE',
+                    _FoodDatabaseView.meal => 'REGISTER MEAL',
+                  },
+                  onPressed: switch (_view) {
+                    _FoodDatabaseView.food => _openEditor,
+                    _FoodDatabaseView.recipe => _openRecipeEditor,
+                    _FoodDatabaseView.meal => _openMealEditor,
+                  },
+                ),
               ),
             ),
         ],
@@ -2994,6 +2999,8 @@ class _SupplyIntakePainter extends CustomPainter {
       ),
       shadow,
     );
+    canvas.save();
+    if (pressed) canvas.translate(0, 4);
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         const Rect.fromLTWH(0, 0, 280, 88),
@@ -3019,6 +3026,15 @@ class _SupplyIntakePainter extends CustomPainter {
       Paint()
         ..color = pressed ? const Color(0xff46543b) : const Color(0xff69765a),
     );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(9, 9, 66, 70),
+        const Radius.circular(4),
+      ),
+      Paint()
+        ..color = const Color(0xffa4ac91)
+        ..style = PaintingStyle.stroke,
+    );
     final icon = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.8
@@ -3034,7 +3050,15 @@ class _SupplyIntakePainter extends CustomPainter {
     canvas.drawPath(box, icon);
     canvas.drawLine(const Offset(21, 30), const Offset(42, 41), icon);
     canvas.drawLine(const Offset(63, 30), const Offset(42, 41), icon);
+    canvas.drawLine(const Offset(31, 25), const Offset(52, 36), icon);
     canvas.drawLine(const Offset(42, 41), const Offset(42, 66), icon);
+    if (pressed) {
+      canvas.drawCircle(
+        const Offset(260, 18),
+        8,
+        Paint()..color = const Color(0xffd6f4a0).withValues(alpha: .18),
+      );
+    }
     canvas.drawCircle(
       const Offset(58, 61),
       12,
@@ -3078,6 +3102,7 @@ class _SupplyIntakePainter extends CustomPainter {
       Paint()
         ..color = pressed ? const Color(0xffd6f4a0) : const Color(0xffc3ce9a),
     );
+    canvas.restore();
     canvas.restore();
   }
 

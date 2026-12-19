@@ -35,7 +35,9 @@ class _CoffeeStageArtState extends State<CoffeeStageArt>
   @override
   void initState() {
     super.initState();
-    if (!widget.reducedMotion && !widget.paused && widget.active) _motion.repeat();
+    if (!widget.reducedMotion && !widget.paused && widget.active) {
+      _motion.repeat();
+    }
   }
 
   @override
@@ -95,7 +97,7 @@ class _CoffeeStagePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final scale = math.min(size.width / 390, size.height / 480);
+    final scale = math.min(size.width / 390, size.height / 330);
     canvas.save();
     canvas.translate((size.width - 390 * scale) / 2, 0);
     canvas.scale(scale);
@@ -189,34 +191,66 @@ class _CoffeeStagePainter extends CustomPainter {
     ({String name, int start, int end, int index, int add, int scale}) stage,
     double seconds,
   ) {
-    final pouring = stage.name == 'BLOOM' || stage.name.contains('POUR');
-    final bloomWaiting = stage.name == 'BLOOM' && seconds - stage.start >= 10;
-    final draw = stage.name.contains('DRAW');
+    final bloom = stage.add > 0 && stage.index == 1;
+    final pouring = stage.add > 0;
+    final bloomWaiting = bloom && seconds - stage.start >= 10;
+    final draw = !pouring;
     final origin = const Offset(110, 57);
     canvas.save();
     canvas.translate(origin.dx, origin.dy);
     if (pouring && !bloomWaiting && !draw) {
-      final kettle = Paint()..color = const Color(0xffa58060);
       canvas.save();
       canvas.translate(37, 35);
       canvas.rotate(-16 * math.pi / 180);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          const Rect.fromLTWH(0, 0, 44, 34),
-          const Radius.circular(8),
-        ),
-        kettle,
+      canvas.translate(-37, -35);
+      final metal = const Color(0xffdec5a4);
+      void stroke(Path path, Color color, double width) {
+        canvas.drawPath(
+          path,
+          Paint()
+            ..color = color
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = width
+            ..strokeCap = StrokeCap.round
+            ..strokeJoin = StrokeJoin.round,
+        );
+      }
+
+      stroke(
+        Path()
+          ..moveTo(12, 15)
+          ..quadraticBezierTo(-9, 15, -8, 36)
+          ..quadraticBezierTo(-6, 50, 12, 45),
+        _secondary,
+        4,
       );
-      canvas.drawLine(
-        const Offset(42, 28),
-        const Offset(88, 4),
-        Paint()
-          ..color = _primary
-          ..strokeWidth = 3,
+      final body = Path()
+        ..moveTo(12, 13)
+        ..lineTo(54, 13)
+        ..lineTo(59, 46)
+        ..quadraticBezierTo(35, 57, 9, 46)
+        ..close();
+      canvas.drawPath(body, Paint()..color = const Color(0xffa58060));
+      stroke(body, metal, 1.5);
+      stroke(
+        Path()
+          ..moveTo(10, 13)
+          ..lineTo(55, 13)
+          ..moveTo(22, 9)
+          ..lineTo(43, 9)
+          ..moveTo(32, 9)
+          ..lineTo(32, 5),
+        metal,
+        2.5,
       );
+      final spout = Path()
+        ..moveTo(54, 39)
+        ..cubicTo(79, 47, 73, 4, 97, 12);
+      stroke(spout, const Color(0xffa58060), 7);
+      stroke(spout, metal, 1.5);
       canvas.restore();
       final stream = Paint()
-        ..color = _primary.withValues(alpha: .75)
+        ..color = const Color(0xffd7b28d).withValues(alpha: .4)
         ..strokeWidth = 2.5
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round;
@@ -224,14 +258,43 @@ class _CoffeeStagePainter extends CustomPainter {
         ..moveTo(89, 7)
         ..quadraticBezierTo(104, 23, 103, 47);
       canvas.drawPath(path, stream);
+      final metric = path.computeMetrics().first;
+      for (
+        double start = -(motionMs * .036) % 9 - 9;
+        start < metric.length;
+        start += 9
+      ) {
+        if (start + 5 <= 0) continue;
+        canvas.drawPath(
+          metric.extractPath(
+            math.max(0, start),
+            math.min(metric.length, start + 5),
+          ),
+          Paint()
+            ..color = metal
+            ..strokeWidth = 2.5
+            ..style = PaintingStyle.stroke
+            ..strokeCap = StrokeCap.round,
+        );
+      }
     }
-    if (bloomWaiting || stage.name == 'BLOOM') {
+    if (bloomWaiting) {
       for (var i = 0; i < 3; i++) {
         final q = ((motionMs + i * 800) % 2400) / 2400;
         final p = Path()
-          ..moveTo(83 + i * 20, 39)
-          ..quadraticBezierTo(70 + i * 20, 29, 83 + i * 20, 20)
-          ..quadraticBezierTo(96 + i * 20, 10, 83 + i * 20, 1);
+          ..moveTo(83 + i * 20, i == 1 ? 35 : 39)
+          ..quadraticBezierTo(
+            70 + i * 20,
+            i == 1 ? 25 : 29,
+            83 + i * 20,
+            i == 1 ? 16 : 20,
+          )
+          ..quadraticBezierTo(
+            96 + i * 20,
+            i == 1 ? 7 : 11,
+            83 + i * 20,
+            i == 1 ? -3 : 1,
+          );
         canvas.save();
         canvas.translate(3 * math.sin(2 * math.pi * q), 5 - 22 * q);
         canvas.drawPath(
@@ -245,19 +308,103 @@ class _CoffeeStagePainter extends CustomPainter {
         canvas.restore();
       }
     }
+    canvas.drawOval(
+      Rect.fromCenter(center: const Offset(103, 52), width: 66, height: 16),
+      Paint()..color = const Color(0xffdec5a4),
+    );
+    canvas.drawOval(
+      Rect.fromCenter(center: const Offset(103, 52), width: 54, height: 10),
+      Paint()..color = const Color(0xff694937),
+    );
+    if (bloomWaiting) {
+      for (final bubble in const [
+        Offset(87, 51),
+        Offset(100, 49),
+        Offset(116, 53),
+      ]) {
+        canvas.drawCircle(
+          bubble,
+          bubble.dx == 100 ? 2.5 : 2,
+          Paint()
+            ..color = const Color(
+              0xffd7b28d,
+            ).withValues(alpha: .4 + .5 * math.sin(motionMs / 350).abs()),
+        );
+      }
+    }
+    final dripper = Path()
+      ..moveTo(70, 53)
+      ..lineTo(93, 82)
+      ..lineTo(113, 82)
+      ..lineTo(136, 53)
+      ..close();
+    canvas.drawPath(dripper, Paint()..color = const Color(0xffa58060));
+    canvas.drawPath(
+      dripper,
+      Paint()
+        ..color = const Color(0xffdec5a4)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5,
+    );
+    for (final line in const [
+      [79.0, 58.0, 95.0, 79.0],
+      [94.0, 58.0, 100.0, 79.0],
+      [109.0, 58.0, 105.0, 79.0],
+      [124.0, 58.0, 110.0, 79.0],
+    ]) {
+      canvas.drawLine(
+        Offset(line[0], line[1]),
+        Offset(line[2], line[3]),
+        Paint()
+          ..color = const Color(0xff694937)
+          ..strokeWidth = 1.4,
+      );
+    }
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(77, 82, 52, 4),
+        const Radius.circular(2),
+      ),
+      Paint()..color = const Color(0xffdec5a4),
+    );
     final surface =
-        (124 -
+        (137 -
                 32 *
                     math.pow(
                       (seconds / math.max(1, brew.recipe.finish)).clamp(0, 1),
                       .9,
                     ))
             .toDouble();
-    final server = RRect.fromRectAndRadius(
-      const Rect.fromLTWH(70, 87, 67, 45),
-      const Radius.circular(10),
+    final server = Path()
+      ..moveTo(80, 87)
+      ..lineTo(127, 87)
+      ..lineTo(125, 98)
+      ..quadraticBezierTo(140, 116, 137, 131)
+      ..quadraticBezierTo(103, 143, 69, 131)
+      ..quadraticBezierTo(66, 116, 81, 98)
+      ..lineTo(72, 88)
+      ..close();
+    canvas.drawPath(
+      Path()
+        ..moveTo(127, 96)
+        ..cubicTo(155, 89, 155, 124, 135, 128),
+      Paint()
+        ..color = const Color(0xffa58060)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 5
+        ..strokeCap = StrokeCap.round,
     );
-    canvas.drawRRect(server, Paint()..color = _primary.withValues(alpha: .10));
+    canvas.drawPath(
+      server,
+      Paint()..color = const Color(0xffdec5a4).withValues(alpha: .07),
+    );
+    canvas.drawPath(
+      server,
+      Paint()
+        ..color = const Color(0xffdec5a4)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.8,
+    );
     canvas.drawLine(
       const Offset(80, 88),
       const Offset(127, 88),
@@ -266,7 +413,7 @@ class _CoffeeStagePainter extends CustomPainter {
         ..strokeWidth = 2,
     );
     canvas.save();
-    canvas.clipRRect(server);
+    canvas.clipPath(server);
     canvas.drawRect(
       Rect.fromLTWH(65, surface, 76, 145 - surface),
       Paint()..color = const Color(0xff69402a),
@@ -275,14 +422,43 @@ class _CoffeeStagePainter extends CustomPainter {
       Rect.fromCenter(center: Offset(103, surface), width: 72, height: 6),
       Paint()..color = const Color(0xffb98a58).withValues(alpha: .8),
     );
-    canvas.restore();
-    if (draw && seconds > 3) {
+    if (draw && seconds > 3 && !reducedMotion) {
       final q = (motionMs % 850) / 850;
-      canvas.drawCircle(
-        Offset(103, 98 + q * math.max(0, surface - 98).toDouble()),
-        2,
+      canvas.save();
+      canvas.translate(0, q * math.max(0, surface - 98));
+      canvas.drawPath(
+        Path()
+          ..moveTo(103, 89)
+          ..quadraticBezierTo(98, 97, 103, 99)
+          ..quadraticBezierTo(108, 97, 103, 89)
+          ..close(),
         Paint()
-          ..color = const Color(0xffb98a58).withValues(alpha: math.sin(math.pi * q)),
+          ..color = const Color(
+            0xffb98a58,
+          ).withValues(alpha: math.sin(math.pi * q)),
+      );
+      canvas.restore();
+    }
+    canvas.restore();
+    canvas.drawPath(
+      Path()
+        ..moveTo(77, 107)
+        ..quadraticBezierTo(72, 117, 76, 125),
+      Paint()
+        ..color = _primary.withValues(alpha: .6)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..strokeCap = StrokeCap.round,
+    );
+    for (final mark in const [
+      Offset(123, 106),
+      Offset(126, 113),
+      Offset(127, 120),
+    ]) {
+      canvas.drawLine(
+        mark,
+        mark + const Offset(5, 0),
+        Paint()..color = const Color(0xffdec5a4).withValues(alpha: .6),
       );
     }
     canvas.restore();

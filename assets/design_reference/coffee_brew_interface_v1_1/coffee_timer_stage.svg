@@ -1,5 +1,119 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 480">
-<rect width="390" height="480" fill="#211713"/><circle cx="195" cy="170" r="153" fill="#130D09" stroke="#A58060" stroke-width="9"/>
-<g id="ticks" stroke="#FFD49B" stroke-width="1.3"><circle cx="195" cy="170" r="119" fill="none" stroke="#E1B177" stroke-width="2"/><path d="M195 45V29M320 170h16M195 295v16M70 170H54" stroke-width="2.5"/></g>
-<g id="equipment" transform="translate(110 57)"><path d="M12 15H54L59 46Q35 57 9 46Z" fill="#A58060" stroke="#DEC5A4"/><path d="M89 7Q104 23 103 47" fill="none" stroke="#DEC5A4" stroke-width="2.5" stroke-dasharray="5 4"/><ellipse cx="103" cy="52" rx="33" ry="8" fill="#DEC5A4"/><path d="M70 53L93 82H113L136 53M80 87H127L125 98Q140 116 137 131Q103 143 69 131Q66 116 81 98L72 88Z" fill="#DEC5A4" fill-opacity=".08" stroke="#DEC5A4"/></g>
-<text x="195" y="239" text-anchor="middle" fill="#FFD49B" font-family="monospace" font-size="43">00:18</text><text x="195" y="263" text-anchor="middle" fill="#F2DFC5">第1投</text><rect x="10" y="349" width="370" height="88" rx="8" fill="#503727" stroke="#A58060"/><text x="195" y="369" text-anchor="middle" fill="#FFD49B">75gのお湯を注ぐ</text></svg>
+<defs>
+<linearGradient id="metal" x2="1" y2="1"><stop stop-color="#C5A586"/><stop offset=".5" stop-color="#694937"/><stop offset="1" stop-color="#A58060"/></linearGradient>
+<clipPath id="server"><path d="M80 87 H127 L125 98 Q140 116 137 131 Q103 143 69 131 Q66 116 81 98 L72 88 Z"/></clipPath>
+</defs>
+<rect width="390" height="480" fill="#211713"/>
+<circle cx="195" cy="170" r="153" fill="#130D09" stroke="url(#metal)" stroke-width="9"/>
+<g id="ticks"><line x1="195.000" y1="45.000" x2="195.000" y2="29.000" stroke="#FFD49B" stroke-width="2.5"/>
+<line x1="208.798" y1="38.723" x2="209.739" y2="29.772" stroke="#FFD49B" stroke-width="1.3"/>
+<line x1="222.444" y1="40.885" x2="224.316" y2="32.081" stroke="#FFD49B" stroke-width="1.3"/>
+<line x1="235.790" y1="44.461" x2="238.571" y2="35.901" stroke="#FFD49B" stroke-width="1.3"/>
+<line x1="248.689" y1="49.412" x2="252.350" y2="41.190" stroke="#FFD49B" stroke-width="1.3"/>
+<line x1="257.500" y1="61.747" x2="265.500" y2="47.890" stroke="#FFD49B" stroke-width="2.5"/>
+<line x1="272.588" y1="63.210" x2="277.878" y2="55.929" stroke="#FFD49B" stroke-width="1.3"/>
+<line x1="283.325" y1="71.905" x2="289.347" y2="65.217" stroke="#FFD49B" stroke-width="1.3"/>
+<line x1="293.095" y1="81.675" x2="299.783" y2="75.653" stroke="#FFD49B" stroke-width="1.3"/>
+<line x1="301.790" y1="92.412" x2="309.071" y2="87.122" stroke="#FFD49B" stroke-width="1.3"/>
+<line x1="303.253" y1="107.500" x2="317.110" y2="99.500" stroke="#FFD49B" stroke-width="2.5"/>
+<line x1="315.588" y1="116.311" x2="323.810" y2="112.650" stroke="#FFD49B" stroke-width="1.3"/>
+<line x1="320.539" y1="129.210" x2="329.099" y2="126.429" stroke="#FFD49B" stroke-width="1.3"/>
+<line x1="324.115" y1="142.556" x2="332.919" y2="140.684" stroke="#FFD49B" stroke-width="1.3"/>
+<line x1="326.277" y1="156.202" x2="335.228" y2="155.261" stroke="#FFD49B" stroke-width="1.3"/>
+<line x1="320.000" y1="170.000" x2="336.000" y2="170.000" stroke="#FFD49B" stroke-width="2.5"/>
+<line x1="326.277" y1="183.798" x2="335.228" y2="184.739" stroke="#FFD49B" stroke-width="1.3"/>
+<line x1="324.115" y1="197.444" x2="332.919" y2="199.316" stroke="#FFD49B" stroke-width="1.3"/>
+<line x1="320.539" y1="210.790" x2="329.099" y2="213.571" stroke="#FFD49B" stroke-width="1.3"/>
+<line x1="315.588" y1="223.689" x2="323.810" y2="227.350" stroke="#FFD49B" stroke-width="1.3"/>
+<line x1="303.253" y1="232.500" x2="317.110" y2="240.500" stroke="#FFD49B" stroke-width="2.5"/>
+<line x1="301.790" y1="247.588" x2="309.071" y2="252.878" stroke="#FFD49B" stroke-width="1.3"/>
+<line x1="293.095" y1="258.325" x2="299.783" y2="264.347" stroke="#FFD49B" stroke-width="1.3"/>
+<line x1="283.325" y1="268.095" x2="289.347" y2="274.783" stroke="#FFD49B" stroke-width="1.3"/>
+<line x1="272.588" y1="276.790" x2="277.878" y2="284.071" stroke="#463125" stroke-width="1.3"/>
+<line x1="257.500" y1="278.253" x2="265.500" y2="292.110" stroke="#463125" stroke-width="2.5"/>
+<line x1="248.689" y1="290.588" x2="252.350" y2="298.810" stroke="#463125" stroke-width="1.3"/>
+<line x1="235.790" y1="295.539" x2="238.571" y2="304.099" stroke="#463125" stroke-width="1.3"/>
+<line x1="222.444" y1="299.115" x2="224.316" y2="307.919" stroke="#463125" stroke-width="1.3"/>
+<line x1="208.798" y1="301.277" x2="209.739" y2="310.228" stroke="#463125" stroke-width="1.3"/>
+<line x1="195.000" y1="295.000" x2="195.000" y2="311.000" stroke="#463125" stroke-width="2.5"/>
+<line x1="181.202" y1="301.277" x2="180.261" y2="310.228" stroke="#463125" stroke-width="1.3"/>
+<line x1="167.556" y1="299.115" x2="165.684" y2="307.919" stroke="#463125" stroke-width="1.3"/>
+<line x1="154.210" y1="295.539" x2="151.429" y2="304.099" stroke="#463125" stroke-width="1.3"/>
+<line x1="141.311" y1="290.588" x2="137.650" y2="298.810" stroke="#463125" stroke-width="1.3"/>
+<line x1="132.500" y1="278.253" x2="124.500" y2="292.110" stroke="#463125" stroke-width="2.5"/>
+<line x1="117.412" y1="276.790" x2="112.122" y2="284.071" stroke="#463125" stroke-width="1.3"/>
+<line x1="106.675" y1="268.095" x2="100.653" y2="274.783" stroke="#463125" stroke-width="1.3"/>
+<line x1="96.905" y1="258.325" x2="90.217" y2="264.347" stroke="#463125" stroke-width="1.3"/>
+<line x1="88.210" y1="247.588" x2="80.929" y2="252.878" stroke="#463125" stroke-width="1.3"/>
+<line x1="86.747" y1="232.500" x2="72.890" y2="240.500" stroke="#463125" stroke-width="2.5"/>
+<line x1="74.412" y1="223.689" x2="66.190" y2="227.350" stroke="#463125" stroke-width="1.3"/>
+<line x1="69.461" y1="210.790" x2="60.901" y2="213.571" stroke="#463125" stroke-width="1.3"/>
+<line x1="65.885" y1="197.444" x2="57.081" y2="199.316" stroke="#463125" stroke-width="1.3"/>
+<line x1="63.723" y1="183.798" x2="54.772" y2="184.739" stroke="#463125" stroke-width="1.3"/>
+<line x1="70.000" y1="170.000" x2="54.000" y2="170.000" stroke="#463125" stroke-width="2.5"/>
+<line x1="63.723" y1="156.202" x2="54.772" y2="155.261" stroke="#463125" stroke-width="1.3"/>
+<line x1="65.885" y1="142.556" x2="57.081" y2="140.684" stroke="#463125" stroke-width="1.3"/>
+<line x1="69.461" y1="129.210" x2="60.901" y2="126.429" stroke="#463125" stroke-width="1.3"/>
+<line x1="74.412" y1="116.311" x2="66.190" y2="112.650" stroke="#463125" stroke-width="1.3"/>
+<line x1="86.747" y1="107.500" x2="72.890" y2="99.500" stroke="#463125" stroke-width="2.5"/>
+<line x1="88.210" y1="92.412" x2="80.929" y2="87.122" stroke="#463125" stroke-width="1.3"/>
+<line x1="96.905" y1="81.675" x2="90.217" y2="75.653" stroke="#463125" stroke-width="1.3"/>
+<line x1="106.675" y1="71.905" x2="100.653" y2="65.217" stroke="#463125" stroke-width="1.3"/>
+<line x1="117.412" y1="63.210" x2="112.122" y2="55.929" stroke="#463125" stroke-width="1.3"/>
+<line x1="132.500" y1="61.747" x2="124.500" y2="47.890" stroke="#463125" stroke-width="2.5"/>
+<line x1="141.311" y1="49.412" x2="137.650" y2="41.190" stroke="#463125" stroke-width="1.3"/>
+<line x1="154.210" y1="44.461" x2="151.429" y2="35.901" stroke="#463125" stroke-width="1.3"/>
+<line x1="167.556" y1="40.885" x2="165.684" y2="32.081" stroke="#463125" stroke-width="1.3"/>
+<line x1="181.202" y1="38.723" x2="180.261" y2="29.772" stroke="#463125" stroke-width="1.3"/></g>
+<circle cx="195" cy="170" r="119" fill="none" stroke="#463125" stroke-width="2"/>
+<circle id="progress" cx="195" cy="170" r="119" fill="none" stroke="#E1B177" stroke-width="2" stroke-dasharray="299.08 747.70" transform="rotate(-90 195 170)"/>
+<g id="equipment" transform="translate(110 57)">
+<g id="kettle">
+<g transform="rotate(-16 37 35)">
+<path d="M12 15 Q-9 15 -8 36 Q-6 50 12 45" fill="none" stroke="#C5A586" stroke-width="4"/>
+<path d="M12 13 H54 L59 46 Q35 57 9 46 Z" fill="#A58060" stroke="#DEC5A4" stroke-width="1.5"/>
+<path d="M10 13 H55 M22 9 H43 M32 9 V5" stroke="#DEC5A4" stroke-width="2.5" stroke-linecap="round"/>
+<path d="M54 39 C79 47 73 4 97 12" fill="none" stroke="#A58060" stroke-width="7" stroke-linecap="round"/>
+<path d="M54 39 C79 47 73 4 97 12" fill="none" stroke="#DEC5A4" stroke-width="1.5"/>
+</g>
+<path d="M89 7 Q104 23 103 47" fill="none" stroke="#D7B28D" stroke-width="2.5" opacity=".4"/>
+<path id="stream" d="M89 7 Q104 23 103 47" fill="none" stroke="#DEC5A4" stroke-width="2.5" stroke-dasharray="5 4" stroke-linecap="round"/>
+</g>
+<g id="steam" visibility="hidden" fill="none" stroke="#DEC5A4" stroke-width="2" stroke-linecap="round">
+<path d="M83 39 Q70 29 83 20 T83 1"/>
+<path d="M103 35 Q90 25 103 16 T103 -3"/>
+<path d="M123 39 Q110 29 123 20 T123 1"/>
+</g>
+<ellipse cx="103" cy="52" rx="33" ry="8" fill="#DEC5A4" stroke="#A58060"/>
+<ellipse cx="103" cy="52" rx="27" ry="5" fill="#694937"/>
+<g id="bubbles" visibility="hidden" fill="#D7B28D"><circle cx="87" cy="51" r="2"/><circle cx="100" cy="49" r="2.5"/><circle cx="116" cy="53" r="2"/></g>
+<path d="M70 53 L93 82 H113 L136 53" fill="#A58060" stroke="#DEC5A4" stroke-width="1.5"/>
+<path d="M79 58 L95 79 M94 58 L100 79 M109 58 L105 79 M124 58 L110 79" stroke="#694937" stroke-width="1.4"/>
+<rect x="77" y="82" width="52" height="4" rx="2" fill="#DEC5A4"/>
+<path d="M127 96 C155 89 155 124 135 128" fill="none" stroke="#A58060" stroke-width="5" stroke-linecap="round"/>
+<path d="M80 87 H127 L125 98 Q140 116 137 131 Q103 143 69 131 Q66 116 81 98 L72 88 Z" fill="#DEC5A4" fill-opacity=".07" stroke="#DEC5A4" stroke-width="1.8" stroke-linejoin="round"/>
+<g clip-path="url(#server)">
+<rect id="liquid" x="65" y="124" width="76" height="21" fill="#69402A"/>
+<ellipse id="surface" cx="103" cy="124" rx="36" ry="3" fill="#B98A58" opacity=".8"/>
+<path id="drop" d="M103 89 Q98 97 103 99 Q108 97 103 89" fill="#B98A58"/>
+</g>
+<path d="M77 107 Q72 117 76 125" fill="none" stroke="#F2DFC5" stroke-width="2" opacity=".6" stroke-linecap="round"/>
+<path d="M123 106 h6 M126 113 h5 M127 120 h5" stroke="#DEC5A4" opacity=".6"/>
+</g>
+<g text-anchor="middle" font-family="sans-serif">
+<text x="195" y="239" font-family="monospace" font-size="43" font-weight="bold" fill="#FFD49B">00:18</text>
+<text x="195" y="263" font-size="14" font-weight="bold" fill="#F2DFC5">第1投</text>
+<text x="195" y="281" font-size="11" fill="#C5A586">2 / 5</text>
+<rect x="22" y="333" width="66" height="5" rx="2" fill="#A58060"/><rect x="92" y="333" width="66" height="5" rx="2" fill="#FFD49B"/><rect x="162" y="333" width="66" height="5" rx="2" fill="#463125"/><rect x="232" y="333" width="66" height="5" rx="2" fill="#463125"/><rect x="302" y="333" width="66" height="5" rx="2" fill="#463125"/>
+<rect x="10" y="349" width="370" height="88" rx="8" fill="#503727" stroke="#A58060"/>
+<text x="195" y="369" font-size="14" font-weight="bold" fill="#FFD49B">75gのお湯を注ぐ</text>
+<rect x="22" y="380" width="169" height="46" rx="4" fill="#DEC5A4"/>
+<rect x="199" y="380" width="169" height="46" rx="4" fill="#DEC5A4"/>
+<text x="106" y="394" font-size="10" fill="#503321">今回の投湯量</text>
+<text x="283" y="394" font-size="10" fill="#503321">スケール目標</text>
+<text x="106" y="416" font-size="20" font-weight="bold" fill="#503321">75 g</text>
+<text x="283" y="416" font-size="20" font-weight="bold" fill="#503321">135 g</text>
+</g>
+<text x="22" y="461" font-size="11" fill="#C5A586">総経過時間</text>
+<text x="368" y="461" text-anchor="end" font-size="16" font-family="monospace" fill="#FFD49B">00:42 / 02:30</text>
+</svg>

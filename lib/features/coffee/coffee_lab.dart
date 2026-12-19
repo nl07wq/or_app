@@ -2053,6 +2053,7 @@ class _CoffeeTimerPageState extends State<CoffeeTimerPage> {
               elapsedMs: ms,
               paused: session?.phase == CoffeePhase.paused,
               active: session?.phase == CoffeePhase.running,
+              reducedMotion: MediaQuery.disableAnimationsOf(context),
             );
           },
         ),
@@ -2304,7 +2305,9 @@ class _ReviewState extends State<_Review> {
               alignment: Alignment.centerRight,
               child: TextButton(
                 onPressed: () => setState(() {
-                  for (final metric in coffeeTaste) review[metric] = null;
+                  for (final metric in coffeeTaste) {
+                    review[metric] = null;
+                  }
                 }),
                 child: const Text('評価をクリア'),
               ),
@@ -2699,11 +2702,14 @@ class _BrewDetail extends StatelessWidget {
           () => _open(context, _BrewSettings(c, previous: s.brew)),
         ),
         _button(
-          'FAVORITE CONDITIONS',
+          'お気に入り登録',
           () => c.change((state) {
             final beans = coffeeRows(state['beans']);
-            beans.firstWhere((b) => b['id'] == beanId)['favorite'] =
-                s.brew.conditions;
+            final bean = beans.where((b) => b['id'] == beanId).firstOrNull;
+            if (bean == null) {
+              throw const FormatException('豆が削除されています。');
+            }
+            bean['favorite'] = s.brew.conditions;
             state['beans'] = beans;
           }),
         ),
