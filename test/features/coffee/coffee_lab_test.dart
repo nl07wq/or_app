@@ -5,6 +5,7 @@ import 'package:or_app/core/widgets/operation_app_bar.dart';
 import 'package:or_app/data/indexed_db/indexed_db_store_names.dart';
 import 'package:or_app/features/coffee/coffee_controller.dart';
 import 'package:or_app/features/coffee/coffee_art.dart';
+import 'package:or_app/features/coffee/coffee_completion.dart';
 import 'package:or_app/features/coffee/coffee_lab.dart';
 import 'package:or_app/features/coffee/coffee_model.dart';
 import 'package:or_app/features/coffee/coffee_platform.dart';
@@ -78,6 +79,199 @@ class _Instrument extends CoffeePlatform {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   tearDown(AppRepositoryRegistry.resetForTesting);
+
+  testWidgets(
+    'completion intro reaches its final state and hidden motion stops',
+    (tester) async {
+      var visible = true;
+      late StateSetter changeVisibility;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StatefulBuilder(
+            builder: (context, setState) {
+              changeVisibility = setState;
+              return TickerMode(
+                enabled: visible,
+                child: Scaffold(
+                  body: ListView(
+                    children: [CoffeeCompletion(seconds: 180, onReview: () {})],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      double opacity(String label) {
+        return tester
+            .widget<Opacity>(
+              find
+                  .ancestor(
+                    of: find.text(label),
+                    matching: find.byType(Opacity),
+                  )
+                  .first,
+            )
+            .opacity;
+      }
+
+      await tester.pump();
+      expect(opacity('BREW COMPLETE'), 0);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(opacity('BREW COMPLETE'), closeTo(0, .01));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(opacity('BREW COMPLETE'), 1);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(opacity('抽出完了'), 1);
+      changeVisibility(() => visible = false);
+      await tester.pump();
+      expect(tester.binding.transientCallbackCount, 0);
+      await tester.pumpWidget(const SizedBox());
+      expect(tester.binding.transientCallbackCount, 0);
+    },
+  );
+
+  testWidgets(
+    'cold recovery at an expired target persists exact elapsed without alarms',
+    (tester) async {
+      final db = FakeIndexedDbDatabase();
+      final container = AppRepositoryContainer.indexedDb(db);
+      await container.operationState.createInitial(
+        OperationLocalDate.parse(date),
+      );
+      AppRepositoryRegistry.beginStartup(
+        controller: AppInitializationController()..markReady(),
+      );
+      AppRepositoryRegistry.install(container);
+      final repo = CoffeeRepository(db);
+      final platform = _Instrument();
+      var now = stamp;
+      final initial = CoffeeController(
+        repo,
+        clock: () => now,
+        platform: platform,
+      );
+      await initial.load();
+      await initial.start(brew(stock: 100));
+      await initial.pause();
+      now = now.add(const Duration(seconds: 20));
+      await initial.resume();
+      initial.didChangeAppLifecycleState(AppLifecycleState.paused);
+      initial.dispose();
+      now = now.add(const Duration(seconds: 200));
+      final recovered = CoffeeController(
+        repo,
+        clock: () => now,
+        platform: platform,
+      );
+      await recovered.load();
+      expect(recovered.session!.phase, CoffeePhase.stopped);
+      expect(recovered.elapsed, 150000);
+      expect(recovered.session!.pauses, 20000);
+      expect(platform.alarms, hasLength(1));
+      expect(recovered.logs, isEmpty);
+      recovered.dispose();
+    },
+  );
+
+  testWidgets('reduced motion completion stays static with reachable review', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    var opened = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(
+            size: Size(320, 568),
+            disableAnimations: true,
+          ),
+          child: Scaffold(
+            body: ListView(
+              children: [
+                CoffeeCompletion(seconds: 180, onReview: () => opened = true),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('抽出完了'), findsOneWidget);
+    expect(tester.binding.transientCallbackCount, 0);
+    await tester.tap(find.text('抽出レビューへ'));
+    expect(opened, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('terminal boundary persists once and recovers without replay', (
+    tester,
+  ) async {
+    final db = FakeIndexedDbDatabase();
+    final container = AppRepositoryContainer.indexedDb(db);
+    await container.operationState.createInitial(
+      OperationLocalDate.parse(date),
+    );
+    AppRepositoryRegistry.beginStartup(
+      controller: AppInitializationController()..markReady(),
+    );
+    AppRepositoryRegistry.install(container);
+    final repo = CoffeeRepository(db);
+    final instrument = _Instrument();
+    var now = stamp;
+    var monotonic = 0;
+    final c = CoffeeController(
+      repo,
+      clock: () => now,
+      monotonicMilliseconds: () => monotonic,
+      platform: instrument,
+    );
+    await c.load();
+    final config = CoffeeBrew.read({
+      ...brew().json,
+      'recipe': {...brew().recipe.json, 'finish': 180},
+    });
+    await c.start(config);
+    now = stamp.add(const Duration(seconds: 180));
+    monotonic = 180000;
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+    expect(c.session!.phase, CoffeePhase.stopped);
+    expect(c.elapsed, 180000);
+    final id = c.session!.id;
+    expect(c.session!.events, contains('$id/completed'));
+    expect(instrument.alarms, hasLength(2));
+    expect(instrument.wake.last, isFalse);
+    expect(c.logs, isEmpty);
+    c.dispose();
+    now = now.add(const Duration(seconds: 50));
+    final recovered = CoffeeController(
+      repo,
+      clock: () => now,
+      platform: instrument,
+    );
+    await recovered.load();
+    expect(recovered.session!.id, id);
+    expect(recovered.elapsed, 180000);
+    expect(instrument.alarms, hasLength(2));
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(home: CoffeeTimerPage(controller: recovered)),
+    );
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.ensureVisible(find.text('抽出レビューへ'));
+    await tester.tap(find.text('抽出レビューへ'));
+    await tester.pump();
+    expect(find.text('BREW REVIEW'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    recovered.dispose();
+  });
 
   testWidgets('brewing station shows real bean metadata and preferred target', (
     tester,
@@ -816,7 +1010,7 @@ void main() {
     await tester.scrollUntilVisible(stop, 175);
     await tester.tap(stop);
     await tester.pumpAndSettle();
-    final save = find.text('SAVE BREW RECORD').hitTestable();
+    final save = find.text('抽出記録を保存').hitTestable();
     expect(save, findsOneWidget);
     await tester.tap(save);
     await tester.pumpAndSettle();

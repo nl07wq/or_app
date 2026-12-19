@@ -5,6 +5,7 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../../core/widgets/startup_gate.dart';
 import 'coffee_art.dart';
+import 'coffee_completion.dart';
 import 'coffee_controller.dart';
 import 'coffee_model.dart';
 
@@ -1998,6 +1999,7 @@ class CoffeeTimerPage extends StatefulWidget {
 }
 
 class _CoffeeTimerPageState extends State<CoffeeTimerPage> {
+  String? _reviewSession;
   @override
   void initState() {
     super.initState();
@@ -2022,13 +2024,37 @@ class _CoffeeTimerPageState extends State<CoffeeTimerPage> {
       final c = widget.controller;
       final session = c.session;
       final brew = session?.brew ?? widget.pending;
-      if (session?.phase == CoffeePhase.stopped) return _Review(c, session!);
+      if (session?.phase == CoffeePhase.stopped) {
+        if (session!.events.contains('${session.id}/completed') &&
+            _reviewSession != session.id) {
+          return _page('COFFEE TIMER', [
+            CoffeeCompletion(
+              key: ValueKey(session.id),
+              seconds: session.elapsed(0) ~/ 1000,
+              onReview: () => setState(() => _reviewSession = session.id),
+            ),
+          ], logo: true);
+        }
+        return _Review(c, session);
+      }
       if (brew == null) {
         return _page('COFFEE TIMER', [
           const Text('No active brewing session.'),
         ], logo: true);
       }
       return _page('COFFEE TIMER', [
+        ValueListenableBuilder(
+          valueListenable: c.tick,
+          builder: (context, elapsed, _) {
+            final ms = session == null ? 0 : c.elapsed;
+            final stage = brew.stage(ms ~/ 1000);
+            return CoffeeAnalogDial(
+              seconds: ms ~/ 1000,
+              progress: (ms / (brew.recipe.finish * 1000)).clamp(0.0, 1.0),
+              label: ms >= brew.recipe.finish * 1000 ? '全工程終了' : stage.name,
+            );
+          },
+        ),
         _housing(
           _stack([
             ValueListenableBuilder(
@@ -2036,69 +2062,10 @@ class _CoffeeTimerPageState extends State<CoffeeTimerPage> {
               builder: (context, elapsed, _) {
                 final ms = session == null ? 0 : c.elapsed;
                 final stage = brew.stage(ms ~/ 1000);
-                final proportion = stage.end == stage.start
-                    ? 1.0
-                    : ((ms / 1000 - stage.start) / (stage.end - stage.start))
-                          .clamp(0.0, 1.0);
                 return _stack([
-                  Container(
-                    height: 215,
-                    decoration: BoxDecoration(
-                      color: _display,
-                      border: Border.all(color: _border),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        SizedBox(
-                          width: 158,
-                          height: 158,
-                          child: CircularProgressIndicator(
-                            value: proportion,
-                            strokeWidth: 7,
-                            color: const Color(0xffe1b177),
-                            backgroundColor: const Color(0xff463125),
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 17),
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              coffeeTime(ms ~/ 1000),
-                              style: const TextStyle(
-                                fontFamily: 'MPlus1Code',
-                                color: _warm,
-                                fontSize: 46,
-                              ),
-                            ),
-                          ),
-                        ),
-                        Positioned(
-                          bottom: 9,
-                          left: 5,
-                          right: 5,
-                          child: Column(
-                            children: [
-                              Text(
-                                stage.name,
-                                maxLines: 2,
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(color: _warm),
-                              ),
-                              Text(
-                                'TARGET ${coffeeTime(stage.end)}  ·  ${stage.index}/${brew.recipe.stages.length + 1}',
-                                style: const TextStyle(
-                                  color: _secondary,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
+                  Text(
+                    'TARGET ${coffeeTime(stage.end)} · ${stage.index}/${brew.recipe.stages.length + 1}',
+                    textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 8),
                   Row(
@@ -2292,16 +2259,16 @@ class _ReviewState extends State<_Review> {
   Widget build(BuildContext context) {
     final c = widget.c, s = widget.session;
     return _page(
-      widget.record == null ? 'BREW REVIEW' : 'EDIT BREW RECORD',
+      widget.record == null ? 'BREW REVIEW' : '抽出記録編集',
       [
         _housing(_details(s)),
         _housing(
           _stack([
             for (final entry in const {
-              'water': 'ACTUAL HOT WATER (g)',
-              'ice': 'ACTUAL ICE (g)',
-              'yield': 'ACTUAL EXTRACTED YIELD (g)',
-              'usage': 'RECORDED BEAN USAGE (g)',
+              'water': '実際の湯量（g）',
+              'ice': '実際の氷量（g）',
+              'yield': '抽出量（g）',
+              'usage': '使用した豆の量（g）',
             }.entries)
               if (entry.key != 'usage' || widget.record == null)
                 _field(
@@ -2312,17 +2279,28 @@ class _ReviewState extends State<_Review> {
                 ),
             for (final metric in coffeeTaste)
               _choice(
-                metric,
+                const {
+                      'Acidity': '酸味',
+                      'Bitterness': '苦味',
+                      'Sweetness': '甘味',
+                      'Body': 'コク',
+                      'Aroma': '香り',
+                      'Aftertaste': '余韻',
+                      '雑味 (higher = stronger off-flavor)': '雑味（高いほど強い）',
+                      'Overall balance': '全体のバランス',
+                      'Overall satisfaction': '満足度',
+                    }[metric] ??
+                    metric,
                 (review[metric] ?? 0) as int,
-                {0: 'UNRECORDED', for (var i = 1; i <= 5; i++) i: '$i'},
+                {0: '未記録', for (var i = 1; i <= 5; i++) i: '$i'},
                 (rating) => setState(
                   () => review[metric] = rating == 0 ? null : rating,
                 ),
               ),
             for (final entry in const {
-              'notes': 'BREW NOTES',
-              'taste': 'TASTING NOTES',
-              'adjustment': 'NEXT-BREW ADJUSTMENT',
+              'notes': '抽出メモ',
+              'taste': '味覚メモ',
+              'adjustment': '次回の調整',
             }.entries)
               _field(
                 entry.value,
@@ -2334,8 +2312,8 @@ class _ReviewState extends State<_Review> {
         ),
         if (MediaQuery.viewInsetsOf(context).bottom > 0) _saveButton(),
         if (widget.record == null)
-          _button('DISCARD BREW', () async {
-            if (!await _confirm(context, 'Discard the stopped brew?')) return;
+          _button('抽出記録を破棄', () async {
+            if (!await _confirm(context, '抽出記録を破棄しますか？')) return;
             if (await c.discard() && context.mounted) Navigator.pop(context);
           }),
         if (error != null) Text(error!),
@@ -2349,7 +2327,7 @@ class _ReviewState extends State<_Review> {
   Widget _saveButton() {
     final c = widget.c, s = widget.session;
     return _button(
-      'SAVE BREW RECORD',
+      '抽出記録を保存',
       saving
           ? null
           : () async {

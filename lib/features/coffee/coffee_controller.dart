@@ -64,7 +64,10 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
 
   int get now => _clock().millisecondsSinceEpoch;
   int get elapsed => session?.phase == CoffeePhase.running
-      ? max(_highestElapsed, session!.elapsed(now))
+      ? min(
+          session!.brew.recipe.finish * 1000,
+          max(_highestElapsed, session!.elapsed(now)),
+        )
       : session?.elapsed(now) ?? 0;
   bool get available => _available;
 
@@ -276,6 +279,10 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
   Future<bool> pause() => _perform(() async {
     final current = session;
     if (current == null || current.phase != CoffeePhase.running) return;
+    if (elapsed >= current.brew.recipe.finish * 1000) {
+      await _updateAlarms(skip: !_visible);
+      return;
+    }
     _cancelSound();
     final time = current.phase == CoffeePhase.running
         ? current.started + current.pauses + elapsed
@@ -311,6 +318,11 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
   Future<bool> stop() => _perform(() async {
     final current = session;
     if (current == null || current.phase == CoffeePhase.stopped) return;
+    if (current.phase == CoffeePhase.running &&
+        elapsed >= current.brew.recipe.finish * 1000) {
+      await _updateAlarms(skip: !_visible);
+      return;
+    }
     _cancelSound();
     final time = current.phase == CoffeePhase.running
         ? current.started + current.pauses + elapsed
@@ -459,21 +471,42 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
               !current.events.contains(event.id),
         )
         .toList();
-    if (due.isEmpty && (!invalid || current.clockWarning) && !skip) return;
+    final complete = elapsed >= current.brew.recipe.finish * 1000;
+    if (!complete &&
+        due.isEmpty &&
+        (!invalid || current.clockWarning) &&
+        !skip) {
+      return;
+    }
+    final terminal =
+        current.started + current.pauses + current.brew.recipe.finish * 1000;
+    final date = complete
+        ? (await const OperationDateService().current()).value
+        : null;
     final next = current.change(
-      checked: max(time, current.started + current.pauses + elapsed),
-      events: {...current.events, ...due.map(key)},
+      phase: complete ? CoffeePhase.stopped : null,
+      boundary: complete ? terminal : null,
+      operationDate: date,
+      checked: complete
+          ? terminal
+          : max(time, current.started + current.pauses + elapsed),
+      events: {
+        ...current.events,
+        ...due.map(key),
+        if (complete) '${current.id}/completed',
+      },
       warning: invalid || current.clockWarning,
     );
     final applied = await _replace(current, next);
-    if (invalid || skip) _signal();
+    if (invalid || skip || complete) _signal();
+    if (applied && complete) _schedule();
     if (applied &&
         !skip &&
         !invalid &&
         _visible &&
         !_disposed &&
         settings['alarm'] != false) {
-      final playbackElapsed = this.elapsed;
+      final playbackElapsed = max(elapsed, current.elapsed(now));
       final eligible =
           due
               .where(
