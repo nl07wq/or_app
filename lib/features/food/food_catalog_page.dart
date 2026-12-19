@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -167,7 +168,7 @@ class _FoodCatalogPageState extends State<FoodCatalogPage> {
 
   Future<void> _selectView(_FoodDatabaseView view) async {
     if (_view == view) return;
-    GlobalTouchRipple.previewFeedback(TouchFeedbackSound.cursor);
+    GlobalTouchRipple.previewFeedback(TouchFeedbackSound.water);
     setState(() {
       _view = view;
       _search.clear();
@@ -328,11 +329,12 @@ class _FoodCatalogPageState extends State<FoodCatalogPage> {
                         : 'SELECT FOOD'
                   : 'FOOD DATABASE',
             ),
-      floatingActionButton:
-          widget.selectionMode ||
-              appInitializationController.value.isReadOnly ||
-              (_view == _FoodDatabaseView.meal &&
-                  !BaseCampPresentation.isActive(context))
+      floatingActionButton: BaseCampPresentation.isActive(context)
+          ? null
+          : widget.selectionMode ||
+                appInitializationController.value.isReadOnly ||
+                (_view == _FoodDatabaseView.meal &&
+                    !BaseCampPresentation.isActive(context))
           ? null
           : FloatingActionButton.extended(
               key: const ValueKey('food-catalog-add'),
@@ -348,82 +350,111 @@ class _FoodCatalogPageState extends State<FoodCatalogPage> {
                 _FoodDatabaseView.meal => 'CREATE MEAL',
               }),
             ).actionableFeedback(),
-      body: Padding(
-        padding: BaseCampPresentation.isActive(context)
-            ? const EdgeInsets.all(12)
-            : AppSpacing.cardPadding,
-        child: Column(
-          children: [
-            if (widget.recipesEnabled && !widget.selectionViewLocked) ...[
-              SegmentedButton<_FoodDatabaseView>(
-                key: const ValueKey('food-database-type'),
-                segments: [
-                  const ButtonSegment(
-                    value: _FoodDatabaseView.food,
-                    icon: Icon(Icons.restaurant_outlined),
-                    label: Text('FOOD', maxLines: 1, softWrap: false),
-                  ),
-                  const ButtonSegment(
-                    value: _FoodDatabaseView.recipe,
-                    icon: Icon(Icons.menu_book_outlined),
-                    label: Text('RECIPE', maxLines: 1, softWrap: false),
-                  ),
-                  if (widget.mealsEnabled)
-                    const ButtonSegment(
-                      value: _FoodDatabaseView.meal,
-                      icon: Icon(Icons.view_list_outlined),
-                      label: Text('MEAL', maxLines: 1, softWrap: false),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          Padding(
+            padding: BaseCampPresentation.isActive(context)
+                ? const EdgeInsets.all(12)
+                : AppSpacing.cardPadding,
+            child: Column(
+              children: [
+                if (widget.recipesEnabled && !widget.selectionViewLocked) ...[
+                  SegmentedButton<_FoodDatabaseView>(
+                    key: const ValueKey('food-database-type'),
+                    segments: [
+                      const ButtonSegment(
+                        value: _FoodDatabaseView.food,
+                        icon: Icon(Icons.restaurant_outlined),
+                        label: Text('FOOD', maxLines: 1, softWrap: false),
+                      ),
+                      const ButtonSegment(
+                        value: _FoodDatabaseView.recipe,
+                        icon: Icon(Icons.menu_book_outlined),
+                        label: Text('RECIPE', maxLines: 1, softWrap: false),
+                      ),
+                      if (widget.mealsEnabled)
+                        const ButtonSegment(
+                          value: _FoodDatabaseView.meal,
+                          icon: Icon(Icons.view_list_outlined),
+                          label: Text('MEAL', maxLines: 1, softWrap: false),
+                        ),
+                    ],
+                    style: const ButtonStyle(
+                      padding: WidgetStatePropertyAll(
+                        EdgeInsets.symmetric(horizontal: 6),
+                      ),
+                      visualDensity: VisualDensity.compact,
                     ),
+                    selected: {_view},
+                    onSelectionChanged: (value) => _selectView(value.single),
+                  ).actionableFeedback(
+                    enabled: true,
+                    role: ActionableFeedbackRole.silent,
+                  ),
+                  AppSpacing.gapMD,
                 ],
-                style: const ButtonStyle(
-                  padding: WidgetStatePropertyAll(
-                    EdgeInsets.symmetric(horizontal: 6),
+                if (_view == _FoodDatabaseView.food)
+                  Expanded(child: _foodDatabaseSurface())
+                else ...[
+                  OperationTextField(
+                    key: const ValueKey('food-catalog-search'),
+                    controller: _search,
+                    label: _view == _FoodDatabaseView.recipe
+                        ? 'SEARCH RECIPE NAME'
+                        : 'SEARCH MEAL NAME',
+                    onChanged: (_) => setState(() {}),
                   ),
-                  visualDensity: VisualDensity.compact,
-                ),
-                selected: {_view},
-                onSelectionChanged: (value) => _selectView(value.single),
-              ).actionableFeedback(
-                enabled: true,
-                role: ActionableFeedbackRole.silent,
-              ),
-              AppSpacing.gapMD,
-            ],
-            if (_view == _FoodDatabaseView.food)
-              Expanded(child: _foodDatabaseSurface())
-            else ...[
-              OperationTextField(
-                key: const ValueKey('food-catalog-search'),
-                controller: _search,
-                label: _view == _FoodDatabaseView.recipe
-                    ? 'SEARCH RECIPE NAME'
-                    : 'SEARCH MEAL NAME',
-                onChanged: (_) => setState(() {}),
-              ),
-              AppSpacing.gapMD,
-              if (_view == _FoodDatabaseView.meal &&
-                  !widget.selectionMode &&
-                  !appInitializationController.value.isReadOnly &&
-                  !BaseCampPresentation.isActive(context)) ...[
-                SizedBox(
-                  width: double.infinity,
-                  child: OperationButton(
-                    key: const ValueKey('food-catalog-add'),
-                    icon: Icons.add,
-                    text: 'CREATE MEAL',
-                    onPressed: _openMealEditor,
+                  AppSpacing.gapMD,
+                  if (_view == _FoodDatabaseView.meal &&
+                      !widget.selectionMode &&
+                      !appInitializationController.value.isReadOnly &&
+                      !BaseCampPresentation.isActive(context)) ...[
+                    SizedBox(
+                      width: double.infinity,
+                      child: OperationButton(
+                        key: const ValueKey('food-catalog-add'),
+                        icon: Icons.add,
+                        text: 'CREATE MEAL',
+                        onPressed: _openMealEditor,
+                      ),
+                    ),
+                    AppSpacing.gapMD,
+                  ],
+                  Expanded(
+                    child: BaseCampPresentation.isActive(context)
+                        ? Padding(
+                            padding: const EdgeInsets.only(bottom: 128),
+                            child: _body(),
+                          )
+                        : _body(),
                   ),
-                ),
-                AppSpacing.gapMD,
+                ],
               ],
-              Expanded(child: _body()),
-              if (BaseCampPresentation.isActive(context) &&
-                  !widget.selectionMode &&
-                  !appInitializationController.value.isReadOnly)
-                _supplyRegisterAction(),
-            ],
-          ],
-        ),
+            ),
+          ),
+
+          if (BaseCampPresentation.isActive(context) &&
+              !widget.selectionMode &&
+              !appInitializationController.value.isReadOnly)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 12,
+              child: _SupplyIntakeButton(
+                label: switch (_view) {
+                  _FoodDatabaseView.food => 'REGISTER FOOD',
+                  _FoodDatabaseView.recipe => 'REGISTER RECIPE',
+                  _FoodDatabaseView.meal => 'REGISTER MEAL',
+                },
+                onPressed: switch (_view) {
+                  _FoodDatabaseView.food => _openEditor,
+                  _FoodDatabaseView.recipe => _openRecipeEditor,
+                  _FoodDatabaseView.meal => _openMealEditor,
+                },
+              ),
+            ),
+        ],
       ),
     ),
   );
@@ -431,23 +462,6 @@ class _FoodCatalogPageState extends State<FoodCatalogPage> {
   Widget _foodDatabaseSurface() => Builder(
     builder: (context) =>
         isFoodSupply(context) ? _supplyCatalog() : _legacyFoodDatabaseSurface(),
-  );
-
-  Widget _supplyRegisterAction() => SizedBox(
-    width: double.infinity,
-    child: ElevatedButton(
-      key: const ValueKey('food-catalog-add'),
-      onPressed: switch (_view) {
-        _FoodDatabaseView.food => _openEditor,
-        _FoodDatabaseView.recipe => _openRecipeEditor,
-        _FoodDatabaseView.meal => _openMealEditor,
-      },
-      child: Text(switch (_view) {
-        _FoodDatabaseView.food => '＋ REGISTER FOOD',
-        _FoodDatabaseView.recipe => '＋ ADD RECIPE',
-        _FoodDatabaseView.meal => '＋ CREATE MEAL',
-      }),
-    ).actionableFeedback(),
   );
 
   Widget _supplyCatalog() {
@@ -494,10 +508,7 @@ class _FoodCatalogPageState extends State<FoodCatalogPage> {
           return Column(
             children: [
               if (entries.isEmpty) const Text('食品が見つかりません'),
-              if (canRegister) ...[
-                const SizedBox(height: 4),
-                _supplyRegisterAction(),
-              ],
+              if (canRegister) const SizedBox(height: 128),
             ],
           );
         }
@@ -664,7 +675,7 @@ class _FoodCatalogPageState extends State<FoodCatalogPage> {
 
   void _selectCategory(FoodCatalogCategory? category) {
     if (_selectedCategory == category) return;
-    GlobalTouchRipple.previewFeedback(TouchFeedbackSound.cursor);
+    GlobalTouchRipple.previewFeedback(TouchFeedbackSound.water);
     setState(() => _selectedCategory = category);
   }
 
@@ -1286,7 +1297,7 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
     );
     if (selection == null || !mounted) return;
     if (selection.visualKey == _visualKey) return;
-    GlobalTouchRipple.previewFeedback(TouchFeedbackSound.cursor);
+    GlobalTouchRipple.previewFeedback(TouchFeedbackSound.water);
     setState(() => _visualKey = selection.visualKey);
   }
 
@@ -1775,7 +1786,7 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
                                     if (value == null) return;
                                     if (value == _category) return;
                                     GlobalTouchRipple.previewFeedback(
-                                      TouchFeedbackSound.cursor,
+                                      TouchFeedbackSound.water,
                                     );
                                     setState(() => _category = value);
                                   },
@@ -2915,4 +2926,186 @@ bool _hasValidGtinCheckDigit(String barcode) {
   }
   final expected = (10 - sum % 10) % 10;
   return expected == int.parse(barcode[barcode.length - 1]);
+}
+
+class _SupplyIntakeButton extends StatefulWidget {
+  const _SupplyIntakeButton({required this.label, required this.onPressed});
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  State<_SupplyIntakeButton> createState() => _SupplyIntakeButtonState();
+}
+
+class _SupplyIntakeButtonState extends State<_SupplyIntakeButton> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.bottomCenter,
+    child: Semantics(
+      button: true,
+      label: '${widget.label}, SUPPLY INTAKE, CATALOG ENTRY',
+      child: Listener(
+        onPointerDown: (_) => setState(() => _pressed = true),
+        onPointerUp: (_) {
+          if (mounted) setState(() => _pressed = false);
+        },
+        onPointerCancel: (_) {
+          if (mounted) setState(() => _pressed = false);
+        },
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: widget.onPressed,
+            borderRadius: BorderRadius.circular(7),
+            child: SizedBox(
+              width: math.min(280, MediaQuery.sizeOf(context).width - 24),
+              height: 88,
+              child: CustomPaint(
+                painter: _SupplyIntakePainter(
+                  label: widget.label,
+                  pressed: _pressed,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _SupplyIntakePainter extends CustomPainter {
+  const _SupplyIntakePainter({required this.label, required this.pressed});
+  final String label;
+  final bool pressed;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final scale = size.width / 280;
+    canvas.save();
+    canvas.scale(scale, scale);
+    final shadow = Paint()..color = const Color(0x66766e57);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(0, 5, 280, 88),
+        const Radius.circular(7),
+      ),
+      shadow,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(0, 0, 280, 88),
+        const Radius.circular(7),
+      ),
+      Paint()..color = const Color(0xff3e4834),
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(0, 0, 280, 88),
+        const Radius.circular(7),
+      ),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..color = const Color(0xff899477),
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(9, 9, 66, 70),
+        const Radius.circular(4),
+      ),
+      Paint()
+        ..color = pressed ? const Color(0xff46543b) : const Color(0xff69765a),
+    );
+    final icon = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.8
+      ..color = const Color(0xffe5dec6);
+    final box = Path()
+      ..moveTo(21, 30)
+      ..lineTo(42, 20)
+      ..lineTo(63, 30)
+      ..lineTo(63, 55)
+      ..lineTo(42, 66)
+      ..lineTo(21, 55)
+      ..close();
+    canvas.drawPath(box, icon);
+    canvas.drawLine(const Offset(21, 30), const Offset(42, 41), icon);
+    canvas.drawLine(const Offset(63, 30), const Offset(42, 41), icon);
+    canvas.drawLine(const Offset(42, 41), const Offset(42, 66), icon);
+    canvas.drawCircle(
+      const Offset(58, 61),
+      12,
+      Paint()..color = const Color(0xff3e4834),
+    );
+    canvas.drawCircle(const Offset(58, 61), 12, icon);
+    canvas.drawLine(const Offset(58, 55), const Offset(58, 67), icon);
+    canvas.drawLine(const Offset(52, 61), const Offset(64, 61), icon);
+    _label(
+      canvas,
+      'SUPPLY INTAKE',
+      const Offset(89, 23),
+      9,
+      const Color(0xffb7c0a5),
+      spacing: 1.8,
+    );
+    _label(
+      canvas,
+      label,
+      const Offset(89, 46),
+      16,
+      const Color(0xffe5dec6),
+      bold: true,
+    );
+    canvas.drawLine(
+      const Offset(89, 55),
+      const Offset(266, 55),
+      Paint()..color = const Color(0xff899477),
+    );
+    _label(
+      canvas,
+      'CATALOG ENTRY',
+      const Offset(89, 70),
+      9,
+      const Color(0xffb7c0a5),
+      spacing: 1,
+    );
+    canvas.drawCircle(
+      const Offset(260, 18),
+      3,
+      Paint()
+        ..color = pressed ? const Color(0xffd6f4a0) : const Color(0xffc3ce9a),
+    );
+    canvas.restore();
+  }
+
+  void _label(
+    Canvas canvas,
+    String text,
+    Offset offset,
+    double size,
+    Color color, {
+    bool bold = false,
+    double spacing = 0,
+  }) {
+    final painter = TextPainter(
+      text: TextSpan(
+        style: TextStyle(
+          fontSize: size,
+          color: color,
+          fontWeight: bold ? FontWeight.bold : null,
+          letterSpacing: spacing,
+        ),
+        text: text,
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout(maxWidth: 185);
+    painter.paint(canvas, offset);
+  }
+
+  @override
+  bool shouldRepaint(covariant _SupplyIntakePainter oldDelegate) =>
+      oldDelegate.pressed != pressed || oldDelegate.label != label;
 }

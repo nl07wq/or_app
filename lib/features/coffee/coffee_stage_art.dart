@@ -1,0 +1,316 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import 'coffee_model.dart';
+
+/// Bounded, stage-aware brewing illustration.  The authoritative clock and
+/// recipe remain in CoffeeController; this painter only renders guidance.
+class CoffeeStageArt extends StatefulWidget {
+  const CoffeeStageArt({
+    super.key,
+    required this.brew,
+    required this.elapsedMs,
+    required this.paused,
+    this.reducedMotion = false,
+  });
+  final CoffeeBrew brew;
+  final int elapsedMs;
+  final bool paused;
+  final bool reducedMotion;
+
+  @override
+  State<CoffeeStageArt> createState() => _CoffeeStageArtState();
+}
+
+class _CoffeeStageArtState extends State<CoffeeStageArt>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _motion = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 9600),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.reducedMotion && !widget.paused) _motion.repeat();
+  }
+
+  @override
+  void didUpdateWidget(covariant CoffeeStageArt oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.reducedMotion || widget.paused) {
+      _motion.stop();
+    } else if (!_motion.isAnimating) {
+      _motion.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _motion.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+    child: AnimatedBuilder(
+      animation: _motion,
+      builder: (context, _) => SizedBox(
+        height: 320,
+        child: CustomPaint(
+          painter: _CoffeeStagePainter(
+            brew: widget.brew,
+            elapsedMs: widget.elapsedMs,
+            motionMs: (_motion.value * 9600).round(),
+            reducedMotion: widget.reducedMotion,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _CoffeeStagePainter extends CustomPainter {
+  _CoffeeStagePainter({
+    required this.brew,
+    required this.elapsedMs,
+    required this.motionMs,
+    required this.reducedMotion,
+  });
+  final CoffeeBrew brew;
+  final int elapsedMs;
+  final int motionMs;
+  final bool reducedMotion;
+
+  static const _bg = Color(0xff211713);
+  static const _dial = Color(0xff130d09);
+  static const _gold = Color(0xffffd49b);
+  static const _amber = Color(0xffe1b177);
+  static const _inactive = Color(0xff463125);
+  static const _primary = Color(0xfff2dfc5);
+  static const _secondary = Color(0xffc5a586);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final scale = math.min(size.width / 390, size.height / 480);
+    canvas.save();
+    canvas.translate((size.width - 390 * scale) / 2, 0);
+    canvas.scale(scale);
+    canvas.drawRect(const Rect.fromLTWH(0, 0, 390, 480), Paint()..color = _bg);
+    final seconds = elapsedMs / 1000;
+    final stage = brew.stage(seconds.floor());
+    final duration = math.max(1, stage.end - stage.start);
+    final stageElapsed = (seconds - stage.start).clamp(0, duration);
+    final progress = stageElapsed / duration;
+    final warning = (stage.end - seconds).clamp(0, 3);
+    final pulse = reducedMotion || warning <= 0
+        ? 1.0
+        : .65 + .35 * math.cos(2 * math.pi * ((3 - warning) / 1));
+    _dialPaint(canvas, progress, pulse, stage, seconds);
+    _equipment(canvas, stage, seconds);
+    canvas.restore();
+  }
+
+  void _dialPaint(
+    Canvas canvas,
+    double progress,
+    double pulse,
+    ({String name, int start, int end, int index, int add, int scale}) stage,
+    double seconds,
+  ) {
+    const center = Offset(195, 170);
+    canvas.drawCircle(center, 153, Paint()..color = _dial);
+    canvas.drawCircle(
+      center,
+      153,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 9
+        ..color = const Color(0xffa58060),
+    );
+    for (var i = 0; i < 60; i++) {
+      final angle = -math.pi / 2 + i * 2 * math.pi / 60;
+      final major = i % 5 == 0;
+      final inner = major ? 125.0 : 132.0;
+      final active = i / 60 <= progress;
+      final paint = Paint()
+        ..color = active ? _gold.withOpacity(pulse) : _inactive
+        ..strokeWidth = major ? 2.5 : 1.3
+        ..strokeCap = StrokeCap.round;
+      canvas.drawLine(
+        center + Offset(math.cos(angle), math.sin(angle)) * inner,
+        center + Offset(math.cos(angle), math.sin(angle)) * 141,
+        paint,
+      );
+    }
+    final arc = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..color = _amber.withOpacity(pulse);
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: 119),
+      -math.pi / 2,
+      2 * math.pi * progress,
+      false,
+      arc,
+    );
+    final remaining = math.max(0, (stage.end - seconds).ceil());
+    _text(
+      canvas,
+      coffeeTime(remaining),
+      const Offset(195, 159),
+      38,
+      _gold,
+      mono: true,
+    );
+    _text(canvas, stage.name, const Offset(195, 198), 14, _primary, bold: true);
+    _text(
+      canvas,
+      '${stage.index} / ${brew.recipe.stages.length + 1}',
+      const Offset(195, 218),
+      11,
+      _secondary,
+    );
+    _text(
+      canvas,
+      'TOTAL ${coffeeTime(seconds.floor())} / ${coffeeTime(brew.recipe.finish)}',
+      const Offset(195, 240),
+      11,
+      _secondary,
+      mono: true,
+    );
+  }
+
+  void _equipment(
+    Canvas canvas,
+    ({String name, int start, int end, int index, int add, int scale}) stage,
+    double seconds,
+  ) {
+    final pouring = stage.name == 'BLOOM' || stage.name.contains('POUR');
+    final bloomWaiting = stage.name == 'BLOOM' && seconds - stage.start >= 10;
+    final draw = stage.name.contains('DRAW');
+    final origin = const Offset(110, 57);
+    canvas.save();
+    canvas.translate(origin.dx, origin.dy);
+    if (pouring && !bloomWaiting && !draw) {
+      final kettle = Paint()..color = const Color(0xffa58060);
+      canvas.save();
+      canvas.translate(37, 35);
+      canvas.rotate(-16 * math.pi / 180);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(0, 0, 44, 34),
+          const Radius.circular(8),
+        ),
+        kettle,
+      );
+      canvas.drawLine(
+        const Offset(42, 28),
+        const Offset(88, 4),
+        Paint()
+          ..color = _primary
+          ..strokeWidth = 3,
+      );
+      canvas.restore();
+      final stream = Paint()
+        ..color = _primary.withOpacity(.75)
+        ..strokeWidth = 2.5
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round;
+      final path = Path()
+        ..moveTo(89, 7)
+        ..quadraticBezierTo(104, 23, 103, 47);
+      canvas.drawPath(path, stream);
+    }
+    if (bloomWaiting || stage.name == 'BLOOM') {
+      for (var i = 0; i < 3; i++) {
+        final q = ((motionMs + i * 800) % 2400) / 2400;
+        final p = Path()
+          ..moveTo(83 + i * 20, 39)
+          ..quadraticBezierTo(70 + i * 20, 29, 83 + i * 20, 20)
+          ..quadraticBezierTo(96 + i * 20, 10, 83 + i * 20, 1);
+        canvas.save();
+        canvas.translate(3 * math.sin(2 * math.pi * q), 5 - 22 * q);
+        canvas.drawPath(
+          p,
+          Paint()
+            ..color = _primary.withOpacity(.65 * math.sin(math.pi * q))
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2
+            ..strokeCap = StrokeCap.round,
+        );
+        canvas.restore();
+      }
+    }
+    final surface =
+        (124 -
+                32 *
+                    math.pow(
+                      (seconds / math.max(1, brew.recipe.finish)).clamp(0, 1),
+                      .9,
+                    ))
+            .toDouble();
+    final server = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(70, 87, 67, 45),
+      const Radius.circular(10),
+    );
+    canvas.drawRRect(server, Paint()..color = _primary.withOpacity(.10));
+    canvas.drawLine(
+      const Offset(80, 88),
+      const Offset(127, 88),
+      Paint()
+        ..color = _primary
+        ..strokeWidth = 2,
+    );
+    canvas.save();
+    canvas.clipRRect(server);
+    canvas.drawRect(
+      Rect.fromLTWH(65, surface, 76, 145 - surface),
+      Paint()..color = const Color(0xff69402a),
+    );
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(103, surface), width: 72, height: 6),
+      Paint()..color = const Color(0xffb98a58).withOpacity(.8),
+    );
+    canvas.restore();
+    if (draw && seconds > 3) {
+      final q = (motionMs % 850) / 850;
+      canvas.drawCircle(
+        Offset(103, 98 + q * math.max(0, surface - 98).toDouble()),
+        2,
+        Paint()
+          ..color = const Color(0xffb98a58).withOpacity(math.sin(math.pi * q)),
+      );
+    }
+    canvas.restore();
+  }
+
+  void _text(
+    Canvas canvas,
+    String value,
+    Offset center,
+    double size,
+    Color color, {
+    bool bold = false,
+    bool mono = false,
+  }) {
+    final p = TextPainter(
+      text: TextSpan(
+        text: value,
+        style: TextStyle(
+          color: color,
+          fontSize: size,
+          fontWeight: bold ? FontWeight.bold : FontWeight.normal,
+          fontFamily: mono ? 'monospace' : null,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    p.paint(canvas, Offset(center.dx - p.width / 2, center.dy - p.height / 2));
+  }
+
+  @override
+  bool shouldRepaint(covariant _CoffeeStagePainter oldDelegate) =>
+      oldDelegate.elapsedMs != elapsedMs || oldDelegate.motionMs != motionMs;
+}

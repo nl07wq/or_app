@@ -209,26 +209,12 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
         !unlocked ||
         !_platform.play(
           countdown
-              ? const [
-                  100,
-                  -900,
-                  100,
-                  -900,
-                  100,
-                  -900,
-                  100,
-                  -900,
-                  100,
-                  -900,
-                  100,
-                  100,
-                  100,
-                ]
+              ? const [100, -900, 100, -900, 100, 100, 100, 100]
               : const [120],
           coffeeNumber(settings['gain'] ?? .7, max: 1),
           hz: countdown ? 1800 : 2000,
           gap: countdown ? 70 : 100,
-          confirmationFrom: countdown ? 5 : null,
+          confirmationFrom: countdown ? 3 : null,
         );
     _signal();
   }
@@ -457,7 +443,9 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
     _mono = mono;
     final elapsed = this.elapsed;
     String key(CoffeeAlarmEvent event) => '${current.id}/${event.id}';
-    final warning = (settings['warning'] ?? 5) as int;
+    // V1.1 uses a short three-second advance warning by default.  Persisted
+    // user choices (OFF/5/10) remain valid and are still respected.
+    final warning = (settings['warning'] ?? 3) as int;
     final scheduleKey = (current.id, warning);
     if (scheduleKey != _alarmScheduleKey) {
       _alarmScheduleKey = scheduleKey;

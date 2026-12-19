@@ -8,6 +8,7 @@ import 'coffee_art.dart';
 import 'coffee_completion.dart';
 import 'coffee_controller.dart';
 import 'coffee_model.dart';
+import 'coffee_stage_art.dart';
 
 const _background = Color(0xff211713);
 const _display = Color(0xff130d09);
@@ -1943,8 +1944,8 @@ class _CoffeeOptions extends StatelessWidget {
           ),
           _choice(
             'ADVANCE WARNING',
-            (c.settings['warning'] ?? 5) as int,
-            {0: 'OFF', 5: '5 seconds', 10: '10 seconds'},
+            (c.settings['warning'] ?? 3) as int,
+            {0: 'OFF', 3: '3 seconds', 5: '5 seconds', 10: '10 seconds'},
             (v) => _set('warning', v),
           ),
           _Gain(c),
@@ -2047,11 +2048,10 @@ class _CoffeeTimerPageState extends State<CoffeeTimerPage> {
           valueListenable: c.tick,
           builder: (context, elapsed, _) {
             final ms = session == null ? 0 : c.elapsed;
-            final stage = brew.stage(ms ~/ 1000);
-            return CoffeeAnalogDial(
-              seconds: ms ~/ 1000,
-              progress: (ms / (brew.recipe.finish * 1000)).clamp(0.0, 1.0),
-              label: ms >= brew.recipe.finish * 1000 ? '全工程終了' : stage.name,
+            return CoffeeStageArt(
+              brew: brew,
+              elapsedMs: ms,
+              paused: session?.phase == CoffeePhase.paused,
             );
           },
         ),
@@ -2278,7 +2278,7 @@ class _ReviewState extends State<_Review> {
                   number: true,
                 ),
             for (final metric in coffeeTaste)
-              _choice(
+              _editableTasteRating(
                 const {
                       'Acidity': '酸味',
                       'Bitterness': '苦味',
@@ -2286,17 +2286,28 @@ class _ReviewState extends State<_Review> {
                       'Body': 'コク',
                       'Aroma': '香り',
                       'Aftertaste': '余韻',
-                      '雑味 (higher = stronger off-flavor)': '雑味（高いほど強い）',
+                      '雑味 (higher = stronger off-flavor)': '雑味',
                       'Overall balance': '全体のバランス',
-                      'Overall satisfaction': '満足度',
+                      'Overall satisfaction': '総合満足度',
                     }[metric] ??
                     metric,
-                (review[metric] ?? 0) as int,
-                {0: '未記録', for (var i = 1; i <= 5; i++) i: '$i'},
-                (rating) => setState(
-                  () => review[metric] = rating == 0 ? null : rating,
-                ),
+                review[metric] as int?,
+                offFlavor: metric.startsWith('雑味'),
+                onChanged: (value) => setState(() => review[metric] = value),
               ),
+            const Text(
+              '雑味は数値が高いほど強い',
+              style: TextStyle(color: _secondary, fontSize: 11),
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: () => setState(() {
+                  for (final metric in coffeeTaste) review[metric] = null;
+                }),
+                child: const Text('評価をクリア'),
+              ),
+            ),
             for (final entry in const {
               'notes': '抽出メモ',
               'taste': '味覚メモ',
@@ -2568,6 +2579,50 @@ Widget _tasteRating(String label, int? value, {required bool offFlavor}) =>
       ),
     );
 
+Widget _editableTasteRating(
+  String label,
+  int? value, {
+  required bool offFlavor,
+  required ValueChanged<int?> onChanged,
+}) => Semantics(
+  label: '$label ${value ?? '未評価'}',
+  child: SizedBox(
+    height: 44,
+    child: Row(
+      children: [
+        SizedBox(width: 74, child: Text(label)),
+        for (var i = 1; i <= 5; i++)
+          Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => onChanged(value == i ? null : i),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 2,
+                  vertical: 16,
+                ),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: value != null && i <= value
+                        ? (offFlavor
+                              ? const Color(0xffbc8b58)
+                              : const Color(0xffd7b28d))
+                        : const Color(0xff35251c),
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        SizedBox(
+          width: 26,
+          child: Text(value?.toString() ?? '—', textAlign: TextAlign.right),
+        ),
+      ],
+    ),
+  ),
+);
+
 class _BrewDetail extends StatelessWidget {
   const _BrewDetail(this.c, this.id);
   final CoffeeController c;
@@ -2584,17 +2639,59 @@ class _BrewDetail extends StatelessWidget {
       final review = coffeeMap(record['review']);
       final beanId = s.brew.bean['id'];
       return _page('BREW RECORD', [
-        _housing(_details(s)),
+        _housing(_recordSummary(s)),
+        _housing(_recordConditions(s)),
+        _housing(_recordActuals(review)),
         _housing(
           _stack([
-            for (final entry in review.entries)
-              if (entry.value != null && entry.value != '')
-                Text('${entry.key}: ${entry.value}'),
-            for (final (index, stage) in s.brew.recipe.stages.indexed)
-              Text(
-                '${stage.name} · ${coffeeTime(stage.start)}–${coffeeTime(stage.end)} · scale ${s.brew.targets[index]} g',
+            const Text(
+              '味覚評価',
+              style: TextStyle(color: _warm, fontWeight: FontWeight.bold),
+            ),
+            for (final (index, label) in const [
+              '酸味',
+              '苦味',
+              '甘味',
+              'コク',
+              '香り',
+              '余韻',
+              '雑味',
+            ].indexed)
+              _tasteRating(
+                label,
+                review[coffeeTaste[index]] as int?,
+                offFlavor: index == 6,
               ),
+            const Text(
+              '雑味は数値が高いほど強い',
+              style: TextStyle(color: _secondary, fontSize: 11),
+            ),
+            const Divider(color: _border),
+            Text('全体のバランス  ${review['Overall balance'] ?? '—'}'),
+            Text('総合満足度  ${review['Overall satisfaction'] ?? '—'}'),
           ]),
+        ),
+        _housing(
+          ExpansionTile(
+            title: const Text('抽出工程・メモ'),
+            childrenPadding: const EdgeInsets.all(12),
+            children: [
+              for (final (index, stage) in s.brew.recipe.stages.indexed)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    '${stage.name} · ${coffeeTime(stage.start)}–${coffeeTime(stage.end)} · ${s.brew.targets[index]} g',
+                  ),
+                ),
+              for (final key in ['notes', 'taste', 'adjustment'])
+                if (review[key] case final value?
+                    when value.toString().isNotEmpty)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text('$key: $value'),
+                  ),
+            ],
+          ),
         ),
         _button(
           'REUSE CONDITIONS',
@@ -2700,3 +2797,56 @@ class _BrewDetail extends StatelessWidget {
     },
   );
 }
+
+Widget _recordSummary(CoffeeSession s) => _stack([
+  Text(
+    s.brew.bean['name'] as String,
+    style: const TextStyle(
+      color: _warm,
+      fontSize: 21,
+      fontWeight: FontWeight.bold,
+    ),
+  ),
+  Text(
+    '${s.operationDate} · ${s.brew.recipe.ice ? 'ICE' : 'HOT'} · ${s.brew.strength} · ${coffeeTime(s.elapsed(0) ~/ 1000)}',
+  ),
+]);
+
+Widget _recordConditions(CoffeeSession s) => _stack([
+  const Text(
+    '抽出条件',
+    style: TextStyle(color: _warm, fontWeight: FontWeight.bold),
+  ),
+  Row(
+    children: [
+      Expanded(child: _lcd('豆量', '${s.brew.grams} g')),
+      const SizedBox(width: 6),
+      Expanded(child: _lcd('挽き目', s.brew.grind.isEmpty ? '—' : s.brew.grind)),
+      const SizedBox(width: 6),
+      Expanded(child: _lcd('湯温', '${s.brew.temperature}°C')),
+      const SizedBox(width: 6),
+      Expanded(child: _lcd('比率', '1:${s.brew.ratio}')),
+    ],
+  ),
+  Text(
+    'レシピ ${s.brew.recipe.name} · 目標湯量 ${s.brew.hot} g · 氷 ${s.brew.ice} g · 合計 ${s.brew.total} g',
+  ),
+]);
+
+Widget _recordActuals(CoffeeJson review) => _stack([
+  const Text(
+    '抽出実績',
+    style: TextStyle(color: _warm, fontWeight: FontWeight.bold),
+  ),
+  Row(
+    children: [
+      Expanded(child: _lcd('使用湯量', '${review['water'] ?? '—'} g')),
+      const SizedBox(width: 6),
+      Expanded(child: _lcd('使用氷量', '${review['ice'] ?? '—'} g')),
+      const SizedBox(width: 6),
+      Expanded(child: _lcd('抽出後重量', '${review['yield'] ?? '—'} g')),
+      const SizedBox(width: 6),
+      Expanded(child: _lcd('使用豆量', '${review['usage'] ?? '—'} g')),
+    ],
+  ),
+]);

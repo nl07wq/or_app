@@ -80,7 +80,7 @@ class CoffeeRepository {
     }
     if (settings['gain'] != null) coffeeNumber(settings['gain'], max: 1);
     if (settings['warning'] != null &&
-        ![0, 5, 10].contains(settings['warning'])) {
+        ![0, 3, 5, 10].contains(settings['warning'])) {
       throw const FormatException('Invalid warning interval.');
     }
     for (final ice in [false, true]) {
