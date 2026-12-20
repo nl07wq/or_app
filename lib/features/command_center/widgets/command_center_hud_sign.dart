@@ -159,7 +159,7 @@ class _CommandCenterHudSignState extends State<CommandCenterHudSign>
                                 Theme.of(
                                   context,
                                 ).textTheme.headlineSmall?.copyWith(
-                                  fontFamily: 'IBMPlexMono',
+                                  fontFamily: 'ShareTechMono',
                                   fontSize: 26,
                                   fontWeight: FontWeight.w400,
                                   letterSpacing: 1.0,
