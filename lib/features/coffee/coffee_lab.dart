@@ -1627,27 +1627,38 @@ class _BrewSettingsState extends State<_BrewSettings> {
     builder: (context, _) {
       final stock = currentBean?['stock'] as num?;
       if (currentBean == null) return const SizedBox.shrink();
-      if (stock == null) return const Text('登録残量 未登録');
-      final dose = double.tryParse(grams);
-      final short = dose != null && dose.isFinite && dose > stock;
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      final parsedDose = double.tryParse(grams);
+      final dose = parsedDose != null && parsedDose.isFinite
+          ? parsedDose
+          : null;
+      final short =
+          stock != null && dose != null && dose.isFinite && dose > stock;
+      return Row(
         children: [
-          Text(
-            short
-                ? '登録残量 ${_stockGrams(stock)}g / 設定量 ${_stockGrams(dose)}g'
-                : '登録残量 ${_stockGrams(stock)}g',
-            style: TextStyle(
-              color: short ? const Color(0xffffb495) : _secondary,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '登録残量 ${stock == null ? '未登録' : '${_stockGrams(stock)}g'} / 設定量 ${dose == null ? '—' : '${_stockGrams(dose)}g'}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: short ? const Color(0xffffb495) : _secondary,
+                  ),
+                ),
+                if (short)
+                  Text(
+                    '不足${_stockGrams(dose - stock)}g · 在庫を確認してください',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: Color(0xffffb495),
+                    ),
+                  ),
+              ],
             ),
           ),
-          if (short) ...[
-            Text(
-              '登録残量より${_stockGrams(dose - stock)}g多く設定されています',
-              style: const TextStyle(color: Color(0xffffb495)),
-            ),
-            _button('残量を修正', _correctStock),
-          ],
+          const SizedBox(width: 4),
+          if (stock != null) _button('残量を修正', _correctStock),
         ],
       );
     },
@@ -2280,147 +2291,252 @@ class _CoffeeTimerPageState extends State<CoffeeTimerPage> {
         ], logo: true);
       }
       return _page('COFFEE TIMER', [
-        _housing(
-          _stack([
-            Text(
-              brew.bean['name'] as String,
-              style: const TextStyle(
-                color: _warm,
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            Text('${brew.recipe.ice ? 'ICE' : 'HOT'} · ${brew.strength}'),
-          ]),
+        Text(
+          brew.bean['name'] as String,
+          textAlign: TextAlign.center,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            color: _text,
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+          ),
         ),
+        Text(
+          '${brew.recipe.ice ? 'ICE' : 'HOT'} · ${brew.strength}',
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: _secondary, fontSize: 11),
+        ),
+        const SizedBox(height: 4),
+        ValueListenableBuilder(
+          valueListenable: c.tick,
+          builder: (context, elapsed, _) => CoffeeStageArt(
+            brew: brew,
+            elapsedMs: session == null ? 0 : c.elapsed,
+            paused: session?.phase == CoffeePhase.paused,
+            active: session?.phase == CoffeePhase.running,
+            reducedMotion: MediaQuery.disableAnimationsOf(context),
+          ),
+        ),
+        const SizedBox(height: 6),
         ValueListenableBuilder(
           valueListenable: c.tick,
           builder: (context, elapsed, _) {
             final ms = session == null ? 0 : c.elapsed;
-            return CoffeeStageArt(
-              brew: brew,
-              elapsedMs: ms,
-              paused: session?.phase == CoffeePhase.paused,
-              active: session?.phase == CoffeePhase.running,
-              reducedMotion: MediaQuery.disableAnimationsOf(context),
+            final stage = brew.stage(ms ~/ 1000);
+            final count = brew.recipe.stages.length + 1;
+            return Row(
+              key: const ValueKey('coffee-stage-progress'),
+              children: [
+                for (var i = 0; i < count; i++) ...[
+                  if (i > 0) const SizedBox(width: 4),
+                  Expanded(
+                    child: Container(
+                      height: 5,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(2),
+                        color: i + 1 < stage.index
+                            ? const Color(0xffa58060)
+                            : i + 1 == stage.index
+                            ? _warm
+                            : const Color(0xff503727),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             );
           },
         ),
-        _housing(
-          _stack([
-            ValueListenableBuilder(
-              valueListenable: c.tick,
-              builder: (context, elapsed, _) {
-                final ms = session == null ? 0 : c.elapsed;
-                final stage = brew.stage(ms ~/ 1000);
-                final instruction = stage.add > 0
-                    ? (stage.index == 1
-                          ? (ms - stage.start * 1000 < 10000
-                                ? '蒸らし・投湯'
-                                : '蒸らし・待機')
-                          : '${stage.add}gのお湯を注ぐ')
-                    : (ms ~/ 1000 >= brew.recipe.draw
-                          ? '抽出が終わるまで待つ'
-                          : '次の投湯まで待つ');
-                return _stack([
-                  Row(
+        const SizedBox(height: 12),
+        ValueListenableBuilder(
+          valueListenable: c.tick,
+          builder: (context, elapsed, _) {
+            final ms = session == null ? 0 : c.elapsed;
+            final stage = brew.stage(ms ~/ 1000);
+            final instruction = stage.add > 0
+                ? (stage.index == 1
+                      ? (ms - stage.start * 1000 < 10000 ? '蒸らし・投湯' : '蒸らし・待機')
+                      : '${stage.add}gのお湯を注ぐ')
+                : (ms ~/ 1000 >= brew.recipe.draw ? '抽出が終わるまで待つ' : '次の投湯まで待つ');
+            return Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: const Color(0xff493326),
+                border: Border.all(color: _border),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final artWidth = (constraints.maxWidth * .29).clamp(
+                    70.0,
+                    110.0,
+                  );
+                  return Row(
                     children: [
-                      Expanded(
+                      SizedBox(
+                        width: artWidth,
                         child: CoffeeStageArt(
                           brew: brew,
                           elapsedMs: ms,
+                          equipmentOnly: true,
                           paused: session?.phase == CoffeePhase.paused,
                           active: session?.phase == CoffeePhase.running,
                           reducedMotion: MediaQuery.disableAnimationsOf(
                             context,
                           ),
-                          equipmentOnly: true,
                         ),
                       ),
+                      const SizedBox(width: 5),
                       Expanded(
-                        flex: 2,
-                        child: _stack([
-                          Text(
-                            stage.name,
-                            style: const TextStyle(
-                              color: _warm,
-                              fontWeight: FontWeight.bold,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              instruction,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: _warm,
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
-                          ),
-                          Text(
-                            '工程 ${stage.index} / ${brew.recipe.stages.length + 1}',
-                          ),
-                          Text(
-                            instruction,
-                            style: const TextStyle(color: _warm),
-                          ),
-                          _lcd('今回の投湯量', '${stage.add} g'),
-                          _lcd('累計投湯量', '${stage.scale} g'),
-                        ]),
+                            const SizedBox(height: 4),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _timerMetric(
+                                    '今回の投湯量',
+                                    '${stage.add} g',
+                                  ),
+                                ),
+                                const SizedBox(width: 5),
+                                Expanded(
+                                  child: _timerMetric(
+                                    '累計投湯量',
+                                    '${stage.scale} g',
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
                     ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(child: _lcd('豆量', '${brew.grams} g')),
-                      const SizedBox(width: 5),
-                      Expanded(child: _lcd('抽出比率', '1:${brew.ratio}')),
-                      const SizedBox(width: 5),
-                      Expanded(child: _lcd('総使用水量', '${brew.total} g')),
-                    ],
-                  ),
-                ]);
-              },
-            ),
-            const SizedBox(height: 8),
-            Text(brew.recipe.name, style: const TextStyle(color: _warm)),
-            if (brew.recipe.ice)
-              Text(
-                'ICE ${brew.ice} g · 氷をサーバーに入れてからスケールをゼロにしてください。',
-                style: const TextStyle(color: _ice),
+                  );
+                },
               ),
-            if (session?.clockWarning == true)
-              const Text(
-                '端末時刻が変更されたため、経過時間が不正確な可能性があります。',
-                style: TextStyle(color: Color(0xffffb495)),
-              ),
-            if (session?.phase == CoffeePhase.paused)
-              const Text('一時停止中', style: TextStyle(color: _warm)),
-            if (c.soundUnavailable && c.settings['alarm'] != false) ...[
-              const Text('バックグラウンド中はアラームが鳴らない場合があります。'),
-              _button(
-                'アラーム音を再有効化 / SOUND ON',
-                () => c.reactivateSound(gesture: true),
-              ),
-            ],
-            if (session == null)
-              _button('抽出開始', c.busy ? null : () => _start(brew))
-            else
-              Row(
-                children: [
-                  Expanded(
-                    child: _button(
-                      session.phase == CoffeePhase.paused ? '再開' : '一時停止',
-                      c.busy
-                          ? null
-                          : session.phase == CoffeePhase.paused
-                          ? c.resume
-                          : c.pause,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(child: _button('抽出終了', c.busy ? null : c.stop)),
-                ],
-              ),
-            _error(c),
-          ]),
+            );
+          },
         ),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 3),
+          decoration: BoxDecoration(
+            color: const Color(0xff35251c),
+            border: Border.all(color: _border),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Row(
+            children: [
+              Expanded(child: _timerInfo('豆量', '${brew.grams} g')),
+              Expanded(child: _timerInfo('抽出比率', '1:${brew.ratio}')),
+              Expanded(child: _timerInfo('総使用水量', '${brew.total} g')),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (session == null)
+          _button('抽出開始', c.busy ? null : () => _start(brew))
+        else
+          Row(
+            children: [
+              Expanded(
+                child: _button(
+                  session.phase == CoffeePhase.paused ? '再開' : '一時停止',
+                  c.busy
+                      ? null
+                      : session.phase == CoffeePhase.paused
+                      ? c.resume
+                      : c.pause,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(child: _button('抽出終了', c.busy ? null : c.stop)),
+            ],
+          ),
+        if (brew.recipe.ice)
+          Text(
+            'ICE ${brew.ice} g · 氷をサーバーに入れてからスケールをゼロにしてください。',
+            style: const TextStyle(color: _ice),
+          ),
+        if (session?.clockWarning == true)
+          const Text(
+            '端末時刻が変更されたため、経過時間が不正確な可能性があります。',
+            style: TextStyle(color: Color(0xffffb495)),
+          ),
+        if (session?.phase == CoffeePhase.paused)
+          const Text('一時停止中', style: TextStyle(color: _warm)),
+        if (c.soundUnavailable && c.settings['alarm'] != false) ...[
+          const Text('バックグラウンド中はアラームが鳴らない場合があります。'),
+          _button(
+            'アラーム音を再有効化 / SOUND ON',
+            () => c.reactivateSound(gesture: true),
+          ),
+        ],
+        _error(c),
       ], logo: true);
     },
   );
 }
 
+Widget _timerMetric(String label, String value) => Container(
+  constraints: const BoxConstraints(minHeight: 66),
+  padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
+  decoration: BoxDecoration(
+    color: _beige,
+    borderRadius: BorderRadius.circular(4),
+  ),
+  child: Column(
+    mainAxisAlignment: MainAxisAlignment.center,
+    children: [
+      Text(
+        label,
+        textAlign: TextAlign.center,
+        style: const TextStyle(fontSize: 10, color: _lcdInk),
+      ),
+      Text(
+        value,
+        textAlign: TextAlign.center,
+        style: const TextStyle(
+          fontSize: 22,
+          color: _lcdInk,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+    ],
+  ),
+);
+
+Widget _timerInfo(String label, String value) => Column(
+  mainAxisSize: MainAxisSize.min,
+  children: [
+    Text(
+      label,
+      textAlign: TextAlign.center,
+      style: const TextStyle(fontSize: 10, color: _secondary),
+    ),
+    Text(
+      value,
+      textAlign: TextAlign.center,
+      style: const TextStyle(
+        fontSize: 14,
+        color: _text,
+        fontWeight: FontWeight.bold,
+      ),
+    ),
+  ],
+);
 Widget _lcd(String label, String value) => Container(
   padding: const EdgeInsets.all(6),
   decoration: BoxDecoration(

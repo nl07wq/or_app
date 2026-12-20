@@ -734,7 +734,7 @@ void main() {
       await tester.enterText(find.widgetWithText(TextFormField, '豆量（g）'), '31');
       await tester.pump();
       expect(find.text('登録残量 30g / 設定量 31g'), findsOneWidget);
-      expect(find.text('登録残量より1g多く設定されています'), findsOneWidget);
+      expect(find.text('不足1g · 在庫を確認してください'), findsOneWidget);
       await captureCoffeeView(tester, 'stock-warning-${width.toInt()}');
       await tester.tap(find.text('残量を修正'));
       await tester.pumpAndSettle();
@@ -744,8 +744,8 @@ void main() {
       );
       await tester.tap(find.text('残量を更新'));
       await tester.pumpAndSettle();
-      expect(find.text('登録残量 40g'), findsOneWidget);
-      expect(find.text('残量を修正'), findsNothing);
+      expect(find.text('登録残量 40g / 設定量 31g'), findsOneWidget);
+      expect(find.text('残量を修正'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       c.dispose();
@@ -1323,6 +1323,68 @@ void main() {
     c.dispose();
   });
 
+  for (final width in [320.0, 390.0]) {
+    testWidgets(
+      'compact timer layout remains stable across phases at ${width.toInt()}px',
+      (tester) async {
+        final c = CoffeeController(CoffeeRepository(FakeIndexedDbDatabase()));
+        await c.load();
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(width, 568);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        await tester.pumpWidget(
+          RepaintBoundary(
+            key: const ValueKey('coffee-evidence'),
+            child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              home: CoffeeTimerPage(controller: c, pending: brew()),
+            ),
+          ),
+        );
+        void checkLayout() {
+          final dial = tester.getRect(find.byType(CoffeeStageArt).first);
+          final art = tester.getRect(find.byType(CoffeeStageArt).last);
+          final bars = tester.getRect(
+            find.byKey(const ValueKey('coffee-stage-progress')),
+          );
+          final current = tester.getRect(find.text('今回の投湯量'));
+          final cumulative = tester.getRect(find.text('累計投湯量'));
+          final info = tester.getRect(find.text('総使用水量'));
+          expect(bars.top, greaterThanOrEqualTo(dial.bottom));
+          expect(art.top, greaterThan(bars.bottom));
+          expect(current.center.dy, closeTo(cumulative.center.dy, 1));
+          expect(current.right, lessThan(cumulative.left));
+          expect(info.top, greaterThan(art.bottom));
+          expect(
+            find.descendant(
+              of: find.byKey(const ValueKey('coffee-stage-progress')),
+              matching: find.byType(Expanded),
+            ),
+            findsNWidgets(5),
+          );
+          expect(tester.takeException(), isNull);
+        }
+
+        checkLayout();
+        await captureCoffeeView(tester, 'timer-start-${width.toInt()}');
+        expect(await c.start(brew()), isTrue, reason: c.error);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        checkLayout();
+        expect(await c.pause(), isTrue, reason: c.error);
+        await tester.pump();
+        await tester.pump();
+        checkLayout();
+        expect(c.session?.phase, CoffeePhase.paused);
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.scrollUntilVisible(find.text('再開'), 150);
+        expect(find.text('再開'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+        c.dispose();
+      },
+    );
+  }
   testWidgets('390px timer keeps equipment below the dial', (tester) async {
     final c = CoffeeController(CoffeeRepository(FakeIndexedDbDatabase()));
     await c.load();

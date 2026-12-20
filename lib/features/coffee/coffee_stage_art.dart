@@ -65,8 +65,8 @@ class _CoffeeStageArtState extends State<CoffeeStageArt>
       builder: (context, _) => LayoutBuilder(
         builder: (context, constraints) => SizedBox(
           height: widget.equipmentOnly
-              ? 112
-              : math.min(330.0, constraints.maxWidth * 330 / 390),
+              ? 86
+              : math.min(290.0, constraints.maxWidth),
           child: Stack(
             fit: StackFit.expand,
             children: [
@@ -93,54 +93,82 @@ class _CoffeeStageArtState extends State<CoffeeStageArt>
   );
 }
 
+String _stageDisplayName(CoffeeBrew brew, String name) {
+  if (!const {
+    'example-hot',
+    'example-ice',
+    'example-hot-v11',
+    'example-ice-v11',
+  }.contains(brew.recipe.id)) {
+    return name;
+  }
+  return switch (name) {
+    'BLOOM' => '蒸らし',
+    'FIRST POUR' => '第1投',
+    'SECOND POUR' => '第2投',
+    'FINAL POUR' => '最終投',
+    'DRAW DOWN' => '落ち切り',
+    'WAIT · DRAW DOWN' => '落ち切り待機',
+    'TARGET REACHED' => '目標到達',
+    _ => name,
+  };
+}
+
 Widget _dialLabels(CoffeeBrew brew, int elapsedMs, double width) {
-  final scale = math.min(width / 390, 1.0);
+  final scale = math.min(width / 290, 1.0);
   final seconds = elapsedMs / 1000;
   final stage = brew.stage(seconds.floor());
   return Center(
     child: SizedBox(
-      width: 200 * scale,
-      height: 135 * scale,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Text(
-            coffeeTime(math.max(0, (stage.end - seconds).ceil())),
-            style: TextStyle(
-              fontFamily: 'MPlus1Code',
-              fontSize: 38 * scale,
-              fontWeight: FontWeight.bold,
-              color: const Color(0xffffd49b),
-            ),
-          ),
-          Flexible(
-            child: Text(
-              stage.name,
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 14 * scale,
-                color: const Color(0xfff2dfc5),
+      width: 205 * scale,
+      height: 180 * scale,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 195 * scale,
+              child: Text(
+                '${_stageDisplayName(brew, stage.name)} · ${stage.index} / ${brew.recipe.stages.length + 1}',
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 16 * scale,
+                  fontWeight: FontWeight.bold,
+                  color: const Color(0xfff2dfc5),
+                ),
               ),
             ),
-          ),
-          Text(
-            '${stage.index} / ${brew.recipe.stages.length + 1}',
-            style: TextStyle(
-              fontSize: 11 * scale,
-              color: const Color(0xffc5a586),
+            Text(
+              coffeeTime(math.max(0, (stage.end - seconds).ceil())),
+              style: TextStyle(
+                fontFamily: 'MPlus1Code',
+                fontSize: 64 * scale,
+                height: 1,
+                fontWeight: FontWeight.bold,
+                color: const Color(0xffffd49b),
+              ),
             ),
-          ),
-          Text(
-            '${coffeeTime(seconds.floor())} / ${coffeeTime(brew.recipe.finish)}',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 11 * scale,
-              color: const Color(0xffc5a586),
+            Text(
+              'ステージ残り時間',
+              style: TextStyle(
+                fontSize: 11 * scale,
+                color: const Color(0xffc5a586),
+              ),
             ),
-          ),
-        ],
+            const SizedBox(height: 5),
+            Text(
+              '${coffeeTime(seconds.floor())} / ${coffeeTime(brew.recipe.finish)}',
+              style: TextStyle(
+                fontFamily: 'MPlus1Code',
+                fontSize: 16 * scale,
+                color: const Color(0xffc5a586),
+              ),
+            ),
+          ],
+        ),
       ),
     ),
   );
@@ -161,10 +189,9 @@ class _CoffeeStagePainter extends CustomPainter {
   final bool equipmentOnly;
 
   static const _bg = Color(0xff211713);
-  static const _dial = Color(0xff130d09);
+  static const _dial = Color(0xff160f0b);
   static const _gold = Color(0xffffd49b);
-  static const _amber = Color(0xffe1b177);
-  static const _inactive = Color(0xff463125);
+  static const _inactive = Color(0xff503727);
   static const _primary = Color(0xfff2dfc5);
   static const _secondary = Color(0xffc5a586);
 
@@ -183,12 +210,12 @@ class _CoffeeStagePainter extends CustomPainter {
       canvas.restore();
       return;
     }
-    final scale = math.min(size.width / 390, size.height / 330);
+    final scale = math.min(size.width / 290, size.height / 290);
     canvas.save();
     canvas.clipRect(Offset.zero & size);
-    canvas.translate((size.width - 390 * scale) / 2, 0);
+    canvas.translate((size.width - 290 * scale) / 2, 0);
     canvas.scale(scale);
-    canvas.drawRect(const Rect.fromLTWH(0, 0, 390, 330), Paint()..color = _bg);
+    canvas.drawRect(const Rect.fromLTWH(0, 0, 290, 290), Paint()..color = _bg);
     final seconds = elapsedMs / 1000;
     final stage = brew.stage(seconds.floor());
     final duration = math.max(1, stage.end - stage.start);
@@ -209,20 +236,20 @@ class _CoffeeStagePainter extends CustomPainter {
     ({String name, int start, int end, int index, int add, int scale}) stage,
     double seconds,
   ) {
-    const center = Offset(195, 170);
-    canvas.drawCircle(center, 153, Paint()..color = _dial);
+    const center = Offset(145, 145);
+    canvas.drawCircle(center, 137, Paint()..color = _dial);
     canvas.drawCircle(
       center,
-      153,
+      137,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 9
+        ..strokeWidth = 7
         ..color = const Color(0xffa58060),
     );
     for (var i = 0; i < 60; i++) {
       final angle = -math.pi / 2 + i * 2 * math.pi / 60;
       final major = i % 5 == 0;
-      final inner = major ? 125.0 : 132.0;
+      final inner = major ? 120.0 : 126.0;
       final active = i / 60 <= progress;
       final paint = Paint()
         ..color = active ? _gold.withValues(alpha: pulse) : _inactive
@@ -230,16 +257,24 @@ class _CoffeeStagePainter extends CustomPainter {
         ..strokeCap = StrokeCap.round;
       canvas.drawLine(
         center + Offset(math.cos(angle), math.sin(angle)) * inner,
-        center + Offset(math.cos(angle), math.sin(angle)) * 141,
+        center + Offset(math.cos(angle), math.sin(angle)) * 130,
         paint,
       );
     }
+    canvas.drawCircle(
+      center,
+      115,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..color = _inactive,
+    );
     final arc = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2
-      ..color = _amber.withValues(alpha: pulse);
+      ..color = const Color(0xffd7b28d).withValues(alpha: pulse);
     canvas.drawArc(
-      Rect.fromCircle(center: center, radius: 119),
+      Rect.fromCircle(center: center, radius: 115),
       -math.pi / 2,
       2 * math.pi * progress,
       false,
