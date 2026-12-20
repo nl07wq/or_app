@@ -3,6 +3,48 @@ import 'package:flutter/material.dart';
 const baseCampPixelFontFamily = 'PressStart2P';
 const baseCampJapaneseFontFallback = 'DotGothic16';
 
+/// Pixel typography is confined to the tactical console and its instruments.
+class BaseCampConsolePixelScope extends StatelessWidget {
+  const BaseCampConsolePixelScope({super.key, required this.child});
+
+  final Widget child;
+
+  static bool active(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_ConsolePixelMarker>() != null;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return _ConsolePixelMarker(
+      child: Theme(
+        data: theme.copyWith(
+          textTheme: theme.textTheme.apply(
+            fontFamily: baseCampPixelFontFamily,
+            fontFamilyFallback: const [baseCampJapaneseFontFallback],
+          ),
+          primaryTextTheme: theme.primaryTextTheme.apply(
+            fontFamily: baseCampPixelFontFamily,
+            fontFamilyFallback: const [baseCampJapaneseFontFallback],
+          ),
+        ),
+        child: DefaultTextStyle.merge(
+          style: const TextStyle(
+            fontFamily: baseCampPixelFontFamily,
+            fontFamilyFallback: [baseCampJapaneseFontFallback],
+          ),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
+class _ConsolePixelMarker extends InheritedWidget {
+  const _ConsolePixelMarker({required super.child});
+  @override
+  bool updateShouldNotify(_ConsolePixelMarker oldWidget) => false;
+}
+
 class BaseCampTypographyMarker
     extends ThemeExtension<BaseCampTypographyMarker> {
   const BaseCampTypographyMarker();

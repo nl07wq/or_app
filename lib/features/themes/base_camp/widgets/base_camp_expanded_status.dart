@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../../dashboard/models/dynamic_daily_target.dart';
 import 'base_camp_access_key.dart';
+import '../base_camp_retro_theme.dart';
 import 'base_camp_expanded_terminal.dart';
 
 const _appBar = 47.0;
@@ -430,7 +431,14 @@ class _StatusShell extends CustomPainter {
         );
       }
     }
-    instrumentText(canvas, 'STATUS DATA', 25, 93, 18, const Color(0xffe3e0c8));
+    consoleInstrumentText(
+      canvas,
+      'STATUS DATA',
+      25,
+      93,
+      18,
+      const Color(0xffe3e0c8),
+    );
     instrumentBox(
       canvas,
       Rect.fromLTWH(23, 108, 314, 478 + extra),
@@ -439,7 +447,7 @@ class _StatusShell extends CustomPainter {
       const Color(0xff48513c),
       1,
     );
-    instrumentText(canvas, 'BODY CONDITION', 35, 129, 11, _heading);
+    consoleInstrumentText(canvas, 'BODY CONDITION', 35, 129, 11, _heading);
     for (var i = 0; i < 2; i++) {
       canvas.save();
       canvas.translate(35 + 148.0 * i, 141);
@@ -451,7 +459,14 @@ class _StatusShell extends CustomPainter {
         _border,
         1,
       );
-      instrumentText(canvas, i == 0 ? 'WEIGHT' : 'BODY FAT', 9, 16, 11, _label);
+      consoleInstrumentText(
+        canvas,
+        i == 0 ? 'WEIGHT' : 'BODY FAT',
+        9,
+        16,
+        11,
+        _label,
+      );
       paintInstrumentLcd(
         canvas,
         const Rect.fromLTWH(6, 23, 130, _bodyLcdHeight),
@@ -464,7 +479,7 @@ class _StatusShell extends CustomPainter {
       bodyReadings[i].paint(canvas, palette);
       canvas.restore();
     }
-    instrumentText(
+    consoleInstrumentText(
       canvas,
       'ENERGY OUTPUT',
       35,
@@ -479,7 +494,7 @@ class _StatusShell extends CustomPainter {
       Offset(325, subtotalY),
       instrumentStroke(_divider, 1),
     );
-    instrumentText(
+    consoleInstrumentText(
       canvas,
       'BASE BURN',
       35,
@@ -487,7 +502,7 @@ class _StatusShell extends CustomPainter {
       9,
       _secondary,
     );
-    instrumentText(
+    consoleInstrumentText(
       canvas,
       _kcal(baseBurn),
       325,
@@ -593,11 +608,25 @@ class _BodyReading {
 
   void paint(Canvas canvas, BaseCampInstrumentPalette palette) {
     final (fontSize: fontSize, unitX: unitX, origin: origin, ink: _) = layout;
-    instrumentText(canvas, number, origin.dx, origin.dy, fontSize, palette.ink);
-    instrumentText(canvas, unit, origin.dx + unitX, origin.dy, 12, palette.ink);
+    consoleInstrumentText(
+      canvas,
+      number,
+      origin.dx,
+      origin.dy,
+      fontSize,
+      palette.ink,
+    );
+    consoleInstrumentText(
+      canvas,
+      unit,
+      origin.dx + unitX,
+      origin.dy,
+      12,
+      palette.ink,
+    );
     if (value == null) {
       final safe = baseCampBodyLcdSafeBounds;
-      instrumentText(
+      consoleInstrumentText(
         canvas,
         'NO DATA',
         safe.center.dx,
@@ -635,7 +664,10 @@ class _EnergyLegend {
       final painter = TextPainter(
         text: TextSpan(
           text: item.label,
-          style: const TextStyle(fontFamily: 'IBMPlexMono', fontSize: nominal),
+          style: const TextStyle(
+            fontFamily: baseCampPixelFontFamily,
+            fontSize: nominal,
+          ),
         ),
         textDirection: TextDirection.ltr,
         maxLines: 1,
@@ -671,7 +703,14 @@ class _EnergyLegend {
         Rect.fromLTWH(x, baseline - 7, 7, 7),
         Paint()..color = _energyColors[item.category],
       );
-      instrumentText(canvas, item.label, x + 12, baseline, fontSize, _label);
+      consoleInstrumentText(
+        canvas,
+        item.label,
+        x + 12,
+        baseline,
+        fontSize,
+        _label,
+      );
     }
   }
 }
@@ -693,7 +732,7 @@ void _reading(
   final units = unit.length * 12.0;
   final numberWidth = math.min(value.length * size, available - units - 4);
   final left = right ? x - numberWidth - units - 4 : x;
-  instrumentText(
+  consoleInstrumentText(
     canvas,
     value,
     left,
@@ -703,7 +742,14 @@ void _reading(
     fit: numberWidth,
     verticalScale: verticalScale,
   );
-  instrumentText(canvas, unit, left + numberWidth + 4, baseline, 12, color);
+  consoleInstrumentText(
+    canvas,
+    unit,
+    left + numberWidth + 4,
+    baseline,
+    12,
+    color,
+  );
 }
 
 /// Press Start 2P ink metrics from the bundled font's glyf/hmtx tables.
@@ -749,7 +795,7 @@ abstract final class BaseCampStatusReadout {
         text: TextSpan(
           text: value,
           style: TextStyle(
-            fontFamily: 'IBMPlexMono',
+            fontFamily: baseCampPixelFontFamily,
             fontSize: size,
             color: ink,
           ),
@@ -830,7 +876,7 @@ class _VerticalInstruments extends CustomPainter {
         _border,
         1,
       );
-      instrumentText(
+      consoleInstrumentText(
         canvas,
         const ['SLEEP', 'WORK', 'FOOT PAIN'][i],
         47,
@@ -882,7 +928,15 @@ class _VerticalInstruments extends CustomPainter {
       for (final mark in geometry.ticks) {
         final y = geometry.y(mark.toDouble());
         canvas.drawLine(Offset(56, y), Offset(62, y), tick);
-        instrumentText(canvas, '$mark', 67, y + 9 * .5625, 9, _label, fit: 25);
+        consoleInstrumentText(
+          canvas,
+          '$mark',
+          67,
+          y + 9 * .5625,
+          9,
+          _label,
+          fit: 25,
+        );
       }
       paintInstrumentLcd(
         canvas,
@@ -902,7 +956,7 @@ class _VerticalInstruments extends CustomPainter {
         _legend(canvas, _amber, 'SLEEP', 8, 181);
         _legend(canvas, _target, 'TARGET 7–9H', 8, 191);
       } else {
-        instrumentText(
+        consoleInstrumentText(
           canvas,
           value == null
               ? 'NO DATA'
@@ -923,7 +977,7 @@ class _VerticalInstruments extends CustomPainter {
 
   void _legend(Canvas canvas, Color color, String label, double x, double y) {
     canvas.drawRect(Rect.fromLTWH(x, y, 6, 6), Paint()..color = color);
-    instrumentText(canvas, label, x + 9, y + 6, 8, _secondary, fit: 74);
+    consoleInstrumentText(canvas, label, x + 9, y + 6, 8, _secondary, fit: 74);
   }
 
   @override
@@ -990,10 +1044,10 @@ class _EnergyInstrument extends CustomPainter {
       border: palette.border,
       strokeWidth: .7,
     );
-    instrumentText(canvas, 'EST. TOTAL BURN', 13, 18, 9, palette.muted);
+    consoleInstrumentText(canvas, 'EST. TOTAL BURN', 13, 18, 9, palette.muted);
     final total = now.total;
     if (total == null) {
-      instrumentText(
+      consoleInstrumentText(
         canvas,
         'NO DATA',
         275,

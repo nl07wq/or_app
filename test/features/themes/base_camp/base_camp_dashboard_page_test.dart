@@ -64,6 +64,121 @@ void main() {
   tearDown(AppRepositoryRegistry.resetForTesting);
 
   testWidgets(
+    'expanded console preserves vertical scroll when switching pages',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 568));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(const MaterialApp(home: BaseCampDashboardPage()));
+      await tester.pump(const Duration(milliseconds: 350));
+      final preview = find.byKey(
+        const ValueKey('base-camp-terminal-page-progress'),
+      );
+      await tester.ensureVisible(preview);
+      await tester.tap(
+        find.descendant(of: preview, matching: find.byIcon(Icons.open_in_full)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      final indicator = find.byKey(
+        const ValueKey('base-camp-expanded-indicator-1'),
+      );
+      await tester.tap(indicator);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      final status = find.byKey(
+        const ValueKey('base-camp-expanded-status-scroll'),
+      );
+      final scrollable = find.descendant(
+        of: status,
+        matching: find.byType(Scrollable),
+      );
+      await tester.drag(status, const Offset(0, -240));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      final offset = tester.state<ScrollableState>(scrollable).position.pixels;
+      expect(offset, greaterThan(0));
+      await tester.tap(
+        find.byKey(const ValueKey('base-camp-expanded-indicator-2')),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(indicator);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(
+        tester.state<ScrollableState>(scrollable).position.pixels,
+        closeTo(offset, 1),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'expanded console swipes, indicators and pixel scope stay local',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 568));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(const MaterialApp(home: BaseCampDashboardPage()));
+      await tester.pump(const Duration(milliseconds: 350));
+      final preview = find.byKey(
+        const ValueKey('base-camp-terminal-page-progress'),
+      );
+      await tester.ensureVisible(preview);
+      await tester.tap(
+        find.descendant(of: preview, matching: find.byIcon(Icons.open_in_full)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      final pages = find.byKey(const ValueKey('base-camp-expanded-pages'));
+      Finder indicator(int index) =>
+          find.byKey(ValueKey('base-camp-expanded-indicator-$index'));
+      bool selected(int index) =>
+          tester
+              .widget<Semantics>(
+                find
+                    .ancestor(
+                      of: indicator(index),
+                      matching: find.byType(Semantics),
+                    )
+                    .first,
+              )
+              .properties
+              .selected ==
+          true;
+      expect(selected(0), isTrue);
+      expect(
+        find.ancestor(
+          of: pages,
+          matching: find.byType(BaseCampConsolePixelScope),
+        ),
+        findsOneWidget,
+      );
+      for (var index = 1; index < 4; index++) {
+        await tester.fling(pages, const Offset(-270, 0), 1000);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(selected(index), isTrue);
+      }
+      await tester.fling(pages, const Offset(-270, 0), 1000);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(selected(3), isTrue);
+      await tester.tap(indicator(1));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(selected(1), isTrue);
+      await tester.fling(pages, const Offset(270, 0), 1000);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(selected(0), isTrue);
+      expect(tester.takeException(), isNull);
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(pages, findsNothing);
+    },
+  );
+
+  testWidgets(
     'SOLDIER uses the formal status cycle and retains phase on live updates',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(390, 844));

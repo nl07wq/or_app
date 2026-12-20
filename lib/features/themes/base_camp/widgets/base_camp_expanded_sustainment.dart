@@ -577,7 +577,7 @@ void _line(Canvas canvas, double y) => canvas.drawLine(
   instrumentStroke(_divider, 1),
 );
 void _section(Canvas canvas, String title, double y) =>
-    instrumentText(canvas, title, 35, y, 10, _heading);
+    consoleInstrumentText(canvas, title, 35, y, 10, _heading);
 
 class _SustainmentHousing extends CustomPainter {
   const _SustainmentHousing(this.v, this.palette, this.scale, this.shift);
@@ -612,7 +612,14 @@ class _SustainmentHousing extends CustomPainter {
         );
       }
     }
-    instrumentText(canvas, 'SUSTAINMENT', 25, 93, 18, const Color(0xffe3e0c8));
+    consoleInstrumentText(
+      canvas,
+      'SUSTAINMENT',
+      25,
+      93,
+      18,
+      const Color(0xffe3e0c8),
+    );
     instrumentBox(
       canvas,
       Rect.fromLTWH(23, 108, 314, 520 + extension + shift),
@@ -631,7 +638,7 @@ class _SustainmentHousing extends CustomPainter {
         Rect.fromLTWH(x, 341, 7, 7),
         Paint()..color = _pfcColors[i],
       );
-      instrumentText(
+      consoleInstrumentText(
         canvas,
         '${'PFC'[i]} ${_percent(shares == null ? null : 100 * shares[i])}',
         x + 12,
@@ -645,7 +652,15 @@ class _SustainmentHousing extends CustomPainter {
     final targets = [v.proteinTarget, v.fatTarget, v.carbohydrateTarget];
     for (var i = 0; i < 3; i++) {
       final y = 361 + 39.0 * i;
-      instrumentText(canvas, _macroNames[i], 35, y + 20, 10, _ink, fit: 121);
+      consoleInstrumentText(
+        canvas,
+        _macroNames[i],
+        35,
+        y + 20,
+        10,
+        _ink,
+        fit: 121,
+      );
       paintInstrumentLcd(
         canvas,
         Rect.fromLTWH(160, y, 165, 31),
@@ -654,7 +669,7 @@ class _SustainmentHousing extends CustomPainter {
         strokeWidth: 2,
         gridInset: Rect.fromLTWH(162, y + 2, 161, 27),
       );
-      instrumentText(
+      consoleInstrumentText(
         canvas,
         '${_number(actual[i])} / ${_goal(targets[i])} g',
         315,
@@ -675,7 +690,7 @@ class _SustainmentHousing extends CustomPainter {
       const Color(0xff788961),
       1,
     );
-    instrumentText(
+    consoleInstrumentText(
       canvas,
       '+ ADD',
       283,
@@ -692,7 +707,7 @@ class _SustainmentHousing extends CustomPainter {
       _border,
       1,
     );
-    instrumentText(canvas, 'MEALS', 45, 603 + shift, 11, _ink);
+    consoleInstrumentText(canvas, 'MEALS', 45, 603 + shift, 11, _ink);
     paintInstrumentLcd(
       canvas,
       Rect.fromLTWH(230, 587 + shift, 87, 22),
@@ -700,7 +715,7 @@ class _SustainmentHousing extends CustomPainter {
       border: _lcdRim,
       strokeWidth: 1,
     );
-    instrumentText(
+    consoleInstrumentText(
       canvas,
       '${_goal(v.meals)} / 3',
       273,
@@ -721,7 +736,7 @@ class _SustainmentHousing extends CustomPainter {
         _border,
         1,
       );
-      instrumentText(
+      consoleInstrumentText(
         canvas,
         i == 0 ? 'TRAINING' : 'ACTIVITY',
         x + 9,
@@ -739,7 +754,7 @@ class _SustainmentHousing extends CustomPainter {
       final state = i == 0
           ? (v.trainingRecorded ? 'COMPLETE' : 'NO DATA')
           : (v.steps == null ? 'NO DATA' : '${v.steps} steps');
-      instrumentText(
+      consoleInstrumentText(
         canvas,
         state,
         x + 79,
@@ -837,9 +852,9 @@ class _CalorieGauge extends CustomPainter {
       border: palette.border,
       strokeWidth: .7,
     );
-    instrumentText(canvas, 'CALORIES', 49, 19, 9, palette.muted);
+    consoleInstrumentText(canvas, 'CALORIES', 49, 19, 9, palette.muted);
     final actual = shown == null ? 'NO DATA' : _number(shown);
-    instrumentText(
+    consoleInstrumentText(
       canvas,
       actual,
       49,
@@ -849,7 +864,7 @@ class _CalorieGauge extends CustomPainter {
       fit: 166,
       verticalScale: .81,
     );
-    instrumentText(
+    consoleInstrumentText(
       canvas,
       '/ ${_goal(v.calorieTarget)} kcal',
       309,
@@ -859,8 +874,8 @@ class _CalorieGauge extends CustomPainter {
       align: TextAlign.right,
       fit: 91,
     );
-    instrumentText(canvas, 'TARGET RATIO', 49, 70, 10, palette.muted);
-    instrumentText(
+    consoleInstrumentText(canvas, 'TARGET RATIO', 49, 70, 10, palette.muted);
+    consoleInstrumentText(
       canvas,
       _percent(ratio),
       309,
@@ -882,8 +897,8 @@ class _CalorieGauge extends CustomPainter {
       Offset(x(100), 117),
       instrumentStroke(_marker, 1.5),
     );
-    instrumentText(canvas, '0', 35, 129, 9, _ink);
-    instrumentText(
+    consoleInstrumentText(canvas, '0', 35, 129, 9, _ink);
+    consoleInstrumentText(
       canvas,
       '$maximum%',
       325,
@@ -895,7 +910,7 @@ class _CalorieGauge extends CustomPainter {
     final targetX = x(100);
     // Preserve 0 and 100% even when the maximum makes their anchors close.
     final labelY = targetX < 73 ? 118.0 : 129.0;
-    instrumentText(
+    consoleInstrumentText(
       canvas,
       '100%',
       targetX,
@@ -909,7 +924,7 @@ class _CalorieGauge extends CustomPainter {
       if (position - targetX > 43 &&
           325 - position > 63 &&
           (mark == 200 || 29000 / maximum > 43)) {
-        instrumentText(
+        consoleInstrumentText(
           canvas,
           '$mark%',
           position,
@@ -965,7 +980,7 @@ class _PfcGauge extends CustomPainter {
     canvas.scale(scale);
     _segments(canvas, 1, 20, 36, 6, intervals);
     if (ratios == null) {
-      instrumentText(
+      consoleInstrumentText(
         canvas,
         'NO DATA',
         180,
@@ -1016,7 +1031,7 @@ class _WaterGauge extends CustomPainter {
       radius: 3,
       gridInset: const Rect.fromLTWH(37, 4, 194, 32),
     );
-    instrumentText(
+    consoleInstrumentText(
       canvas,
       '${_number(value)} / ${_goal(v.waterTarget)}',
       44,
@@ -1025,7 +1040,7 @@ class _WaterGauge extends CustomPainter {
       palette.ink,
       fit: 158,
     );
-    instrumentText(
+    consoleInstrumentText(
       canvas,
       'ml',
       225,
@@ -1044,8 +1059,8 @@ class _WaterGauge extends CustomPainter {
         Offset(x, 62 + shift),
         instrumentStroke(_marker, 1),
       );
-      instrumentText(canvas, '0', 35, 74 + shift, 8, _ink);
-      instrumentText(
+      consoleInstrumentText(canvas, '0', 35, 74 + shift, 8, _ink);
+      consoleInstrumentText(
         canvas,
         '100%',
         x,
@@ -1054,7 +1069,7 @@ class _WaterGauge extends CustomPainter {
         _ink,
         align: x < 57 ? TextAlign.left : TextAlign.center,
       );
-      instrumentText(
+      consoleInstrumentText(
         canvas,
         '$maximum%',
         325,

@@ -29,6 +29,30 @@ class BaseCampExpandedViewport extends StatelessWidget {
   );
 }
 
+/// The four expanded console instruments share the original printed face.
+void consoleInstrumentText(
+  Canvas canvas,
+  String text,
+  double x,
+  double baseline,
+  double size,
+  Color color, {
+  TextAlign align = TextAlign.left,
+  double? fit,
+  double verticalScale = 1,
+}) => instrumentText(
+  canvas,
+  text,
+  x,
+  baseline,
+  size,
+  color,
+  align: align,
+  fit: fit,
+  verticalScale: verticalScale,
+  fontFamily: baseCampPixelFontFamily,
+);
+
 class BaseCampTerminalShrink extends StatelessWidget {
   const BaseCampTerminalShrink({
     super.key,

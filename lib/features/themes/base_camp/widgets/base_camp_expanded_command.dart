@@ -11,6 +11,7 @@ import '../../../schedule/models/schedule_plan_revision.dart';
 import '../../../schedule/repository/schedule_repository.dart';
 import 'base_camp_command_events.dart';
 import 'base_camp_access_key.dart';
+import '../base_camp_retro_theme.dart';
 import 'base_camp_expanded_terminal.dart';
 
 const _panel = Color(0xff191f15);
@@ -457,8 +458,8 @@ TextStyle _textStyle(
   Color color, {
   double? height,
 }) => TextStyle(
-  fontFamily: 'IBMPlexMono',
-  fontFamilyFallback: const ['MPlus1Code', 'sans-serif'],
+  fontFamily: baseCampPixelFontFamily,
+  fontFamilyFallback: const [baseCampJapaneseFontFallback, 'sans-serif'],
   fontSize: size * scale,
   color: color,
   height: height,
@@ -505,7 +506,7 @@ class _CommandFrame extends CustomPainter {
       _panelBorder,
       1,
     );
-    instrumentText(
+    consoleInstrumentText(
       canvas,
       'COMMAND / SCHEDULE',
       25,
@@ -559,9 +560,25 @@ class CommandClockPainter extends CustomPainter {
       _panelBorder,
       1,
     );
-    instrumentText(canvas, 'OPERATION DATE', 12, 20, 10, _label, fit: 130);
-    instrumentText(canvas, 'LOCAL TIME', 153, 20, 10, _label);
-    instrumentText(canvas, 'JST', 327, 20, 9, _label, align: TextAlign.right);
+    consoleInstrumentText(
+      canvas,
+      'OPERATION DATE',
+      12,
+      20,
+      10,
+      _label,
+      fit: 130,
+    );
+    consoleInstrumentText(canvas, 'LOCAL TIME', 153, 20, 10, _label);
+    consoleInstrumentText(
+      canvas,
+      'JST',
+      327,
+      20,
+      9,
+      _label,
+      align: TextAlign.right,
+    );
     instrumentBox(
       canvas,
       const Rect.fromLTWH(12, 29, 130, 70),
@@ -600,7 +617,7 @@ class CommandClockPainter extends CustomPainter {
     }
 
     if (date case final selected?) {
-      instrumentText(
+      consoleInstrumentText(
         canvas,
         selected.year.toString().padLeft(4, '0'),
         25,
@@ -617,7 +634,7 @@ class CommandClockPainter extends CustomPainter {
         'SAT',
         'SUN',
       ][selected.weekday - 1];
-      instrumentText(
+      consoleInstrumentText(
         canvas,
         weekday,
         128,
@@ -637,7 +654,7 @@ class CommandClockPainter extends CustomPainter {
         fill,
       );
     } else {
-      instrumentText(
+      consoleInstrumentText(
         canvas,
         'NO DATA',
         77,
@@ -657,7 +674,7 @@ class CommandClockPainter extends CustomPainter {
       canvas.drawCircle(Offset(218, y), 2.3, fill);
     }
     digits(commandTwo(now.second), [290, 305], 57, .55);
-    instrumentText(
+    consoleInstrumentText(
       canvas,
       'SEC',
       305,
@@ -666,7 +683,7 @@ class CommandClockPainter extends CustomPainter {
       palette.muted,
       align: TextAlign.center,
     );
-    instrumentText(canvas, 'SECOND PROGRESS', 12, 116, 9, _secondary);
+    consoleInstrumentText(canvas, 'SECOND PROGRESS', 12, 116, 9, _secondary);
     instrumentBox(
       canvas,
       const Rect.fromLTWH(12, 123, 316, 23),
@@ -693,7 +710,7 @@ class CommandClockPainter extends CustomPainter {
         Offset(x, 154),
         instrumentStroke(_tick, 1),
       );
-      instrumentText(
+      consoleInstrumentText(
         canvas,
         commandTwo(second),
         x,
@@ -759,7 +776,7 @@ class _TimelinePainter extends CustomPainter {
         hour % 6 == 0 ? major : minor,
       );
       if (hour % 6 == 0) {
-        instrumentText(
+        consoleInstrumentText(
           canvas,
           commandTwo(hour),
           x,
@@ -790,7 +807,7 @@ class _TimelinePainter extends CustomPainter {
         );
         final title = e.kind == CommandEventKind.work ? 'WORK' : e.title;
         if (width >= title.characters.length * 8 + 8) {
-          instrumentText(
+          consoleInstrumentText(
             canvas,
             title,
             x + 4,
@@ -984,9 +1001,10 @@ class _Intent extends StatelessWidget {
   TextSpan _body(Color color) {
     const japanese = TextStyle(
       fontFamily: 'MPlus1Code',
-      fontFamilyFallback: ['IBMPlexMono', 'sans-serif'],
+      fontFamilyFallback: [baseCampJapaneseFontFallback, 'sans-serif'],
       fontWeight: FontWeight.w700,
       fontVariations: [FontVariation('wght', 700)],
+
       locale: Locale('ja'),
     );
     final runs = <TextSpan>[];

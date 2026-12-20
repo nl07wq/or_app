@@ -546,14 +546,23 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
                               child: compact,
                             ),
                           ),
-                          if (_expandedPage == _TerminalPage.progress)
-                            _expandedProgress(snapshot, food, training),
-                          if (_expandedPage == _TerminalPage.morning)
-                            _expandedStatus(snapshot),
-                          if (_expandedPage == _TerminalPage.sustainment)
-                            _expandedSustainment(snapshot),
-                          if (_expandedPage == _TerminalPage.command)
-                            _expandedCommand(snapshot),
+                          if (_expandedPage != null)
+                            _ExpandedTacticalConsole(
+                              initialPage: _expandedPage!.index,
+                              onPageChanged: (index) {
+                                setState(() {
+                                  _expandedPage = _TerminalPage.values[index];
+                                  _page = index;
+                                });
+                                if (_pages.hasClients) _pages.jumpToPage(index);
+                              },
+                              pages: [
+                                _expandedProgress(snapshot, food, training),
+                                _expandedStatus(snapshot),
+                                _expandedSustainment(snapshot),
+                                _expandedCommand(snapshot),
+                              ],
+                            ),
                         ],
                       );
                     },
@@ -727,11 +736,149 @@ class _TacticalTerminal extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 2),
-              _PageIndicator(index: page, count: 4),
+              _PageIndicator(
+                index: page,
+                count: 4,
+                onSelected: (index) => pages.animateToPage(
+                  index,
+                  duration: const Duration(milliseconds: 240),
+                  curve: Curves.easeOutCubic,
+                ),
+              ),
             ],
           ),
         ),
       ),
+    ),
+  );
+}
+
+class _ExpandedTacticalConsole extends StatefulWidget {
+  const _ExpandedTacticalConsole({
+    required this.initialPage,
+    required this.onPageChanged,
+    required this.pages,
+  });
+
+  final int initialPage;
+  final ValueChanged<int> onPageChanged;
+  final List<Widget> pages;
+
+  @override
+  State<_ExpandedTacticalConsole> createState() =>
+      _ExpandedTacticalConsoleState();
+}
+
+class _ExpandedTacticalConsoleState extends State<_ExpandedTacticalConsole> {
+  late final _controller = PageController(
+    initialPage: widget.initialPage,
+    keepPage: false,
+  );
+  late int _index = widget.initialPage;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _goTo(int index) {
+    if (index == _index || !_controller.hasClients) return;
+    _controller.animateToPage(
+      index,
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => BaseCampConsolePixelScope(
+    child: Column(
+      children: [
+        Expanded(
+          child: PageView.builder(
+            key: const ValueKey('base-camp-expanded-pages'),
+            controller: _controller,
+            onPageChanged: (index) {
+              setState(() => _index = index);
+              widget.onPageChanged(index);
+            },
+            itemCount: widget.pages.length,
+            itemBuilder: (context, index) => _KeptConsolePage(
+              key: ValueKey('expanded-console-$index'),
+              active: index == _index,
+              child: widget.pages[index],
+            ),
+          ),
+        ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            for (var index = 0; index < widget.pages.length; index++)
+              Semantics(
+                button: true,
+                selected: index == _index,
+                label: const [
+                  'OPERATION PROGRESS',
+                  'STATUS DATA',
+                  'SUSTAINMENT',
+                  'COMMAND / SCHEDULE',
+                ][index],
+                child: InkWell(
+                  key: ValueKey('base-camp-expanded-indicator-$index'),
+                  onTap: () => _goTo(index),
+                  child: SizedBox(
+                    width: 40,
+                    height: 32,
+                    child: Center(
+                      child: _PageIndicatorMark(active: index == _index),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
+class _KeptConsolePage extends StatefulWidget {
+  const _KeptConsolePage({
+    super.key,
+    required this.active,
+    required this.child,
+  });
+  final bool active;
+  final Widget child;
+  @override
+  State<_KeptConsolePage> createState() => _KeptConsolePageState();
+}
+
+class _KeptConsolePageState extends State<_KeptConsolePage>
+    with AutomaticKeepAliveClientMixin<_KeptConsolePage> {
+  @override
+  bool get wantKeepAlive => true;
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return TickerMode(enabled: widget.active, child: widget.child);
+  }
+}
+
+class _PageIndicatorMark extends StatelessWidget {
+  const _PageIndicatorMark({required this.active});
+  final bool active;
+  @override
+  Widget build(BuildContext context) => AnimatedContainer(
+    duration: const Duration(milliseconds: 180),
+    height: 5,
+    width: active ? 20 : 8,
+    decoration: BoxDecoration(
+      color: active
+          ? const Color(0xffc7d6a0)
+          : const Color(0xff65705a).withValues(alpha: .65),
+      borderRadius: BorderRadius.circular(2.5),
     ),
   );
 }
@@ -2902,9 +3049,13 @@ class BaseCampResponsiveReadout extends StatelessWidget {
     ),
     child: LayoutBuilder(
       builder: (context, constraints) {
+        final pixel = BaseCampConsolePixelScope.active(context);
         final base = DefaultTextStyle.of(context).style.merge(
-          const TextStyle(
-            fontFamily: 'IBMPlexMono',
+          TextStyle(
+            fontFamily: pixel ? baseCampPixelFontFamily : 'IBMPlexMono',
+            fontFamilyFallback: pixel
+                ? const [baseCampJapaneseFontFallback]
+                : const ['MPlus1Code'],
             fontSize: statusDataFontSize,
             height: 1.25,
             fontWeight: FontWeight.w700,
@@ -3177,25 +3328,44 @@ abstract final class _InstrumentGeometry {
 }
 
 class _PageIndicator extends StatelessWidget {
-  const _PageIndicator({required this.index, required this.count});
+  const _PageIndicator({
+    required this.index,
+    required this.count,
+    required this.onSelected,
+  });
   final int index;
   final int count;
+  final ValueChanged<int> onSelected;
   @override
   Widget build(BuildContext context) => Row(
     mainAxisAlignment: MainAxisAlignment.center,
     children: [
       for (var item = 0; item < count; item++) ...[
         if (item > 0) const SizedBox(width: 8),
-        AnimatedContainer(
-          key: ValueKey('base-camp-page-indicator-$item'),
-          duration: const Duration(milliseconds: 180),
-          height: 5,
-          width: index == item ? 20 : 8,
-          decoration: BoxDecoration(
-            color: index == item
-                ? const Color(0xffc7d6a0)
-                : const Color(0xff65705a).withValues(alpha: .65),
-            borderRadius: BorderRadius.circular(2.5),
+        Semantics(
+          button: true,
+          selected: index == item,
+          label: const [
+            'OPERATION PROGRESS',
+            'STATUS DATA',
+            'SUSTAINMENT',
+            'COMMAND / SCHEDULE',
+          ][item],
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => onSelected(item),
+            child: AnimatedContainer(
+              key: ValueKey('base-camp-page-indicator-$item'),
+              duration: const Duration(milliseconds: 180),
+              height: 5,
+              width: index == item ? 20 : 8,
+              decoration: BoxDecoration(
+                color: index == item
+                    ? const Color(0xffc7d6a0)
+                    : const Color(0xff65705a).withValues(alpha: .65),
+                borderRadius: BorderRadius.circular(2.5),
+              ),
+            ),
           ),
         ),
       ],
