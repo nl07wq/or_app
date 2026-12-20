@@ -841,6 +841,33 @@ class _CalendarPageState extends State<CalendarPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          AppSpacing.gapLG,
+                          Theme(
+                            data: monthlyWeatherTheme(Theme.of(context)),
+                            child: _CalendarWeatherHud(
+                              preferences: _weatherPreferences,
+                              snapshot: _weatherSnapshot,
+                              selectedDate: _selectedKey,
+                              loading: _weatherLoading,
+                              stale: _weatherStale,
+                              error: _weatherError,
+                              refreshing: _weatherRefreshing,
+                              expanded: _weatherExpanded,
+                              hourlyExpanded: _weatherHourlyExpanded,
+                              detailsExpanded: _weatherDetailsExpanded,
+                              sevenDayExpanded: _weatherSevenDayExpanded,
+                              onSettings: _openWeatherSettings,
+                              onRefresh: () => _loadWeather(forceRefresh: true),
+                              onSelectDate: _selectWeatherDate,
+                              onSwipeDate: _shiftWeatherDate,
+                              onSwipeLocation: _switchWeatherLocation,
+                              onToggleDisclosure: _toggleWeatherDisclosure,
+                              onToggleHourly: _toggleWeatherHourly,
+                              onToggleDetails: _toggleWeatherDetails,
+                              onToggleSevenDay: _toggleWeatherSevenDay,
+                            ),
+                          ),
+                          AppSpacing.gapLG,
                           GestureDetector(
                             behavior: HitTestBehavior.translucent,
                             onTap: _collapseWeatherForCalendarAction,
@@ -1058,32 +1085,6 @@ class _CalendarPageState extends State<CalendarPage> {
                                   ),
                                 ),
                               ],
-                            ),
-                          ),
-                          AppSpacing.gapLG,
-                          Theme(
-                            data: monthlyWeatherTheme(Theme.of(context)),
-                            child: _CalendarWeatherHud(
-                              preferences: _weatherPreferences,
-                              snapshot: _weatherSnapshot,
-                              selectedDate: _selectedKey,
-                              loading: _weatherLoading,
-                              stale: _weatherStale,
-                              error: _weatherError,
-                              refreshing: _weatherRefreshing,
-                              expanded: _weatherExpanded,
-                              hourlyExpanded: _weatherHourlyExpanded,
-                              detailsExpanded: _weatherDetailsExpanded,
-                              sevenDayExpanded: _weatherSevenDayExpanded,
-                              onSettings: _openWeatherSettings,
-                              onRefresh: () => _loadWeather(forceRefresh: true),
-                              onSelectDate: _selectWeatherDate,
-                              onSwipeDate: _shiftWeatherDate,
-                              onSwipeLocation: _switchWeatherLocation,
-                              onToggleDisclosure: _toggleWeatherDisclosure,
-                              onToggleHourly: _toggleWeatherHourly,
-                              onToggleDetails: _toggleWeatherDetails,
-                              onToggleSevenDay: _toggleWeatherSevenDay,
                             ),
                           ),
                         ],
@@ -5866,109 +5867,100 @@ class _MonthGridState extends State<_MonthGrid> {
         padding: const EdgeInsets.all(12),
         child: Column(
           children: [
-            Row(
-              children: [
-                ActionableFeedbackButton(
-                  enabled: true,
-                  role: ActionableFeedbackRole.silent,
-                  child: IconButton(
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: MonthlyCommandDay.surface,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('SELECTED DATE',
+                            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                  color: MonthlyCommandDay.muted,
+                                )),
+                        Text(
+                          '${_monthName(widget.selected.month).substring(0, 3)} ${widget.selected.day}  ${widget.selected.year}',
+                          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w800,
+                              ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: widget.onToday,
+                    style: TextButton.styleFrom(
+                      backgroundColor: MonthlyCommandDay.ink,
+                      foregroundColor: MonthlyCommandDay.surface,
+                    ),
+                    child: const Text('TODAY'),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            Container(
+              decoration: BoxDecoration(
+                color: MonthlyCommandDay.surface,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                children: [
+                  IconButton(
                     onPressed: widget.onPrevious,
                     icon: const Icon(Icons.chevron_left),
                   ),
-                ),
-                Expanded(
-                  child: Column(
-                    children: [
-                      Text(
-                        '${widget.month.year}',
-                        style: Theme.of(context).textTheme.labelMedium
-                            ?.copyWith(
-                              color: colorScheme.onSurface.withValues(
-                                alpha: .68,
-                              ),
-                              letterSpacing: 1.4,
-                            ),
-                      ),
-                      Text(
-                        _monthName(widget.month.month),
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 1.8,
-                        ),
-                      ),
-                    ],
+                  Expanded(
+                    child: Text(
+                      '${_monthName(widget.month.month)} ${widget.month.year}',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                    ),
                   ),
-                ),
-                ActionableFeedbackButton(
-                  enabled: true,
-                  role: ActionableFeedbackRole.silent,
-                  child: IconButton(
+                  IconButton(
                     onPressed: widget.onNext,
                     icon: const Icon(Icons.chevron_right),
                   ),
-                ),
-              ],
-            ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: ActionableFeedbackButton(
-                enabled: true,
-                role: ActionableFeedbackRole.silent,
-                child: TextButton(
-                  style: TextButton.styleFrom(
-                    shape: const BeveledRectangleBorder(
-                      borderRadius: BorderRadius.all(Radius.circular(4)),
-                    ),
-                    foregroundColor: colorScheme.primary,
-                  ),
-                  onPressed: widget.onToday,
-                  child: const Text('今日'),
-                ),
+                ],
               ),
             ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: Text(
-                'SCHEDULE │ REMINDER',
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  letterSpacing: 1.1,
-                  color: colorScheme.primary.withValues(alpha: .8),
-                ),
-              ),
-            ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 8),
             Container(
-              key: const ValueKey('calendar-month-grid-telemetry-divider'),
-              height: 1,
-              color: calendarMonthGridTelemetryDividerColor(colorScheme),
-            ),
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                for (final entry in const [
-                  ('SUN', 0),
-                  ('MON', 1),
-                  ('TUE', 2),
-                  ('WED', 3),
-                  ('THU', 4),
-                  ('FRI', 5),
-                  ('SAT', 6),
-                ])
-                  Expanded(
-                    child: Text(
-                      entry.$1,
-                      key: ValueKey('calendar-weekday-header-${entry.$1}'),
-                      textAlign: TextAlign.center,
-                      style: calendarMonthGridWeekdayColor(entry.$2) == null
-                          ? null
-                          : Theme.of(context).textTheme.bodyMedium?.copyWith(
-                              color: calendarMonthGridWeekdayColor(entry.$2),
+              decoration: BoxDecoration(
+                color: MonthlyCommandDay.ink,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              padding: const EdgeInsets.symmetric(vertical: 9),
+              child: Row(
+                children: [
+                  for (final entry in const [
+                    ('S', Color(0xffffa19a)),
+                    ('M', Color(0xfff2ebd6)),
+                    ('T', Color(0xfff2ebd6)),
+                    ('W', Color(0xfff2ebd6)),
+                    ('T', Color(0xfff2ebd6)),
+                    ('F', Color(0xfff2ebd6)),
+                    ('S', Color(0xff98caff)),
+                  ])
+                    Expanded(
+                      child: Text(
+                        entry.$1,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                              color: entry.$2,
                               fontWeight: FontWeight.w700,
                             ),
+                      ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
             FutureBuilder<JapaneseHolidayDataStatus>(
               future: _holidayFuture,
