@@ -12,6 +12,7 @@ import 'package:or_app/features/repositories/app_repository_container.dart';
 import 'package:or_app/features/schedule/models/schedule_record.dart';
 import 'package:or_app/features/schedule/pages/calendar_page.dart';
 import 'package:or_app/features/schedule/widgets/monthly_command_day.dart';
+import 'package:or_app/features/schedule/widgets/weather_condition_glyph.dart';
 import 'package:or_app/features/schedule/weather_forecast_summary.dart';
 import 'package:or_app/features/weather/weather_models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -19,6 +20,22 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../repositories/indexed_db/fake_indexed_db_database.dart';
 
 void main() {
+  test('light calendar and weather override explicit dark-theme white text', () {
+    final dark = ThemeData.dark();
+    final source = dark.textTheme.copyWith(
+      bodySmall: const TextStyle(color: Colors.white),
+      labelSmall: const TextStyle(color: Colors.white),
+      titleLarge: const TextStyle(color: Colors.white),
+    );
+    final calendar = monthlyCommandInkTextTheme(source);
+    final weather = monthlyWeatherTheme(dark.copyWith(textTheme: source));
+    for (final theme in [calendar, weather.textTheme]) {
+      expect(theme.bodySmall?.color, MonthlyCommandDay.ink);
+      expect(theme.labelSmall?.color, MonthlyCommandDay.ink);
+      expect(theme.titleLarge?.color, MonthlyCommandDay.ink);
+    }
+  });
+
   setUp(() {
     SharedPreferences.setMockInitialValues(const <String, Object>{});
     AppRepositoryRegistry.install(
@@ -659,12 +676,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(audio.played, [TouchFeedbackSound.cursor]);
-    await tester.ensureVisible(find.text('今日'));
+    await tester.ensureVisible(find.text('TODAY'));
     audio.played.clear();
-    await tester.tap(find.text('今日'));
+    await tester.tap(find.text('TODAY'));
     await tester.pumpAndSettle();
     expect(audio.played, [TouchFeedbackSound.cursor]);
-    await tester.tap(find.text('今日'));
+    await tester.tap(find.text('TODAY'));
     await tester.pumpAndSettle();
     expect(audio.played, hasLength(1));
     expect(rippleEvents, 0);
