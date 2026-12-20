@@ -1140,7 +1140,7 @@ void main() {
         final configuration = baseCampMapConfigurationController.value;
         for (final facility in baseCampFacilities) {
           final object = configuration.objects.values.singleWhere(
-            (object) => object.assetId == facility.id,
+            (object) => object.id == facility.id,
           );
           final slot = baseCampFacilities.singleWhere((f) => f.id == object.id);
           final outline = baseCampFacilityOutlineForConfiguration(
@@ -1784,6 +1784,15 @@ void main() {
     );
   });
 
+  test('facility selection follows its labelled slot when artwork IDs differ', () {
+    final configuration = BaseCampMapConfiguration.defaults();
+    for (final id in ['food', 'command-center']) {
+      final object = configuration.objects[id]!;
+      expect(baseCampFacilityForObject(object).id, id);
+      expect(baseCampFacilityObjectIdForSelection(id, configuration), id);
+    }
+  });
+
   test(
     'v2 facility identity migration is idempotent and preserves art slots',
     () {
@@ -2219,7 +2228,7 @@ Future<void> _tapOpaqueFacility(WidgetTester tester, String facilityId) async {
   final geometry = BaseCampMapGeometry.contain(rect.size);
   final configuration = baseCampMapConfigurationController.value;
   final object = configuration.objects.values.singleWhere(
-    (object) => object.visible && object.assetId == facilityId,
+    (object) => object.visible && object.id == facilityId,
   );
   final slot = baseCampFacilities.singleWhere((f) => f.id == object.id);
   final source = baseCampFacilityOutlineForConfiguration(slot, configuration);
