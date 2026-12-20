@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../weather/weather_models.dart';
+import 'monthly_command_day.dart';
 
 ThemeData monthlyWeatherTheme(ThemeData base) => base.copyWith(
   colorScheme: base.colorScheme.copyWith(
@@ -14,10 +15,7 @@ ThemeData monthlyWeatherTheme(ThemeData base) => base.copyWith(
     secondary: const Color(0xff526b59),
     outline: const Color(0xffa9b99e),
   ),
-  textTheme: base.textTheme.apply(
-    bodyColor: const Color(0xff344a3a),
-    displayColor: const Color(0xff344a3a),
-  ),
+  textTheme: monthlyCommandInkTextTheme(base.textTheme),
 );
 
 /// The same normalized artwork is used in all forecast sizes.
