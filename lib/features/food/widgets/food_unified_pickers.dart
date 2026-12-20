@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../../themes/base_camp/base_camp_retro_theme.dart';
+import '../../operation_date/services/japanese_holiday_reference_service.dart';
 import '../models/food_catalog_models.dart';
 import 'food_thumbnail.dart';
+import '../services/food_japanese_holidays.dart';
 
 const _shell = Color(0xffb7b09a);
 const _panel = Color(0xffc9c3ad);
@@ -12,18 +15,23 @@ const _muted = Color(0xff737764);
 const _line = Color(0xffa29d86);
 const _selected = Color(0xffc7c6af);
 
-Text _label(String text, double size, Color color, {bool bold = false}) => Text(
-  text,
-  textAlign: TextAlign.center,
-  maxLines: 1,
-  style: TextStyle(
-    fontFamily: 'Arial',
-    fontSize: size,
-    color: color,
-    fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
-    decoration: TextDecoration.none,
-  ),
-);
+Widget _label(String text, double size, Color color, {bool bold = false}) =>
+    FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        maxLines: 1,
+        style: TextStyle(
+          fontFamily: baseCampPixelFontFamily,
+          fontFamilyFallback: const [baseCampJapaneseFontFallback],
+          fontSize: size,
+          color: color,
+          fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
+          decoration: TextDecoration.none,
+        ),
+      ),
+    );
 
 class _Frame extends StatelessWidget {
   const _Frame({
@@ -145,45 +153,26 @@ class _FoodThumbnailPickerState extends State<FoodThumbnailPicker> {
                     if (row < 3) const SizedBox(height: 6),
                   ],
                   const SizedBox(height: 10),
-                  Container(
-                    color: _tile,
-                    padding: const EdgeInsets.all(10),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              _label(
-                                '19 / 19  •  ALL CATEGORIES',
-                                12,
-                                _ink,
-                                bold: true,
-                              ),
-                            ],
-                          ),
+                  Center(
+                    child: SizedBox(
+                      width: 90,
+                      height: 44,
+                      child: TextButton(
+                        style: TextButton.styleFrom(
+                          backgroundColor: _dark,
+                          foregroundColor: _tile,
                         ),
-                        SizedBox(
-                          width: 90,
-                          height: 44,
-                          child: TextButton(
-                            style: TextButton.styleFrom(
-                              backgroundColor: _dark,
-                              foregroundColor: _tile,
-                            ),
-                            onPressed: () => Navigator.pop(
-                              context,
-                              FoodThumbnailResult(selected),
-                            ),
-                            child: _label(
-                              'DONE',
-                              14,
-                              const Color(0xfff2ebd6),
-                              bold: true,
-                            ),
-                          ),
+                        onPressed: () => Navigator.pop(
+                          context,
+                          FoodThumbnailResult(selected),
                         ),
-                      ],
+                        child: _label(
+                          'DONE',
+                          14,
+                          const Color(0xfff2ebd6),
+                          bold: true,
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -257,6 +246,26 @@ class FoodRecordDatePicker extends StatefulWidget {
 }
 
 class _FoodRecordDatePickerState extends State<FoodRecordDatePicker> {
+  JapaneseHolidaySnapshot? _holidays;
+  @override
+  void initState() {
+    super.initState();
+    JapaneseHolidayReferenceService.instance.load().then((status) {
+      if (mounted && status.snapshot != null) {
+        setState(() => _holidays = status.snapshot);
+      }
+    });
+  }
+
+  bool _holiday(DateTime date) {
+    final key =
+        '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+    final match = _holidays?.classify(key);
+    return match == JapaneseHolidayMatch.holiday ||
+        ((match == null || match == JapaneseHolidayMatch.unavailable) &&
+            FoodJapaneseHolidays.isHoliday(date));
+  }
+
   late DateTime selected = DateUtils.dateOnly(widget.initial);
   late DateTime month = DateTime(selected.year, selected.month);
   DateTime get today => DateUtils.dateOnly(widget.today ?? DateTime.now());
@@ -419,7 +428,11 @@ class _FoodRecordDatePickerState extends State<FoodRecordDatePicker> {
                                       child: _label(
                                         days[i].substring(0, 1),
                                         12,
-                                        const Color(0xfff2ebd6),
+                                        i == 0
+                                            ? const Color(0xffffa19a)
+                                            : i == 6
+                                            ? const Color(0xff98caff)
+                                            : const Color(0xfff2ebd6),
                                         bold: true,
                                       ),
                                     ),
@@ -449,6 +462,16 @@ class _FoodRecordDatePickerState extends State<FoodRecordDatePicker> {
                                           date,
                                           selected,
                                         );
+                                        final isToday = DateUtils.isSameDay(
+                                          date,
+                                          today,
+                                        );
+                                        final dayColor =
+                                            _holiday(date) || col == 0
+                                            ? const Color(0xffa52d28)
+                                            : col == 6
+                                            ? const Color(0xff245c9c)
+                                            : _ink;
                                         return Semantics(
                                           selected: active,
                                           button: true,
@@ -465,7 +488,14 @@ class _FoodRecordDatePickerState extends State<FoodRecordDatePicker> {
                                                     : Colors.transparent,
                                                 borderRadius:
                                                     BorderRadius.circular(7),
-                                                border: active
+                                                border: isToday
+                                                    ? Border.all(
+                                                        color: const Color(
+                                                          0xffad7130,
+                                                        ),
+                                                        width: 2.5,
+                                                      )
+                                                    : active
                                                     ? Border.all(color: _line)
                                                     : null,
                                               ),
@@ -476,9 +506,20 @@ class _FoodRecordDatePickerState extends State<FoodRecordDatePicker> {
                                                   '$day',
                                                   15,
                                                   active
-                                                      ? const Color(0xfff2ebd6)
+                                                      ? (_holiday(date) ||
+                                                                col == 0
+                                                            ? const Color(
+                                                                0xffffa19a,
+                                                              )
+                                                            : col == 6
+                                                            ? const Color(
+                                                                0xff98caff,
+                                                              )
+                                                            : const Color(
+                                                                0xfff2ebd6,
+                                                              ))
                                                       : allowed(date)
-                                                      ? _ink
+                                                      ? dayColor
                                                       : _muted,
                                                   bold: active,
                                                 ),

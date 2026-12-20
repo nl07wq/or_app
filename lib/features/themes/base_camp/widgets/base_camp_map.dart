@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import 'package:or_app/core/services/system_diagnostics.dart';
@@ -559,7 +560,6 @@ class _BaseCampMapState extends State<BaseCampMap>
   final TransformationController _transform = TransformationController();
   bool _isNavigating = false;
   BaseCampFacility? _selectedFacility;
-  BaseCampFacility? _glowingFacility;
   late final AnimationController _selectionPulse;
   late final AnimationController _selectionVisibility;
   late final AnimationController _walkerTimeline;
@@ -619,7 +619,6 @@ class _BaseCampMapState extends State<BaseCampMap>
             _selectionPulse
               ..stop()
               ..value = 0;
-            setState(() => _glowingFacility = null);
           }
         });
     _walkerTimeline =
@@ -1350,10 +1349,9 @@ class _BaseCampMapState extends State<BaseCampMap>
   void _openFacility(BaseCampFacility facility) {
     setState(() {
       _selectedFacility = facility;
-      _glowingFacility = facility;
     });
     if (!_selectionPulse.isAnimating) _selectionPulse.repeat();
-    _selectionVisibility.forward(from: 0);
+    _selectionVisibility.forward();
     final generation = ++_entryPreloadGeneration;
     unawaited(_preloadFacilityEntry(facility, generation));
   }
@@ -1417,7 +1415,12 @@ class _BaseCampMapState extends State<BaseCampMap>
   void _clearSelection() {
     if (_isNavigating) return;
     setState(() => _selectedFacility = null);
-    _selectionVisibility.reverse();
+    _selectionPulse
+      ..stop()
+      ..value = 0;
+    _selectionVisibility
+      ..stop()
+      ..value = 0;
   }
 
   void _confirmSelection() {
@@ -1431,7 +1434,6 @@ class _BaseCampMapState extends State<BaseCampMap>
         ..value = 0;
       setState(() {
         _selectedFacility = null;
-        _glowingFacility = null;
         _selectionVisibility.value = 0;
         _isNavigating = false;
       });
@@ -1442,7 +1444,7 @@ class _BaseCampMapState extends State<BaseCampMap>
   Widget build(BuildContext context) {
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
     final selectedFacility = _selectedFacility;
-    final glowingFacility = _glowingFacility;
+    final glowingFacility = selectedFacility;
     final configuration = baseCampMapConfigurationController.value;
     return RepaintBoundary(
       child: AspectRatio(
@@ -1611,6 +1613,7 @@ class _BaseCampMapState extends State<BaseCampMap>
                           child: BaseCampFacilityLabelLayer(
                             configuration: configuration,
                             geometry: geometry,
+                            highlightedId: selectedFacility?.id,
                           ),
                         ),
                         // The aircraft remains inside the established MAP
@@ -1676,6 +1679,7 @@ class _BaseCampMapState extends State<BaseCampMap>
                                 facility: facility,
                                 object: object,
                                 geometry: geometry,
+                                configuration: configuration,
                                 assetResolver: _assetResolver,
                                 enabled: _facilityLayerRevealed,
                                 onPressed: () => _openFacility(facility),
@@ -2210,13 +2214,19 @@ class BaseCampFacilityLabelLayer extends StatelessWidget {
     super.key,
     required this.configuration,
     required this.geometry,
+    this.highlightedId,
   });
   final BaseCampMapConfiguration configuration;
   final BaseCampMapGeometry geometry;
+  final String? highlightedId;
 
   @override
   Widget build(BuildContext context) => CustomPaint(
-    painter: _BaseCampFacilityLabelPainter(configuration, geometry),
+    painter: _BaseCampFacilityLabelPainter(
+      configuration,
+      geometry,
+      highlightedId,
+    ),
   );
 }
 
@@ -2274,9 +2284,14 @@ class _BaseCampFacilityLabelTarget extends StatelessWidget {
 }
 
 class _BaseCampFacilityLabelPainter extends CustomPainter {
-  const _BaseCampFacilityLabelPainter(this.configuration, this.geometry);
+  const _BaseCampFacilityLabelPainter(
+    this.configuration,
+    this.geometry,
+    this.highlightedId,
+  );
   final BaseCampMapConfiguration configuration;
   final BaseCampMapGeometry geometry;
+  final String? highlightedId;
   @override
   void paint(Canvas canvas, Size size) {
     for (final facility in baseCampFacilities) {
@@ -2303,6 +2318,25 @@ class _BaseCampFacilityLabelPainter extends CustomPainter {
       );
       final rect = baseCampFacilityLabelRect(label, geometry);
       final radius = Radius.circular(rect.height / 2);
+      if (highlightedId == facility.id) {
+        for (final (width, blur, alpha) in <(double, double, double)>[
+          (5, 9, .65),
+          (3, 3, .9),
+          (1.5, 0, 1),
+        ]) {
+          final paint = Paint()
+            ..color = const Color(0xff68edff).withValues(alpha: alpha)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = width * math.max(.7, geometry.scale);
+          if (blur > 0) {
+            paint.maskFilter = MaskFilter.blur(
+              BlurStyle.normal,
+              blur * math.max(.5, geometry.scale),
+            );
+          }
+          canvas.drawRRect(RRect.fromRectAndRadius(rect, radius), paint);
+        }
+      }
       canvas.drawRRect(
         RRect.fromRectAndRadius(rect, radius),
         Paint()..color = const Color(0xFF343622),
@@ -2339,7 +2373,9 @@ class _BaseCampFacilityLabelPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_BaseCampFacilityLabelPainter old) =>
-      old.configuration != configuration || old.geometry != geometry;
+      old.configuration != configuration ||
+      old.geometry != geometry ||
+      old.highlightedId != highlightedId;
 }
 
 IconData _facilityIcon(String id) => switch (id) {
@@ -2494,7 +2530,18 @@ class _BaseCampMapObjectPositioned extends StatelessWidget {
         ),
         child: Stack(
           fit: StackFit.expand,
+          clipBehavior: Clip.none,
           children: [
+            if (highlightOpacity > 0)
+              Positioned(
+                left: width * .13,
+                right: width * .13,
+                bottom: height * .06,
+                height: height * .24,
+                child: CustomPaint(
+                  painter: _FacilityGroundLight(highlightOpacity),
+                ),
+              ),
             BaseCampMapObjectImage(
               assetId: object.assetId,
               bundledAsset: asset,
@@ -2521,14 +2568,39 @@ class _BaseCampMapObjectPositioned extends StatelessWidget {
   }
 }
 
+class _FacilityGroundLight extends CustomPainter {
+  const _FacilityGroundLight(this.opacity);
+  final double opacity;
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    canvas.save();
+    canvas.scale(1, size.height / size.width);
+    final rect = Rect.fromLTWH(0, 0, size.width, size.width);
+    canvas.drawOval(
+      rect,
+      Paint()
+        ..shader = ui.Gradient.radial(rect.center, size.width / 2, [
+          const Color(0xff58eaff).withValues(alpha: .48 * opacity),
+          const Color(0xff58eaff).withValues(alpha: 0),
+        ]),
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_FacilityGroundLight old) => old.opacity != opacity;
+}
+
 /// A transparent, alpha-aware hit surface over the facility art.  It shares
 /// the exact source transform, anchor, scale and rotation used by the image,
 /// but never paints a rectangular affordance of its own.
-class _BaseCampAlphaFacilityTarget extends StatefulWidget {
+class _BaseCampAlphaFacilityTarget extends StatelessWidget {
   const _BaseCampAlphaFacilityTarget({
     required this.facility,
     required this.object,
     required this.geometry,
+    required this.configuration,
     required this.assetResolver,
     required this.enabled,
     required this.onPressed,
@@ -2537,120 +2609,80 @@ class _BaseCampAlphaFacilityTarget extends StatefulWidget {
   final BaseCampFacility facility;
   final BaseCampMapObject object;
   final BaseCampMapGeometry geometry;
+  final BaseCampMapConfiguration configuration;
   final BaseCampMapAssetResolver assetResolver;
   final bool enabled;
   final VoidCallback onPressed;
 
   @override
-  State<_BaseCampAlphaFacilityTarget> createState() =>
-      _BaseCampAlphaFacilityTargetState();
-}
-
-class _BaseCampAlphaFacilityTargetState
-    extends State<_BaseCampAlphaFacilityTarget> {
-  late final DateTime _animationStartedAt;
-  late Future<_BaseCampAlphaMaskSequence?> _mask;
-
-  @override
-  void initState() {
-    super.initState();
-    _animationStartedAt = DateTime.now();
-    _mask = widget.enabled
-        ? _loadMask()
-        : Future<_BaseCampAlphaMaskSequence?>.value(null);
-  }
-
-  @override
-  void didUpdateWidget(_BaseCampAlphaFacilityTarget oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if ((!oldWidget.enabled && widget.enabled) ||
-        oldWidget.object.assetId != widget.object.assetId) {
-      _mask = _loadMask();
-    }
-  }
-
-  Future<_BaseCampAlphaMaskSequence?> _loadMask() async {
-    if (!widget.enabled) return null;
-    final diagnostics = SystemDiagnostics.instance;
-    final watch = Stopwatch()..start();
-    try {
-      final mask = await widget.assetResolver._alphaMask(widget.object);
-      diagnostics.record(
-        'ASSET',
-        'FACILITY_ALPHA_MASK_READY',
-        fields: <String, Object?>{
-          'objectId': widget.object.id,
-          'assetId': widget.object.assetId,
-          'durationMs': watch.elapsedMilliseconds,
-          'available': mask != null,
-        },
-      );
-      return mask;
-    } on Object catch (error) {
-      diagnostics.record(
-        'ASSET',
-        'FACILITY_ALPHA_MASK_FAILED',
-        fields: <String, Object?>{
-          'objectId': widget.object.id,
-          'assetId': widget.object.assetId,
-          'durationMs': watch.elapsedMilliseconds,
-          'errorType': error.runtimeType.toString(),
-        },
-      );
-      return null;
-    }
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final object = widget.object;
-    final position = widget.geometry.sourceToViewport(object.position);
-    final width =
-        baseCampObjectNominalSize.width * widget.geometry.scale * object.scale;
-    final height =
-        baseCampObjectNominalSize.height * widget.geometry.scale * object.scale;
-    return Positioned(
-      key: ValueKey('base-camp-facility-${widget.facility.id}'),
-      left: position.dx - width * object.anchor.dx,
-      top: position.dy - height * object.anchor.dy,
-      width: width,
-      height: height,
-      child: Transform.rotate(
-        angle: object.rotation,
-        alignment: Alignment(
-          object.anchor.dx * 2 - 1,
-          object.anchor.dy * 2 - 1,
-        ),
-        child: LayoutBuilder(
-          builder: (context, constraints) =>
-              FutureBuilder<_BaseCampAlphaMaskSequence?>(
-                future: _mask,
-                builder: (context, snapshot) {
-                  final mask = snapshot.data;
-                  if (mask == null) return const SizedBox.expand();
-                  return Semantics(
-                    button: true,
-                    label: '${widget.facility.label} facility',
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.translucent,
-                      onTapUp: (details) {
-                        if (mask.contains(
-                          details.localPosition,
-                          constraints.biggest,
-                          DateTime.now().difference(_animationStartedAt),
-                        )) {
-                          widget.onPressed();
-                        }
-                      },
-                      child: const SizedBox.expand(),
-                    ),
-                  );
-                },
+    final path = Path()
+      ..addPolygon(
+        baseCampFacilityOutlineForConfiguration(facility, configuration)
+            .map(
+              (point) => geometry.sourceToViewport(
+                Offset(
+                  point.dx * baseCampMapSourceSize.width,
+                  point.dy * baseCampMapSourceSize.height,
+                ),
               ),
+            )
+            .toList(growable: false),
+        true,
+      );
+    return Positioned.fill(
+      key: ValueKey('base-camp-facility-${facility.id}'),
+      child: _FacilityPathHitRegion(
+        path: path,
+        enabled: enabled,
+        child: Semantics(
+          button: true,
+          label: '${facility.label} facility',
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: enabled ? onPressed : null,
+            child: const SizedBox.expand(),
+          ),
         ),
       ),
     );
   }
+}
+
+class _FacilityPathHitRegion extends SingleChildRenderObjectWidget {
+  const _FacilityPathHitRegion({
+    required this.path,
+    required this.enabled,
+    required super.child,
+  });
+  final Path path;
+  final bool enabled;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderFacilityPath(path, enabled);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderFacilityPath renderObject,
+  ) {
+    renderObject
+      ..path = path
+      ..enabled = enabled;
+  }
+}
+
+class _RenderFacilityPath extends RenderProxyBox {
+  _RenderFacilityPath(this.path, this.enabled);
+  Path path;
+  bool enabled;
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) =>
+      enabled &&
+      path.contains(position) &&
+      super.hitTest(result, position: position);
 }
 
 /// Resolves bundled art synchronously and user-imported art from IndexedDB.
@@ -2897,6 +2929,7 @@ class _BaseCampMapObjectImageState extends State<BaseCampMapObjectImage> {
     // current transparent frame without a separate facility polygon.
     return Stack(
       fit: StackFit.expand,
+      clipBehavior: Clip.none,
       children: [
         // The broad layer is deliberately painted first: it expands only the
         // image alpha, never the object's rectangular layout bounds.
@@ -2904,7 +2937,7 @@ class _BaseCampMapObjectImageState extends State<BaseCampMapObjectImage> {
           imageFilter: ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12),
           child: ColorFiltered(
             colorFilter: ColorFilter.mode(
-              const Color(0xFF63E8FF).withValues(alpha: .42 * opacity),
+              const Color(0xFF63E8FF).withValues(alpha: .8 * opacity),
               BlendMode.srcIn,
             ),
             child: createImage(),
@@ -2914,7 +2947,7 @@ class _BaseCampMapObjectImageState extends State<BaseCampMapObjectImage> {
           imageFilter: ui.ImageFilter.blur(sigmaX: 4, sigmaY: 4),
           child: ColorFiltered(
             colorFilter: ColorFilter.mode(
-              const Color(0xFF63E8FF).withValues(alpha: .85 * opacity),
+              const Color(0xFF63E8FF).withValues(alpha: opacity),
               BlendMode.srcIn,
             ),
             child: createImage(),
@@ -2923,7 +2956,7 @@ class _BaseCampMapObjectImageState extends State<BaseCampMapObjectImage> {
         createImage(),
         ColorFiltered(
           colorFilter: ColorFilter.mode(
-            const Color(0xFF63E8FF).withValues(alpha: .32 * opacity),
+            const Color(0xFF63E8FF).withValues(alpha: .52 * opacity),
             BlendMode.srcATop,
           ),
           child: createImage(),

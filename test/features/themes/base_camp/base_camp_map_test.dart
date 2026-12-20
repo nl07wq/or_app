@@ -1055,6 +1055,54 @@ void main() {
     expect(selected, isEmpty);
   });
 
+  testWidgets('facility glow follows selection and ignores empty map taps', (
+    tester,
+  ) async {
+    final confirmed = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 390,
+            child: BaseCampMap(onFacilityPressed: (f) => confirmed.add(f.id)),
+          ),
+        ),
+      ),
+    );
+    await _pumpUntilFacilityLayer(tester);
+    for (final id in ['status', 'food', 'training', 'food', 'status']) {
+      await _tapOpaqueFacility(tester, id);
+      final layer = tester.widget<BaseCampFacilityLabelLayer>(
+        find.byType(BaseCampFacilityLabelLayer),
+      );
+      expect(layer.highlightedId, id);
+      final mapRect = tester.getRect(
+        find.byKey(const ValueKey('base-camp-map')),
+      );
+      await tester.tapAt(mapRect.topLeft + const Offset(4, 4));
+      await tester.pump();
+      expect(
+        tester
+            .widget<BaseCampFacilityLabelLayer>(
+              find.byType(BaseCampFacilityLabelLayer),
+            )
+            .highlightedId,
+        id,
+      );
+      expect(confirmed, isEmpty);
+    }
+    await tester.tap(find.byKey(const ValueKey('base-camp-confirm-no')));
+    await tester.pump();
+    expect(
+      tester
+          .widget<BaseCampFacilityLabelLayer>(
+            find.byType(BaseCampFacilityLabelLayer),
+          )
+          .highlightedId,
+      isNull,
+    );
+  });
+
   testWidgets('facility label taps use the same confirmation flow', (
     tester,
   ) async {
@@ -2079,26 +2127,22 @@ void _ignoreFacility(BaseCampFacility _) {}
 Future<void> _tapOpaqueFacility(WidgetTester tester, String facilityId) async {
   final finder = find.byKey(ValueKey('base-camp-facility-$facilityId'));
   final rect = tester.getRect(finder);
-  // Facility images intentionally have transparent margins.  Search a compact
-  // interior grid rather than treating the image's rectangular layout box as
-  // an interactive region.
-  for (var iy = 1; iy < 20; iy++) {
-    final y = iy / 20;
-    for (var ix = 1; ix < 20; ix++) {
-      final x = ix / 20;
-      await tester.tapAt(
-        Offset(rect.left + rect.width * x, rect.top + rect.height * y),
-      );
-      await tester.pump();
-      final label = baseCampFacilities
-          .firstWhere((facility) => facility.id == facilityId)
-          .label;
-      if (find.text(label).evaluate().isNotEmpty) {
-        return;
-      }
-    }
-  }
-  fail('No opaque pixel was selectable for $facilityId in $rect');
+  final facility = baseCampFacilities.singleWhere((f) => f.id == facilityId);
+  final geometry = BaseCampMapGeometry.contain(rect.size);
+  final source = baseCampFacilityOutlineForConfiguration(
+    facility,
+    baseCampMapConfigurationController.value,
+  );
+  final center = source.reduce((a, b) => a + b) / source.length.toDouble();
+  final point = geometry.sourceToViewport(
+    Offset(
+      center.dx * baseCampMapSourceSize.width,
+      center.dy * baseCampMapSourceSize.height,
+    ),
+  );
+  await tester.tapAt(rect.topLeft + point);
+  await tester.pump();
+  expect(find.text(facility.label), findsOneWidget);
 }
 
 Future<void> _pumpUntilFacilityLayer(WidgetTester tester) async {
