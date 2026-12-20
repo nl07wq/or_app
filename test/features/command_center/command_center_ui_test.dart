@@ -58,6 +58,21 @@ import '../../repositories/indexed_db/fake_indexed_db_database.dart';
 import '../operation_date/operation_date_test_fixture.dart';
 
 void main() {
+  Future<void> loadCommandConsoleFonts(WidgetTester tester) =>
+      tester.runAsync(() async {
+        for (final (family, asset) in [
+          ('IBMPlexMono', 'IBMPlexMono-Regular.ttf'),
+          ('IBMPlexMono', 'IBMPlexMono-Medium.ttf'),
+          ('IBMPlexMono', 'IBMPlexMono-SemiBold.ttf'),
+          ('IBMPlexMono', 'IBMPlexMono-Bold.ttf'),
+          ('MPlus1Code', 'MPLUS1Code-wght.ttf'),
+        ]) {
+          await (FontLoader(
+            family,
+          )..addFont(rootBundle.load('assets/fonts/$asset'))).load();
+        }
+      });
+
   late FakeIndexedDbDatabase database;
 
   test('omits only initial revision suffix from report presentation IDs', () {
@@ -120,6 +135,34 @@ void main() {
   });
 
   tearDown(AppRepositoryRegistry.resetForTesting);
+
+  for (final width in [320.0, 390.0]) {
+    testWidgets('Command console typography at ${width.toInt()}px', (
+      tester,
+    ) async {
+      await loadCommandConsoleFonts(tester);
+      final settings = DeviceSettingsController.instance;
+      final original = settings.value;
+      addTearDown(() => settings.resetForTesting(original));
+      settings.resetForTesting(
+        const DeviceSettings(
+          ambientProcessingEnabled: false,
+          reducedMotion: ReducedMotionPreference.on,
+        ),
+      );
+      await _pump(tester, width: width, height: 844, baseCamp: true);
+      expect(tester.takeException(), isNull);
+      for (final label in [
+        'BRIEF / DEBRIEF',
+        'PERIODIC REPORT',
+        'DATA CENTER',
+        'DAILY COMMAND',
+      ]) {
+        await _tapCommandCenterTab(tester, label);
+        expect(tester.takeException(), isNull, reason: label);
+      }
+    });
+  }
 
   for (final (width, negative) in [(320.0, false), (390.0, true)]) {
     testWidgets('formal DAILY LOG lamps at ${width.toInt()}px INV=$negative', (
@@ -1500,6 +1543,7 @@ void main() {
   testWidgets('BASE CAMP COMMAND CENTER route renderer evidence', (
     tester,
   ) async {
+    await loadCommandConsoleFonts(tester);
     DeviceSettingsController.instance.update(
       DeviceSettingsController.instance.value.copyWith(
         ambientProcessingEnabled: false,
@@ -3191,6 +3235,7 @@ void main() {
   testWidgets('captures Daily Command console entry and scroll content', (
     tester,
   ) async {
+    await loadCommandConsoleFonts(tester);
     await tester.runAsync(() async {
       for (final (family, asset) in [
         ('PressStart2P', 'PressStart2P-Regular.ttf'),

@@ -1,3 +1,5 @@
+import '../../../core/theme/command_console_typography.dart';
+import '../../command_center/widgets/command_console_screen.dart';
 import '../../themes/base_camp/widgets/base_camp_access_key.dart';
 import '../../themes/base_camp/widgets/base_camp_console.dart';
 
@@ -44,7 +46,7 @@ class PeriodicReportPage extends StatelessWidget {
   final VoidCallback? onImported;
 
   @override
-  Widget build(BuildContext context) => BaseCampRetroTerminalScreen(
+  Widget build(BuildContext context) => CommandConsoleScreen(
     screenKey: 'periodic-report',
     child: Scaffold(
       appBar: operationAppBar(
@@ -353,7 +355,12 @@ class _PeriodicReportPanelState extends State<PeriodicReportPanel> {
                         controller: _responseController,
                         minLines: 5,
                         maxLines: 12,
-                        style: crt ? consoleBody.copyWith(fontSize: 13) : null,
+                        style: crt
+                            ? (CommandConsoleTypographyScope.active(context)
+                                      ? CommandConsoleTypography.body
+                                      : consoleBody)
+                                  .copyWith(fontSize: 13)
+                            : null,
                         cursorColor: crt ? consoleGreen : null,
                         decoration: crt
                             ? const InputDecoration(
@@ -1448,7 +1455,14 @@ class _ReadableText extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       BaseCampTerminalPaletteScope.maybeOf(context) != null
-      ? Text(value, style: consoleBody.copyWith(fontSize: 13))
+      ? Text(
+          value,
+          style:
+              (CommandConsoleTypographyScope.active(context)
+                      ? CommandConsoleTypography.body
+                      : consoleBody)
+                  .copyWith(fontSize: 13),
+        )
       : MixedScriptText(
           value,
           style: Theme.of(context).textTheme.bodyLarge?.copyWith(height: 1.55),
@@ -1505,10 +1519,11 @@ class _FactLine extends StatelessWidget {
                     alignment: Alignment.centerLeft,
                     child: Text(
                       '$label $unit',
-                      style: consoleLabel(
-                        23,
-                        consolePeak,
-                      ).copyWith(fontStyle: FontStyle.italic),
+                      style:
+                          (CommandConsoleTypographyScope.active(context)
+                                  ? CommandConsoleTypography.label
+                                  : consoleLabel)(23, consolePeak)
+                              .copyWith(fontStyle: FontStyle.italic),
                     ),
                   ),
                 );

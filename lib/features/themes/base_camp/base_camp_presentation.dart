@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/theme/command_console_typography.dart';
 import 'base_camp_retro_theme.dart';
 
 /// Stable identifiers for the BASE CAMP route-level presentation entrypoints.
@@ -64,6 +65,7 @@ class BaseCampPresentation extends InheritedWidget {
   /// theme even though they do not inherit a marker from the previous route.
   static bool isActive(BuildContext context) =>
       maybeOf(context) != null ||
+      CommandConsoleTypographyScope.active(context) ||
       BaseCampRetroTheme.isApplied(Theme.of(context));
 
   @override

@@ -64,6 +64,7 @@ flutter:
   uses-material-design: true
 
   assets:
+    - assets/fonts/licenses/OFL-IBMPlexMono.txt
     - assets/audio/boot/ORLO_Boot_v17.wav
     - assets/audio/touch/Water_Drop02-1(Low-Reverb).mp3
     - assets/audio/touch/Cyber03-1.mp3
@@ -136,6 +137,17 @@ flutter:
           weight: 400
         - asset: assets/fonts/MPLUS1Code-wght.ttf
           weight: 600
+    # IBM Plex Mono, SIL OFL 1.1 (assets/fonts/licenses/OFL-IBMPlexMono.txt).
+    - family: IBMPlexMono
+      fonts:
+        - asset: assets/fonts/IBMPlexMono-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/IBMPlexMono-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/IBMPlexMono-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/IBMPlexMono-Bold.ttf
+          weight: 700
     - family: ShareTechMono
       fonts:
         - asset: assets/fonts/ShareTechMono-Regular.ttf

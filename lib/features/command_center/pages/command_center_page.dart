@@ -1,3 +1,4 @@
+import '../../../core/theme/command_console_typography.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -56,8 +57,10 @@ import '../../report_sync/models/daily_debrief_state.dart';
 import '../../periodic_report/models/periodic_report.dart';
 import '../../periodic_report/pages/periodic_report_page.dart';
 import '../../themes/base_camp/base_camp_facility_entry_page.dart';
+import '../../themes/base_camp/base_camp_retro_terminal.dart'
+    show BaseCampTerminalPaletteScope;
 import '../../themes/base_camp/base_camp_presentation.dart';
-import '../../themes/base_camp/base_camp_retro_terminal.dart';
+import '../widgets/command_console_screen.dart';
 
 @visibleForTesting
 List<PeriodicReportType> periodicReportTypesForFinalizedDate(DateTime date) => [
@@ -182,13 +185,13 @@ class _CommandCenterPageState extends State<CommandCenterPage> {
     if (widget.showBaseCampEntry &&
         BaseCampPresentation.maybeOf(context)?.screen ==
             BaseCampScreen.commandCenter) {
-      return _buildBaseCampEntry(context);
+      return CommandConsoleTypographyScope(child: _buildBaseCampEntry(context));
     }
     final route = ModalRoute.of(context);
     final canPop = route?.canPop ?? Navigator.of(context).canPop();
     final isBaseCamp = BaseCampPresentation.isActive(context);
     final classic = PresentationCapabilities.staticAppBarOf(context);
-    return BaseCampRetroTerminalScreen(
+    return CommandConsoleScreen(
       screenKey: 'command-center',
       child: Scaffold(
         appBar: operationAppBar(

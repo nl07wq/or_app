@@ -2,6 +2,8 @@ import 'dart:ui' as ui;
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+
+import '../../../core/theme/command_console_typography.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../../../core/navigation/app_routes.dart';
@@ -11,7 +13,6 @@ import '../../dashboard/widgets/daily_log_card.dart';
 import '../../operation_date/models/operation_state.dart';
 import '../../themes/base_camp/widgets/base_camp_crt.dart';
 import '../../themes/base_camp/widgets/base_camp_console.dart';
-import '../../themes/base_camp/widgets/base_camp_expanded_terminal.dart';
 import '../models/daily_assessment.dart';
 import '../models/daily_command_read_model.dart';
 import 'brief_debrief_page.dart';
@@ -31,17 +32,18 @@ const _red = Color(0xffff554d);
 const _amber = Color(0xffd4b65d);
 
 TextStyle _pixel(double size, [Color color = _green]) => TextStyle(
-  fontFamily: 'PressStart2P',
-  fontFamilyFallback: const ['MPlus1Code'],
+  fontFamily: CommandConsoleTypography.family,
+  fontFamilyFallback: CommandConsoleTypography.fallback,
+  fontWeight: FontWeight.w600,
   fontSize: size,
   color: color,
   height: 1.35,
 );
 
 TextStyle _prose(double size, [Color color = _peak]) => TextStyle(
-  fontFamily: 'MPlus1Code',
-  fontWeight: FontWeight.w700,
-  fontVariations: const [FontVariation('wght', 700)],
+  fontFamily: CommandConsoleTypography.family,
+  fontFamilyFallback: CommandConsoleTypography.fallback,
+  fontWeight: FontWeight.w600,
   fontSize: size,
   color: color,
   height: 1.5,
@@ -1161,20 +1163,7 @@ class _CyclePainter extends CustomPainter {
         .baseline(_months[date.month - 1], 45, 86, 12, 63)
         .paint(canvas, _green);
     final day = date.day.toString().padLeft(2, '0');
-    for (var i = 0; i < 2; i++) {
-      canvas.save();
-      canvas.translate(i == 0 ? 18 : 47, 93);
-      canvas.scale(1.03);
-      final skew = Matrix4.identity()..setEntry(0, 1, -math.tan(math.pi / 30));
-      canvas.transform(skew.storage);
-      paintInstrumentDigit(
-        canvas,
-        int.parse(day[i]),
-        Paint()..color = _peak,
-        Paint()..color = _inactive,
-      );
-      canvas.restore();
-    }
+    text.baseline(day, 43, 132, 38, 64).paint(canvas, _peak);
     text
         .baseline(_weekdays[date.weekday - 1], 273, 95, 19, 68)
         .paint(canvas, _peak);
@@ -1194,30 +1183,15 @@ class _CyclePainter extends CustomPainter {
       text != oldDelegate.text;
 }
 
-/// PressStart2P Regular's ASCII outlines for this instrument have a measured
-/// yMin of 125, yMax of 1000, and xMax of 875 in its 1000-unit em. A, C, etc.
-/// start at 0; the narrower glyphs below start at 125 units. TextPainter
-/// supplies the actual laid out advances and baseline for the bundled face.
+/// Use the laid-out font metrics for the console's centered instrument text.
 Rect _cycleInkBounds(TextPainter painter, String text, double size) {
-  final lines = painter.computeLineMetrics();
-  final rows = text.split('\n');
+  final boxes = painter.getBoxesForSelection(
+    TextSelection(baseOffset: 0, extentOffset: text.length),
+  );
   var bounds = Rect.zero;
-  for (var i = 0; i < rows.length; i++) {
-    final row = rows[i];
-    final inkText = row.trim();
-    if (inkText.isEmpty) continue;
-    final metric = lines[i];
-    final leftBearing = 'ILTY1'.contains(inkText[0]) ? .125 : 0.0;
-    final left = metric.left + (row.indexOf(inkText) + leftBearing) * size;
-    final right =
-        metric.left + (row.lastIndexOf(inkText) + inkText.length - .125) * size;
-    final ink = Rect.fromLTRB(
-      left,
-      metric.baseline - size,
-      right,
-      metric.baseline - .125 * size,
-    );
-    bounds = bounds.isEmpty ? ink : bounds.expandToInclude(ink);
+  for (final box in boxes) {
+    final rect = box.toRect();
+    bounds = bounds.isEmpty ? rect : bounds.expandToInclude(rect);
   }
   return bounds;
 }
@@ -1366,7 +1340,6 @@ class _CycleText {
   return result;
 }
 
-const _digitShear = -.12;
 const _digitAdvance = 27.0;
 
 void _paintDigital(
@@ -1376,31 +1349,26 @@ void _paintDigital(
   double scale,
   Color color,
 ) {
-  final width = text.length * _digitAdvance - 3 + 44 * _digitShear.abs();
+  final painter = TextPainter(
+    text: TextSpan(
+      text: text,
+      style: TextStyle(
+        fontFamily: CommandConsoleTypography.family,
+        fontFamilyFallback: CommandConsoleTypography.fallback,
+        fontWeight: FontWeight.w600,
+        fontSize: 44,
+        height: 1,
+        color: color,
+      ),
+    ),
+    textDirection: TextDirection.ltr,
+  )..layout();
   canvas.save();
-  canvas.translate(top.dx - width * scale / 2, top.dy);
+  canvas.translate(top.dx - painter.width * scale / 2, top.dy);
   canvas.scale(scale);
-  canvas.translate(44 * _digitShear.abs(), 0);
-  final matrix = Matrix4.identity();
-  matrix.setEntry(0, 1, _digitShear);
-  canvas.transform(matrix.storage);
-  final on = Paint()..color = color;
-  final off = Paint()..color = _inactive;
-  for (var i = 0; i < text.length; i++) {
-    final digit = int.tryParse(text[i]);
-    if (digit != null) {
-      paintInstrumentDigit(canvas, digit, on, off);
-    } else if (text[i] == '.') {
-      canvas.drawRect(const Rect.fromLTWH(10, 39, 5, 5), on);
-    } else {
-      canvas.drawRect(const Rect.fromLTWH(3, 20, 18, 4), on);
-      if (text[i] == '+') {
-        canvas.drawRect(const Rect.fromLTWH(10, 13, 4, 18), on);
-      }
-    }
-    canvas.translate(_digitAdvance, 0);
-  }
+  painter.paint(canvas, Offset.zero);
   canvas.restore();
+  painter.dispose();
 }
 
 class _NumberPainter extends CustomPainter {

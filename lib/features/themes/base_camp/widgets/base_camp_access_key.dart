@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/theme/command_console_typography.dart';
 import '../base_camp_retro_theme.dart';
 
 /// A physical access key with a stationary Material hit and focus region.
@@ -115,7 +116,18 @@ class _BaseCampAccessKeyState extends State<BaseCampAccessKey> {
                             textAlign: TextAlign.center,
                             maxLines: 1,
                             style: TextStyle(
-                              fontFamily: baseCampPixelFontFamily,
+                              fontFamily:
+                                  CommandConsoleTypographyScope.active(context)
+                                  ? CommandConsoleTypography.family
+                                  : baseCampPixelFontFamily,
+                              fontFamilyFallback:
+                                  CommandConsoleTypographyScope.active(context)
+                                  ? CommandConsoleTypography.fallback
+                                  : null,
+                              fontWeight:
+                                  CommandConsoleTypographyScope.active(context)
+                                  ? FontWeight.w600
+                                  : null,
                               fontSize: 12,
                               color: light,
                               height: 1,

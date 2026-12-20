@@ -1,3 +1,5 @@
+import 'command_console_screen.dart';
+import '../../../core/theme/command_console_typography.dart';
 import '../../themes/base_camp/widgets/base_camp_access_key.dart';
 import '../../themes/base_camp/widgets/base_camp_console.dart';
 
@@ -729,7 +731,7 @@ class _DailyDebriefDetailPage extends StatelessWidget {
   final DailyDebriefRecord record;
 
   @override
-  Widget build(BuildContext context) => BaseCampRetroTerminalScreen(
+  Widget build(BuildContext context) => CommandConsoleScreen(
     screenKey: 'daily-debrief-detail',
     child: Scaffold(
       appBar: operationAppBar(
@@ -1319,14 +1321,15 @@ class _MorningBriefCard extends StatelessWidget {
 bool _reportCrt(BuildContext context) =>
     BaseCampTerminalPaletteScope.maybeOf(context) != null;
 
-final _reportBody = consoleBody.copyWith(
+final _reportBody = CommandConsoleTypography.body.copyWith(
   color: const Color(0xffb6e6aa),
   fontSize: 14,
   height: 1.6,
 );
 const _reportHeading = TextStyle(
   color: Color(0xffa9d78d),
-  fontFamily: 'PressStart2P',
+  fontFamily: CommandConsoleTypography.family,
+  fontWeight: FontWeight.w600,
   fontSize: 11,
   height: 1.55,
   fontFamilyFallback: ['MPlus1Code'],
@@ -1534,7 +1537,7 @@ class _MorningBriefRevisionHistory extends StatelessWidget {
           onTap: () => Navigator.push<void>(
             context,
             MaterialPageRoute(
-              builder: (context) => BaseCampRetroTerminalScreen(
+              builder: (context) => CommandConsoleScreen(
                 screenKey: 'daily-brief-revision',
                 child: Scaffold(
                   appBar: operationAppBar(
@@ -2584,7 +2587,7 @@ class _MorningBriefDetailPage extends StatelessWidget {
   final MorningBriefRecord record;
 
   @override
-  Widget build(BuildContext context) => BaseCampRetroTerminalScreen(
+  Widget build(BuildContext context) => CommandConsoleScreen(
     screenKey: 'daily-brief-detail',
     child: Scaffold(
       appBar: operationAppBar(
@@ -2608,7 +2611,7 @@ class _MorningBriefArchivePage extends StatelessWidget {
   final List<MorningBriefRecord> records;
 
   @override
-  Widget build(BuildContext context) => BaseCampRetroTerminalScreen(
+  Widget build(BuildContext context) => CommandConsoleScreen(
     screenKey: 'daily-brief-archive',
     child: Scaffold(
       appBar: operationAppBar(
@@ -2678,7 +2681,7 @@ class _DailyDebriefArchivePage extends StatelessWidget {
   records;
 
   @override
-  Widget build(BuildContext context) => BaseCampRetroTerminalScreen(
+  Widget build(BuildContext context) => CommandConsoleScreen(
     screenKey: 'daily-debrief-archive',
     child: Scaffold(
       appBar: operationAppBar(
@@ -2769,7 +2772,12 @@ class _ReportStateSurface extends StatelessWidget {
       return Container(
         decoration: consoleRecess,
         padding: const EdgeInsets.all(14),
-        child: DefaultTextStyle.merge(style: consoleBody, child: child),
+        child: DefaultTextStyle.merge(
+          style: (CommandConsoleTypographyScope.active(context)
+              ? CommandConsoleTypography.body
+              : consoleBody),
+          child: child,
+        ),
       );
     }
     return DashboardGlassCard(child: child);
@@ -2865,7 +2873,10 @@ class _MessageReceiver extends StatelessWidget {
                         : 'DAILY DEBRIEF message receiver',
                     child: Text(
                       'MESSAGE RECEIVER',
-                      style: consoleLabel(9, const Color(0xffcfdab5)),
+                      style: CommandConsoleTypography.label(
+                        9,
+                        const Color(0xffcfdab5),
+                      ),
                     ),
                   ),
                 ),
@@ -2905,13 +2916,16 @@ class _MessageReceiver extends StatelessWidget {
                     children: [
                       Text(
                         'RECEPTION STATE',
-                        style: consoleLabel(8, consoleMuted),
+                        style: CommandConsoleTypography.label(8, consoleMuted),
                       ),
                       const SizedBox(height: 5),
                       FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerLeft,
-                        child: Text(state, style: consoleLabel(15, color)),
+                        child: Text(
+                          state,
+                          style: CommandConsoleTypography.label(15, color),
+                        ),
                       ),
                     ],
                   ),

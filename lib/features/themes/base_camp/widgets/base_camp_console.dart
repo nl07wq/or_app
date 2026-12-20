@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 
 import '../../../../core/services/device_settings_controller.dart';
 import 'base_camp_crt.dart';
+import '../../../../core/theme/command_console_typography.dart';
 
 const consoleGreen = Color(0xff80ef70);
 const consolePeak = Color(0xffb6ffa1);
@@ -69,11 +70,17 @@ class BaseCampConsole extends StatelessWidget {
       outlineVariant: const Color(0xff244b28),
       error: consoleError,
     );
+    final commandConsole = CommandConsoleTypographyScope.active(context);
     final crtTheme = theme.copyWith(
       colorScheme: colors,
       cardColor: consolePanel,
       textTheme: theme.textTheme.apply(
-        fontFamily: 'MPlus1Code',
+        fontFamily: commandConsole
+            ? CommandConsoleTypography.family
+            : 'MPlus1Code',
+        fontFamilyFallback: commandConsole
+            ? CommandConsoleTypography.fallback
+            : null,
         bodyColor: consolePeak,
         displayColor: consoleGreen,
       ),
@@ -101,7 +108,9 @@ class BaseCampConsole extends StatelessWidget {
               ),
               child: Text(
                 'OR-APP // $title',
-                style: consoleLabel(9, const Color(0xffcfdab5)),
+                style: commandConsole
+                    ? CommandConsoleTypography.label(9, const Color(0xffcfdab5))
+                    : consoleLabel(9, const Color(0xffcfdab5)),
               ),
             ),
             const SizedBox(height: 5),
@@ -141,7 +150,9 @@ class BaseCampConsole extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
               child: Text(
                 '● PWR',
-                style: consoleLabel(8, const Color(0xff212f1b)),
+                style: commandConsole
+                    ? CommandConsoleTypography.label(8, const Color(0xff212f1b))
+                    : consoleLabel(8, const Color(0xff212f1b)),
               ),
             ),
           ],
