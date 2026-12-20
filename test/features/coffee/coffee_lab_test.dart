@@ -99,6 +99,161 @@ class _Instrument extends CoffeePlatform {
 }
 
 void main() {
+  for (final width in [320.0, 390.0]) {
+    testWidgets('review prefill remains editable at ${width.toInt()}px', (
+      tester,
+    ) async {
+      final repository = CoffeeRepository(FakeIndexedDbDatabase());
+      CoffeeSession stopped(String id, int end) => CoffeeSession(
+        id,
+        brew(),
+        CoffeePhase.stopped,
+        1000,
+        0,
+        end,
+        end,
+        {},
+        operationDate: date,
+      );
+      final previous = stopped('previous', 2000);
+      final current = stopped('current', 3000);
+      await repository.change((state) {
+        state['logs'] = [
+          {
+            'id': previous.id,
+            'session': previous.json,
+            'review': {'Acidity': 4},
+          },
+        ];
+        state['session'] = current.json;
+      });
+      final c = CoffeeController(repository);
+      await c.load();
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width, 844);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: const ValueKey('coffee-evidence'),
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            home: CoffeeTimerPage(controller: c),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('前回評価を反映'), findsOneWidget);
+      await captureCoffeeView(tester, 'review-prefill-${width.toInt()}');
+      final acidity = find
+          .ancestor(of: find.text('酸味'), matching: find.byType(Semantics))
+          .first;
+      final two = find.descendant(of: acidity, matching: find.text('2')).first;
+      await tester.ensureVisible(two);
+      await tester.tap(two);
+      await tester.pump();
+      expect(c.reviewDraft(current)['Acidity'], 2);
+      await tester.ensureVisible(find.text('評価をクリア'));
+      await tester.tap(find.text('評価をクリア'));
+      await tester.pump();
+      expect(c.reviewDraft(current)['Acidity'], isNull);
+      expect(find.text('前回評価を反映'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      c.dispose();
+    });
+  }
+  test(
+    'taste prefill matches complete snapshots and persists edited draft',
+    () async {
+      final repository = CoffeeRepository(FakeIndexedDbDatabase());
+      final b = brew();
+      CoffeeSession stopped(String id, CoffeeBrew value, int end) =>
+          CoffeeSession(
+            id,
+            value,
+            CoffeePhase.stopped,
+            1000,
+            0,
+            end,
+            end,
+            {},
+            operationDate: date,
+          );
+      final previous = stopped('previous', b, 2000);
+      final current = stopped('current', b, 3000);
+      await repository.change((state) {
+        state['logs'] = [
+          {
+            'id': previous.id,
+            'session': previous.json,
+            'review': {
+              'Acidity': 4,
+              'Body': null,
+              'water': 250,
+              'notes': 'old',
+            },
+          },
+        ];
+        state['session'] = current.json;
+      });
+      final c = CoffeeController(repository);
+      await c.load();
+      final draft = c.reviewDraft(current);
+      expect(draft['Acidity'], 4);
+      expect(draft['Body'], isNull);
+      expect(draft['water'], isNull);
+      expect(draft['notes'], isNull);
+      expect(
+        coffeeMap(coffeeMap(draft['tasteOrigins'])['Acidity'])['recordId'],
+        'previous',
+      );
+      draft['Acidity'] = 2;
+      draft['tasteOrigins'] = {
+        'Acidity': {'type': 'manual'},
+      };
+      c.updateReviewDraft(current, draft);
+      expect(c.reviewDraft(current)['Acidity'], 2);
+      expect(await c.save(draft), isTrue, reason: c.error);
+      final saved = coffeeRows((await repository.load())['logs']).last;
+      expect(coffeeMap(saved['review'])['Acidity'], 2);
+      expect(coffeeMap(coffeeMap(saved['review'])['tasteOrigins'])['Acidity'], {
+        'type': 'manual',
+      });
+      c.dispose();
+      expect(b.matchesTasteConditions(brew(grams: 21)), isFalse);
+      expect(b.matchesTasteConditions(brew(ratio: 16)), isFalse);
+      expect(b.matchesTasteConditions(brew(ice: true)), isFalse);
+      expect(b.matchesTasteConditions(brew(strength: 'LIGHT')), isFalse);
+      final different = [
+        {'grind': '23'},
+        {'temperature': 95},
+        {
+          'bean': {...b.bean, 'id': 'other'},
+        },
+        {
+          'recipe': {...b.recipe.json, 'id': 'other'},
+        },
+        {
+          'recipe': {...b.recipe.json, 'finish': 160},
+        },
+        {
+          'recipe': {
+            ...b.recipe.json,
+            'stages': [
+              {...b.recipe.stages.first.json, 'end': 29},
+              ...b.recipe.stages.skip(1).map((s) => s.json),
+            ],
+          },
+        },
+      ];
+      for (final change in different) {
+        expect(
+          b.matchesTasteConditions(CoffeeBrew.read({...b.json, ...change})),
+          isFalse,
+        );
+      }
+    },
+  );
   setUpAll(() async {
     final loader = FontLoader('MPlus1Code')
       ..addFont(
@@ -735,8 +890,17 @@ void main() {
       await tester.pump();
       expect(find.text('登録残量 30g / 設定量 31g'), findsOneWidget);
       expect(find.text('不足1g · 在庫を確認してください'), findsOneWidget);
+      final doseRect = tester.getRect(
+        find.widgetWithText(TextFormField, '豆量（g）'),
+      );
+      final ratioRect = tester.getRect(
+        find.widgetWithText(TextFormField, '抽出比率（1:x）'),
+      );
+      final grindRect = tester.getRect(find.text('挽き目').first);
+      expect(doseRect.center.dy, closeTo(ratioRect.center.dy, 2));
+      expect(grindRect.top, greaterThan(doseRect.bottom));
       await captureCoffeeView(tester, 'stock-warning-${width.toInt()}');
-      await tester.tap(find.text('残量を修正'));
+      await tester.tap(find.text('残量修正'));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.widgetWithText(TextFormField, '修正後の実在庫（g）'),
@@ -744,8 +908,10 @@ void main() {
       );
       await tester.tap(find.text('残量を更新'));
       await tester.pumpAndSettle();
-      expect(find.text('登録残量 40g / 設定量 31g'), findsOneWidget);
-      expect(find.text('残量を修正'), findsOneWidget);
+      expect(find.text('登録残量 40g / 設定量 31g'), findsNothing);
+      expect(find.text('不足1g · 在庫を確認してください'), findsNothing);
+      expect(find.text('残量修正'), findsNothing);
+      await captureCoffeeView(tester, 'settings-normal-${width.toInt()}');
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       c.dispose();

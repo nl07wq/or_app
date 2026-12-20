@@ -58,6 +58,66 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
   Future<void>? _initializing;
   final tick = ValueNotifier<int>(0);
   final timerRoute = ValueNotifier<bool>(false);
+  CoffeeJson? _reviewDraft;
+  String? _reviewDraftId;
+  Future<void> _draftWrites = Future.value();
+
+  CoffeeJson reviewDraft(CoffeeSession session) {
+    if (_reviewDraftId == session.id && _reviewDraft != null) {
+      return _reviewDraft!;
+    }
+    final saved = data?['reviewDraft'];
+    if (saved is Map && saved['sessionId'] == session.id) {
+      _reviewDraft = coffeeMap(saved['review']);
+    } else {
+      final previous = data == null
+          ? null
+          : CoffeeRepository.previousTaste(data!, session.brew);
+      final values = previous == null
+          ? <String, Object?>{}
+          : coffeeMap(previous['review']);
+      final origins = <String, Object?>{};
+      final draft = <String, Object?>{};
+      for (final key in coffeeTaste) {
+        draft[key] = values[key];
+        if (values[key] != null) {
+          origins[key] = {
+            'type': 'previousRecord',
+            'recordId': previous!['id'],
+          };
+        }
+      }
+      draft['tasteOrigins'] = origins;
+      if (origins.isNotEmpty) draft['prefilledTaste'] = true;
+      _reviewDraft = draft;
+      updateReviewDraft(session, draft);
+    }
+    _reviewDraftId = session.id;
+    return _reviewDraft!;
+  }
+
+  /// Snapshot each edit and serialize writes so older edits cannot win.
+  void updateReviewDraft(CoffeeSession session, CoffeeJson draft) {
+    _reviewDraftId = session.id;
+    _reviewDraft = draft;
+    final snapshot = coffeeMap(jsonDecode(jsonEncode(draft)));
+    _draftWrites = _draftWrites
+        .then((_) async {
+          await repository.change((state) {
+            final current = state['session'];
+            if (current != null && coffeeMap(current)['id'] == session.id) {
+              state['reviewDraft'] = {
+                'sessionId': session.id,
+                'review': snapshot,
+              };
+            }
+          });
+        })
+        .catchError((Object e) {
+          error = 'レビュー下書きを保存できませんでした: $e';
+          _signal();
+        });
+  }
 
   void setTimerRoute(bool visible) {
     if (!_disposed) timerRoute.value = visible;
@@ -189,6 +249,7 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
         return;
       }
       state['session'] = next?.json;
+      if (next == null) state.remove('reviewDraft');
       written = true;
     });
     return written;
@@ -342,7 +403,10 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<bool> discard() => _perform(() async {
     _cancelSound();
+    await _draftWrites;
     if (session case final current?) await _replace(current, null);
+    _reviewDraft = null;
+    _reviewDraftId = null;
   });
 
   Future<bool> save(
@@ -351,6 +415,7 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
     num? expectedStock,
     bool skipStock = false,
   }) => _perform(() async {
+    await _draftWrites;
     if (session case final stopped?) {
       CoffeeRepository.validateReview(review);
       await _write(
@@ -363,6 +428,8 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
           skipStock: skipStock,
         ),
       );
+      _reviewDraft = null;
+      _reviewDraftId = null;
     }
   });
 

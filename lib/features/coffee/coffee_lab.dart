@@ -1626,13 +1626,13 @@ class _BrewSettingsState extends State<_BrewSettings> {
     listenable: widget.c,
     builder: (context, _) {
       final stock = currentBean?['stock'] as num?;
-      if (currentBean == null) return const SizedBox.shrink();
       final parsedDose = double.tryParse(grams);
       final dose = parsedDose != null && parsedDose.isFinite
           ? parsedDose
           : null;
       final short =
-          stock != null && dose != null && dose.isFinite && dose > stock;
+          stock != null && dose != null && dose.round() > stock.round();
+      if (!short) return const SizedBox.shrink();
       return Row(
         children: [
           Expanded(
@@ -1640,7 +1640,7 @@ class _BrewSettingsState extends State<_BrewSettings> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '登録残量 ${stock == null ? '未登録' : '${_stockGrams(stock)}g'} / 設定量 ${dose == null ? '—' : '${_stockGrams(dose)}g'}',
+                  '登録残量 ${stock.round()}g / 設定量 ${dose.round()}g',
                   style: TextStyle(
                     fontSize: 12,
                     color: short ? const Color(0xffffb495) : _secondary,
@@ -1648,7 +1648,7 @@ class _BrewSettingsState extends State<_BrewSettings> {
                 ),
                 if (short)
                   Text(
-                    '不足${_stockGrams(dose - stock)}g · 在庫を確認してください',
+                    '不足${dose.round() - stock.round()}g · 在庫を確認してください',
                     style: const TextStyle(
                       fontSize: 11,
                       color: Color(0xffffb495),
@@ -1658,7 +1658,7 @@ class _BrewSettingsState extends State<_BrewSettings> {
             ),
           ),
           const SizedBox(width: 4),
-          if (stock != null) _button('残量を修正', _correctStock),
+          _button('残量修正', _correctStock),
         ],
       );
     },
@@ -1706,6 +1706,108 @@ class _BrewSettingsState extends State<_BrewSettings> {
       revision++;
     });
   }
+
+  Widget _doseField() => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: TextFormField(
+      key: ValueKey('dose-$revision'),
+      initialValue: grams,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      onChanged: (value) => _update(() => grams = value),
+      decoration: InputDecoration(
+        labelText: '豆量（g）',
+        suffixIcon: SizedBox(
+          width: 44,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              InkWell(
+                onTap: () => _adjustDose(1),
+                child: const SizedBox(
+                  height: 24,
+                  width: 44,
+                  child: Icon(Symbols.keyboard_arrow_up, size: 20),
+                ),
+              ),
+              InkWell(
+                onTap: () => _adjustDose(-1),
+                child: const SizedBox(
+                  height: 24,
+                  width: 44,
+                  child: Icon(Symbols.keyboard_arrow_down, size: 20),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+
+  void _adjustDose(int delta) => _update(() {
+    final current = double.tryParse(grams);
+    grams = _stockGrams(
+      math.max(
+        .1,
+        (current != null && current.isFinite ? current : 20) + delta,
+      ),
+    );
+    revision++;
+  });
+
+  Future<void> _customGrind() async {
+    var value = grind;
+    final selected = await showDialog<String>(
+      context: context,
+      builder: (context) => Theme(
+        data: _coffeeTheme(),
+        child: AlertDialog(
+          title: const Text('挽き目を入力'),
+          content: TextFormField(
+            initialValue: value,
+            autofocus: true,
+            onChanged: (v) => value = v,
+            decoration: const InputDecoration(labelText: '挽き目'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('キャンセル'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, value.trim()),
+              child: const Text('決定'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    _update(() {
+      if (selected != null) grind = selected;
+      revision++;
+    });
+  }
+
+  Widget _grindChoice() => _choice(
+    '挽き目',
+    grind,
+    {
+      '': '未設定',
+      for (var i = 15; i <= 30; i++) i.toString(): i.toString(),
+      if (grind.isNotEmpty &&
+          ![for (var i = 15; i <= 30; i++) i.toString()].contains(grind))
+        grind: grind,
+      '__custom__': 'その他を入力',
+    },
+    (v) {
+      if (v == '__custom__') {
+        _customGrind();
+      } else {
+        _update(() => grind = v);
+      }
+    },
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -1792,54 +1894,24 @@ class _BrewSettingsState extends State<_BrewSettings> {
           KeyedSubtree(
             key: ValueKey(revision),
             child: _stack([
-              Row(
-                children: [
-                  _button(
-                    '−1',
-                    () => _update(() {
-                      grams = _stockGrams(
-                        math.max(.1, (double.tryParse(grams) ?? 20) - 1),
-                      );
-                      revision++;
-                    }),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: _field(
-                      '豆量（g）',
-                      grams,
-                      (v) => _update(() => grams = v),
-                      number: true,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  _button(
-                    '+1',
-                    () => _update(() {
-                      grams = _stockGrams((double.tryParse(grams) ?? 20) + 1);
-                      revision++;
-                    }),
-                  ),
-                ],
-              ),
-              _stockStatus(),
               _coffeePair(
+                _doseField(),
                 _field(
                   '抽出比率（1:x）',
                   ratio,
                   (v) => _update(() => ratio = v),
                   number: true,
                 ),
-                _field('挽き目', grind, (v) => grind = v),
               ),
+              _stockStatus(),
               _coffeePair(
+                _grindChoice(),
                 _field(
                   '湯温（°C）',
                   temperature,
                   (v) => _update(() => temperature = v),
                   number: true,
                 ),
-                const SizedBox.shrink(),
               ),
               _button('${ice ? 'ICE' : 'HOT'} $strength 比率を保存', () async {
                 try {
@@ -2666,11 +2738,44 @@ class _Review extends StatefulWidget {
 }
 
 class _ReviewState extends State<_Review> {
-  late final CoffeeJson review = {...coffeeMap(widget.record?['review'] ?? {})};
+  late final CoffeeJson review = widget.record == null
+      ? widget.c.reviewDraft(widget.session)
+      : {...coffeeMap(widget.record?['review'] ?? {})};
+  bool get prefilled =>
+      review['tasteOrigins'] is Map &&
+      coffeeMap(
+        review['tasteOrigins'],
+      ).values.any((v) => v is Map && v['type'] == 'previousRecord');
+  void _persist() {
+    if (widget.record == null) {
+      widget.c.updateReviewDraft(widget.session, review);
+    }
+  }
+
+  void _rate(String metric, int? value) {
+    setState(() {
+      review[metric] = value;
+      final origins = <String, Object?>{
+        if (review['tasteOrigins'] is Map) ...coffeeMap(review['tasteOrigins']),
+      };
+      if (value == null) {
+        origins.remove(metric);
+      } else {
+        origins[metric] = {'type': 'manual'};
+      }
+      review['tasteOrigins'] = origins;
+    });
+    _persist();
+  }
+
   late final double? initialUsage = widget.record == null
       ? widget.session.brew.grams
       : null;
-  final raw = <String, String>{};
+  late final raw = <String, String>{
+    if (review['_raw'] is Map)
+      for (final entry in coffeeMap(review['_raw']).entries)
+        entry.key: entry.value as String,
+  };
   bool saving = false;
   String? error;
   @override
@@ -2679,6 +2784,8 @@ class _ReviewState extends State<_Review> {
     return _page(
       widget.record == null ? 'BREW REVIEW' : '抽出記録編集',
       [
+        if (prefilled && coffeeTaste.any((key) => review[key] != null))
+          const Text('前回評価を反映', style: TextStyle(color: _secondary)),
         _housing(_reviewDetails(s)),
         _housing(
           _stack([
@@ -2695,13 +2802,18 @@ class _ReviewState extends State<_Review> {
               if (entry.key != 'usage' || widget.record == null)
                 _field(
                   entry.value,
-                  review[entry.key]?.toString() ??
+                  raw[entry.key] ??
+                      review[entry.key]?.toString() ??
                       (entry.key == 'usage'
                           ? (initialUsage == null
                                 ? ''
                                 : _stockGrams(initialUsage!))
                           : ''),
-                  (v) => setState(() => raw[entry.key] = v),
+                  (v) => setState(() {
+                    raw[entry.key] = v;
+                    if (widget.record == null) review['_raw'] = {...raw};
+                    _persist();
+                  }),
                   number: true,
                 ),
             if (widget.record == null)
@@ -2715,7 +2827,7 @@ class _ReviewState extends State<_Review> {
               '味覚評価',
               style: TextStyle(color: _warm, fontWeight: FontWeight.bold),
             ),
-            for (final metric in coffeeTaste)
+            for (final metric in coffeeTaste) ...[
               _editableTasteRating(
                 const {
                       'Acidity': '酸味',
@@ -2731,8 +2843,20 @@ class _ReviewState extends State<_Review> {
                     metric,
                 review[metric] as int?,
                 offFlavor: metric.startsWith('雑味'),
-                onChanged: (value) => setState(() => review[metric] = value),
+                onChanged: (value) => _rate(metric, value),
               ),
+              if (review['tasteOrigins'] is Map &&
+                  coffeeMap(review['tasteOrigins'])[metric] is Map)
+                Text(
+                  coffeeMap(
+                            coffeeMap(review['tasteOrigins'])[metric],
+                          )['type'] ==
+                          'manual'
+                      ? '今回入力'
+                      : '前回記録から引き継ぎ',
+                  style: const TextStyle(color: _secondary, fontSize: 10),
+                ),
+            ],
             const Text(
               '雑味は数値が高いほど強い',
               style: TextStyle(color: _secondary, fontSize: 11),
@@ -2741,11 +2865,16 @@ class _ReviewState extends State<_Review> {
             Align(
               alignment: Alignment.centerRight,
               child: TextButton(
-                onPressed: () => setState(() {
-                  for (final metric in coffeeTaste) {
-                    review[metric] = null;
-                  }
-                }),
+                onPressed: () {
+                  setState(() {
+                    for (final metric in coffeeTaste) {
+                      review[metric] = null;
+                    }
+                    review['tasteOrigins'] = <String, Object?>{};
+                    review.remove('prefilledTaste');
+                  });
+                  _persist();
+                },
                 child: const Text('評価をクリア'),
               ),
             ),
@@ -2754,12 +2883,10 @@ class _ReviewState extends State<_Review> {
               'taste': '味覚メモ',
               'adjustment': '次回の調整',
             }.entries)
-              _field(
-                entry.value,
-                review[entry.key]?.toString() ?? '',
-                (v) => review[entry.key] = v,
-                lines: 3,
-              ),
+              _field(entry.value, review[entry.key]?.toString() ?? '', (v) {
+                review[entry.key] = v;
+                _persist();
+              }, lines: 3),
           ]),
         ),
         if (MediaQuery.viewInsetsOf(context).bottom > 0) _saveButton(),
@@ -2801,7 +2928,7 @@ class _ReviewState extends State<_Review> {
                       : 'setting';
                 }
                 var stored = widget.record == null
-                    ? await c.save(review)
+                    ? await c.save({...review}..remove('_raw'))
                     : await c.change((state) {
                         final records = coffeeRows(state['logs']);
                         records.firstWhere((r) => r['id'] == s.id)['review'] =
@@ -2852,7 +2979,7 @@ class _ReviewState extends State<_Review> {
                     if (!mounted || corrected == null) return;
                   }
                   stored = await c.save(
-                    review,
+                    {...review}..remove('_raw'),
                     correctedStock: corrected,
                     expectedStock: conflict.stock,
                     skipStock: choice == 'skip',
@@ -3217,6 +3344,12 @@ class _BrewDetail extends StatelessWidget {
         _housing(_recordSummary(s)),
         _housing(_recordConditions(s)),
         _housing(_recordActuals(review)),
+        if (review['tasteOrigins'] is Map)
+          for (final entry in coffeeMap(review['tasteOrigins']).entries)
+            Text(
+              '${entry.key} · ${coffeeMap(entry.value)['type'] == 'manual' ? '今回入力' : '前回記録から引き継ぎ'}',
+              style: const TextStyle(color: _secondary, fontSize: 11),
+            ),
         if (review['usageSource'] == 'setting')
           const Text('使用豆量は抽出開始時の設定値です。', style: TextStyle(color: _secondary)),
         if (record['stockUpdateSkipped'] == true)

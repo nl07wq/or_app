@@ -79,6 +79,14 @@ class CoffeeRepository {
       }
     }
     if (row['session'] != null) CoffeeSession.read(coffeeMap(row['session']));
+    if (row['reviewDraft'] != null) {
+      final draft = coffeeMap(row['reviewDraft']);
+      if (row['session'] == null ||
+          draft['sessionId'] != coffeeMap(row['session'])['id']) {
+        throw const FormatException('Invalid Coffee review draft.');
+      }
+      validateReview(coffeeMap(draft['review']));
+    }
     final settings = coffeeMap(row['settings']);
     for (final key in ['alarm', 'wake']) {
       if (settings[key] != null && settings[key] is! bool) {
@@ -114,6 +122,42 @@ class CoffeeRepository {
         throw const FormatException('Invalid notes.');
       }
     }
+    if (review['tasteOrigins'] != null) {
+      final origins = coffeeMap(review['tasteOrigins']);
+      for (final entry in origins.entries) {
+        if (!coffeeTaste.contains(entry.key)) {
+          throw const FormatException('Invalid taste origin.');
+        }
+        final origin = coffeeMap(entry.value);
+        if (origin['type'] != 'manual' &&
+            !(origin['type'] == 'previousRecord' &&
+                origin['recordId'] is String)) {
+          throw const FormatException('Invalid taste origin.');
+        }
+      }
+    }
+    if (review['_raw'] != null) {
+      final raw = coffeeMap(review['_raw']);
+      for (final entry in raw.entries) {
+        if (!const {'water', 'ice', 'yield', 'usage'}.contains(entry.key) ||
+            entry.value is! String) {
+          throw const FormatException('Invalid Coffee measurement draft.');
+        }
+      }
+    }
+  }
+
+  static CoffeeJson? previousTaste(CoffeeJson state, CoffeeBrew brew) {
+    final matches =
+        coffeeRows(state['logs']).where((log) {
+          final session = CoffeeSession.read(coffeeMap(log['session']));
+          return brew.matchesTasteConditions(session.brew);
+        }).toList()..sort((a, b) {
+          final x = CoffeeSession.read(coffeeMap(a['session']));
+          final y = CoffeeSession.read(coffeeMap(b['session']));
+          return (y.boundary ?? y.started).compareTo(x.boundary ?? x.started);
+        });
+    return matches.firstOrNull;
   }
 
   Future<CoffeeJson> load() async =>
@@ -190,6 +234,7 @@ class CoffeeRepository {
       },
     ];
     state['session'] = null;
+    state.remove('reviewDraft');
   }
 
   /// Removes only the current Bean Shelf record. Historical brew logs retain

@@ -231,6 +231,37 @@ class CoffeeBrew {
   };
   CoffeeJson get conditions => {...json}..remove('bean');
 
+  /// Match the actual brewing conditions, including the recipe snapshot.
+  bool matchesTasteConditions(CoffeeBrew other) {
+    final a = recipe, b = other.recipe;
+    if (grind.isEmpty ||
+        other.grind.isEmpty ||
+        bean['id'] != other.bean['id'] ||
+        a.ice != b.ice ||
+        strength != other.strength ||
+        grams != other.grams ||
+        ratio != other.ratio ||
+        grind != other.grind ||
+        temperature != other.temperature ||
+        (a.ice && fraction != other.fraction) ||
+        a.id != b.id ||
+        a.draw != b.draw ||
+        a.finish != b.finish ||
+        a.stages.length != b.stages.length) {
+      return false;
+    }
+    for (var i = 0; i < a.stages.length; i++) {
+      final x = a.stages[i], y = b.stages[i];
+      if (x.name != y.name ||
+          x.start != y.start ||
+          x.end != y.end ||
+          x.percent != y.percent) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   ({String name, int start, int end, int index, int add, int scale}) stage(
     int seconds,
   ) {
