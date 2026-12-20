@@ -3,8 +3,9 @@ import 'package:flutter/material.dart';
 class StandardTheme {
   static ThemeData theme = ThemeData(
     brightness: Brightness.dark,
-    fontFamily: 'IBMPlexMono',
-    fontFamilyFallback: const ['MPlus1Code'],
+    // Keep the app-wide default Japanese-first. BASE CAMP applies its own
+    // typography through BaseCampRetroTheme and scoped console styles.
+    fontFamily: 'MPlus1Code',
 
     scaffoldBackgroundColor: const Color(0xFF101010),
 
