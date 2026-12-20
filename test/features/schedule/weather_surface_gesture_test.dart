@@ -11,6 +11,7 @@ import 'package:or_app/features/reminders/models/reminder_definition.dart';
 import 'package:or_app/features/repositories/app_repository_container.dart';
 import 'package:or_app/features/schedule/models/schedule_record.dart';
 import 'package:or_app/features/schedule/pages/calendar_page.dart';
+import 'package:or_app/features/schedule/widgets/monthly_command_day.dart';
 import 'package:or_app/features/schedule/weather_forecast_summary.dart';
 import 'package:or_app/features/weather/weather_models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -88,7 +89,7 @@ void main() {
     expect(calendarTimelineUsesHorizontalAnchorConnector, isFalse);
     expect(calendarTimelineScheduleAnchorSize, 16);
     expect(calendarTimelineRailColumnWidth, 16);
-    expect(calendarTimelineContentGap, 10);
+    expect(calendarTimelineContentGap, 25);
     expect(
       calendarMonthGridWeekRowBandColor(ThemeData.dark().colorScheme),
       ThemeData.dark().colorScheme.onSurface.withValues(alpha: .020),
@@ -133,7 +134,7 @@ void main() {
           )
           .where((overlay) => overlay.opacity == .018)
           .toList(growable: false);
-      expect(mainSurfaceScanlines, hasLength(2));
+      expect(mainSurfaceScanlines, isEmpty);
       expect(
         mainSurfaceScanlines.every((overlay) => overlay.lineSpacing == 3),
         isTrue,
@@ -163,8 +164,8 @@ void main() {
         findsOneWidget,
       );
       final selectedDecoration =
-          tester.widget<Container>(todayCell).decoration! as ShapeDecoration;
-      expect(selectedDecoration.shape, isA<RoundedRectangleBorder>());
+          tester.widget<Container>(todayCell).decoration! as BoxDecoration;
+      expect(selectedDecoration.color, MonthlyCommandDay.ink);
 
       await tester.tap(find.byKey(ValueKey('calendar-day-$tomorrowKey')));
       await tester.pumpAndSettle();
@@ -175,9 +176,9 @@ void main() {
                     find.byKey(ValueKey('calendar-day-$tomorrowKey')),
                   )
                   .decoration!
-              as ShapeDecoration;
+              as BoxDecoration;
       expect(todayDecoration, isNull);
-      expect(tomorrowDecoration.shape, isA<RoundedRectangleBorder>());
+      expect(tomorrowDecoration.color, MonthlyCommandDay.ink);
       expect(tester.takeException(), isNull);
     }
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -501,6 +502,8 @@ void main() {
   testWidgets('selected-day rail measures marker bounds for adjacent events', (
     tester,
   ) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     final today = DateUtils.dateOnly(DateTime.now());
     for (final entry in [
       ('edge-first', 'First measured event', '09:00', ScheduleType.work),
@@ -576,7 +579,7 @@ void main() {
     expect(find.text('CALENDAR // DATE MATRIX'), findsNothing);
   });
 
-  testWidgets('Calendar Weather disclosure expands and collapses silently', (
+  testWidgets('Calendar Weather disclosure uses cursor feedback', (
     tester,
   ) async {
     final audio = _RecordingTouchRippleAudio();
@@ -593,19 +596,24 @@ void main() {
     await tester.pumpAndSettle();
 
     final disclosure = find.text('天気').first;
+    await tester.ensureVisible(disclosure);
+    await tester.pumpAndSettle();
     expect(find.byIcon(Icons.expand_more), findsWidgets);
     await tester.tap(disclosure);
     await tester.pumpAndSettle();
 
     expect(find.byIcon(Icons.expand_less), findsWidgets);
-    expect(audio.played, isEmpty);
+    expect(audio.played, [TouchFeedbackSound.cursor]);
     expect(rippleEvents, 0);
 
     await tester.tap(disclosure);
     await tester.pumpAndSettle();
 
     expect(find.byIcon(Icons.expand_more), findsWidgets);
-    expect(audio.played, isEmpty);
+    expect(audio.played, [
+      TouchFeedbackSound.cursor,
+      TouchFeedbackSound.cursor,
+    ]);
     expect(rippleEvents, 0);
   });
 
@@ -625,14 +633,15 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await tester.ensureVisible(find.byIcon(Icons.chevron_left).first);
     await tester.tap(find.byIcon(Icons.chevron_left).first);
     await tester.pumpAndSettle();
-    expect(audio.played, [TouchFeedbackSound.success]);
+    expect(audio.played, [TouchFeedbackSound.cursor]);
     await tester.tap(find.byIcon(Icons.chevron_right).first);
     await tester.pumpAndSettle();
     expect(audio.played, [
-      TouchFeedbackSound.success,
-      TouchFeedbackSound.success,
+      TouchFeedbackSound.cursor,
+      TouchFeedbackSound.cursor,
     ]);
     final today = DateUtils.dateOnly(DateTime.now());
     final differentDate = DateTime(
@@ -644,25 +653,20 @@ void main() {
       ValueKey('calendar-day-${_dateText(differentDate)}'),
     );
     expect(date, findsOneWidget);
+    await tester.ensureVisible(date);
+    audio.played.clear();
     await tester.tap(date);
     await tester.pumpAndSettle();
 
-    expect(audio.played, [
-      TouchFeedbackSound.success,
-      TouchFeedbackSound.success,
-      TouchFeedbackSound.success,
-    ]);
+    expect(audio.played, [TouchFeedbackSound.cursor]);
+    await tester.ensureVisible(find.text('今日'));
+    audio.played.clear();
     await tester.tap(find.text('今日'));
     await tester.pumpAndSettle();
-    expect(audio.played, [
-      TouchFeedbackSound.success,
-      TouchFeedbackSound.success,
-      TouchFeedbackSound.success,
-      TouchFeedbackSound.success,
-    ]);
+    expect(audio.played, [TouchFeedbackSound.cursor]);
     await tester.tap(find.text('今日'));
     await tester.pumpAndSettle();
-    expect(audio.played, hasLength(4));
+    expect(audio.played, hasLength(1));
     expect(rippleEvents, 0);
   });
 

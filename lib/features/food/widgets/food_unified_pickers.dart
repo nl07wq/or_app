@@ -3,15 +3,34 @@ import 'package:flutter/material.dart';
 import '../../operation_date/services/japanese_holiday_reference_service.dart';
 import '../models/food_catalog_models.dart';
 import 'food_thumbnail.dart';
+import '../../schedule/widgets/monthly_command_day.dart';
 import '../services/food_japanese_holidays.dart';
+
+Widget _calendarLabel(
+  String text,
+  double size,
+  Color color, {
+  bool bold = false,
+}) => FittedBox(
+  fit: BoxFit.scaleDown,
+  child: Text(
+    text,
+    textAlign: TextAlign.center,
+    maxLines: 1,
+    style: TextStyle(
+      fontSize: size,
+      color: color,
+      fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
+      decoration: TextDecoration.none,
+    ),
+  ),
+);
 
 const _shell = Color(0xffb7b09a);
 const _panel = Color(0xffc9c3ad);
 const _tile = Color(0xffe9e1ca);
 const _dark = Color(0xff36402f);
 const _ink = Color(0xff364031);
-const _muted = Color(0xff737764);
-const _line = Color(0xffa29d86);
 const _selected = Color(0xffc7c6af);
 
 Widget _label(String text, double size, Color color, {bool bold = false}) =>
@@ -37,14 +56,16 @@ class _Frame extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.child,
+    this.clean = false,
   });
+  final bool clean;
   final String title;
   final String subtitle;
   final Widget child;
 
   @override
   Widget build(BuildContext context) => Dialog(
-    backgroundColor: _shell,
+    backgroundColor: clean ? MonthlyCommandDay.surface : _shell,
     insetPadding: const EdgeInsets.all(12),
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
     clipBehavior: Clip.antiAlias,
@@ -55,7 +76,7 @@ class _Frame extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Container(
-            color: _dark,
+            color: clean ? MonthlyCommandDay.ink : _dark,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -302,26 +323,33 @@ class _FoodRecordDatePickerState extends State<FoodRecordDatePicker> {
     }
   }
 
-  Widget box(Widget child, {Color color = _tile, double radius = 8}) =>
-      DecoratedBox(
-        decoration: BoxDecoration(
-          color: color,
-          borderRadius: BorderRadius.circular(radius),
-        ),
-        child: child,
-      );
+  Widget box(
+    Widget child, {
+    Color color = MonthlyCommandDay.surface,
+    double radius = 8,
+  }) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: color,
+      borderRadius: BorderRadius.circular(radius),
+    ),
+    child: child,
+  );
   Widget action(String text, VoidCallback? onTap, {bool primary = false}) =>
       TextButton(
         style: TextButton.styleFrom(
-          backgroundColor: primary ? _dark : _tile,
-          foregroundColor: primary ? const Color(0xfff2ebd6) : _ink,
+          backgroundColor: primary
+              ? MonthlyCommandDay.ink
+              : MonthlyCommandDay.surface,
+          foregroundColor: primary
+              ? const Color(0xfff2ebd6)
+              : MonthlyCommandDay.ink,
           minimumSize: const Size(0, 44),
         ),
         onPressed: onTap,
-        child: _label(
+        child: _calendarLabel(
           text,
           13,
-          primary ? const Color(0xfff2ebd6) : _ink,
+          primary ? const Color(0xfff2ebd6) : MonthlyCommandDay.ink,
           bold: true,
         ),
       );
@@ -332,6 +360,7 @@ class _FoodRecordDatePickerState extends State<FoodRecordDatePicker> {
     final count = DateTime(month.year, month.month + 1, 0).day;
     final rows = (offset + count + 6) ~/ 7;
     return _Frame(
+      clean: true,
       title: 'SELECT DATE',
       subtitle: 'FOOD RECORD / CALENDAR',
       child: LayoutBuilder(
@@ -341,7 +370,7 @@ class _FoodRecordDatePickerState extends State<FoodRecordDatePicker> {
           final cell = ((width - 28) / 7).clamp(28.0, 52.0);
           return SingleChildScrollView(
             child: Container(
-              color: _panel,
+              color: const Color(0xffd8dfcb),
               padding: const EdgeInsets.all(10),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -356,22 +385,26 @@ class _FoodRecordDatePickerState extends State<FoodRecordDatePicker> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                _label('SELECTED DATE', 11, _muted),
+                                _calendarLabel(
+                                  'SELECTED DATE',
+                                  11,
+                                  MonthlyCommandDay.muted,
+                                ),
                                 FittedBox(
                                   fit: BoxFit.scaleDown,
                                   child: Row(
                                     children: [
-                                      _label(
+                                      _calendarLabel(
                                         '${months[selected.month - 1].substring(0, 3)} ${selected.day}',
                                         27,
-                                        _ink,
+                                        MonthlyCommandDay.ink,
                                         bold: true,
                                       ),
                                       const SizedBox(width: 6),
-                                      _label(
+                                      _calendarLabel(
                                         '${selected.year} / ${days[selected.weekday % 7]}',
                                         13,
-                                        _muted,
+                                        MonthlyCommandDay.muted,
                                       ),
                                     ],
                                   ),
@@ -394,10 +427,10 @@ class _FoodRecordDatePickerState extends State<FoodRecordDatePicker> {
                       children: [
                         action('‹', () => move(-1)),
                         Expanded(
-                          child: _label(
+                          child: _calendarLabel(
                             '${months[month.month - 1]} ${month.year}',
                             14,
-                            _ink,
+                            MonthlyCommandDay.ink,
                             bold: true,
                           ),
                         ),
@@ -421,7 +454,7 @@ class _FoodRecordDatePickerState extends State<FoodRecordDatePicker> {
                                       padding: const EdgeInsets.symmetric(
                                         vertical: 7,
                                       ),
-                                      child: _label(
+                                      child: _calendarLabel(
                                         days[i].substring(0, 1),
                                         12,
                                         i == 0
@@ -435,7 +468,7 @@ class _FoodRecordDatePickerState extends State<FoodRecordDatePicker> {
                                   ),
                               ],
                             ),
-                            color: _dark,
+                            color: MonthlyCommandDay.ink,
                             radius: 6,
                           ),
                           for (var row = 0; row < rows; row++)
@@ -454,90 +487,22 @@ class _FoodRecordDatePickerState extends State<FoodRecordDatePicker> {
                                           month.month,
                                           day,
                                         );
-                                        final active = DateUtils.isSameDay(
-                                          date,
-                                          selected,
-                                        );
-                                        final isToday = DateUtils.isSameDay(
-                                          date,
-                                          today,
-                                        );
-                                        final dayColor =
-                                            _holiday(date) || col == 0
-                                            ? const Color(0xffa52d28)
-                                            : col == 6
-                                            ? const Color(0xff245c9c)
-                                            : _ink;
-                                        return Semantics(
-                                          selected: active,
-                                          button: true,
-                                          child: InkWell(
+                                        return SizedBox(
+                                          height: cell + 4,
+                                          child: MonthlyCommandDay(
+                                            date: date,
+                                            selected: DateUtils.isSameDay(
+                                              date,
+                                              selected,
+                                            ),
+                                            today: DateUtils.isSameDay(
+                                              date,
+                                              today,
+                                            ),
+                                            holiday: _holiday(date),
                                             onTap: allowed(date)
                                                 ? () => choose(date)
                                                 : null,
-                                            child: Container(
-                                              height: cell,
-                                              margin: const EdgeInsets.all(1),
-                                              decoration: BoxDecoration(
-                                                color: active
-                                                    ? _dark
-                                                    : Colors.transparent,
-                                                borderRadius:
-                                                    BorderRadius.circular(7),
-                                                border: active
-                                                    ? Border.all(color: _line)
-                                                    : null,
-                                              ),
-                                              alignment: Alignment.center,
-                                              child: Stack(
-                                                alignment: Alignment.center,
-                                                children: [
-                                                  FittedBox(
-                                                    fit: BoxFit.scaleDown,
-                                                    child: _label(
-                                                      '$day',
-                                                      15,
-                                                      active
-                                                          ? (_holiday(date) ||
-                                                                    col == 0
-                                                                ? const Color(
-                                                                    0xffffa19a,
-                                                                  )
-                                                                : col == 6
-                                                                ? const Color(
-                                                                    0xff98caff,
-                                                                  )
-                                                                : const Color(
-                                                                    0xfff2ebd6,
-                                                                  ))
-                                                          : allowed(date)
-                                                          ? dayColor
-                                                          : _muted,
-                                                      bold: active,
-                                                    ),
-                                                  ),
-                                                  if (isToday)
-                                                    Positioned(
-                                                      bottom: 2,
-                                                      child: Container(
-                                                        width: 5,
-                                                        height: 5,
-                                                        decoration: BoxDecoration(
-                                                          color: active
-                                                              ? const Color(
-                                                                  0xfff2ebd6,
-                                                                )
-                                                              : const Color(
-                                                                  0xffad7130,
-                                                                ),
-                                                          shape:
-                                                              BoxShape.circle,
-                                                        ),
-                                                      ),
-                                                    ),
-                                                ],
-                                              ),
-                                            ),
                                           ),
                                         );
                                       },
@@ -557,7 +522,7 @@ class _FoodRecordDatePickerState extends State<FoodRecordDatePicker> {
                     children: [
                       for (final (symbol, label, color) in const [
                         ('●', 'TODAY', Color(0xffad7130)),
-                        ('■', 'SELECTED', _dark),
+                        ('■', 'SELECTED', MonthlyCommandDay.ink),
                         ('●', 'SUN', Color(0xffa52d28)),
                         ('●', 'HOLIDAY', Color(0xffa52d28)),
                       ])
@@ -574,7 +539,7 @@ class _FoodRecordDatePickerState extends State<FoodRecordDatePicker> {
                               ),
                             ),
                             const SizedBox(width: 3),
-                            _label(label, 9, _muted),
+                            _calendarLabel(label, 9, MonthlyCommandDay.muted),
                           ],
                         ),
                     ],

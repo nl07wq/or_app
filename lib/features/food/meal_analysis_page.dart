@@ -5,8 +5,6 @@ import 'package:or_app/core/widgets/global_touch_ripple.dart';
 import '../../core/engine/activity_summary.dart';
 import '../../core/engine/food_summary.dart';
 import '../../core/theme/app_spacing.dart';
-import '../../core/widgets/operation_card.dart';
-import '../../core/widgets/section_header.dart';
 import '../dashboard/models/dynamic_daily_target.dart';
 import '../dashboard/services/dynamic_daily_target_service.dart';
 import '../morning/models/morning_fact_state.dart';
@@ -16,10 +14,11 @@ import 'food_nutrition_formatter.dart';
 import 'widgets/food_feature_chrome.dart';
 import 'models/food_nutrition_aggregate.dart';
 import 'models/food_unified_read_model.dart';
-import 'models/nutrition_models.dart';
+
 import 'models/food_summary_state.dart';
-import 'widgets/food_pfc_balance_card.dart';
+
 import 'widgets/nutrition_analysis_visuals.dart';
+import 'widgets/nutrition_instrument.dart';
 
 class MealAnalysisPage extends StatefulWidget {
   const MealAnalysisPage({
@@ -92,69 +91,94 @@ class _MealAnalysisPageState extends State<MealAnalysisPage> {
   }
 
   @override
-  Widget build(BuildContext context) => FoodFeatureScaffold(
-    appBar: foodFeatureAppBar(
-      leading: const ActionableBackButton(),
-      title: 'MEAL ANALYSIS',
-      saveFeedback: true,
-      actions: [
-        IconButton(
-          key: const ValueKey('meal-analysis-edit'),
-          tooltip: 'EDIT',
-          icon: const Icon(Icons.edit_outlined),
-          onPressed: !widget.canEdit
-              ? null
-              : () async {
-                  final updated = await widget.onEdit(context);
-                  if (!context.mounted) return;
-                  if (updated) Navigator.pop(context, true);
-                },
-        ).actionableFeedback(),
-        IconButton(
-          key: const ValueKey('meal-analysis-delete'),
-          tooltip: 'DELETE',
-          icon: Icon(
-            Icons.delete_outline,
-            color: Theme.of(context).colorScheme.error,
-          ),
-          onPressed: () async {
-            final deleted = await widget.onDelete(context);
-            if (!context.mounted) return;
-            if (deleted) Navigator.pop(context, true);
-          },
-        ).actionableFeedback(),
-      ],
-    ),
-    body: FutureBuilder<_MealAnalysisContext>(
-      future: _context,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        final data = snapshot.data ?? const _MealAnalysisContext();
-        return ListView(
-          padding: AppSpacing.cardPadding,
-          children: [
-            _Header(record: widget.record),
-            AppSpacing.gapMD,
-            _SummaryCard(nutrition: widget.record.nutritionAggregate),
-            AppSpacing.gapMD,
-            if (_pfcSnapshot(widget.record.nutritionAggregate) case final pfc?)
-              if (FoodPfcBalanceCard.hasBalance(pfc)) ...[
-                FoodPfcBalanceCard(
-                  nutrition: pfc,
-                  keyPrefix: 'meal-analysis-pfc',
+  Widget build(BuildContext context) => Theme(
+    data: NutritionInstrumentColors.theme(Theme.of(context)),
+    child: FoodFeatureScaffold(
+      supply: true,
+      appBar: foodFeatureAppBar(
+        leading: const ActionableBackButton(),
+        title: 'MEAL ANALYSIS',
+        saveFeedback: true,
+        actions: [
+          IconButton(
+            key: const ValueKey('meal-analysis-edit'),
+            tooltip: 'EDIT',
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: !widget.canEdit
+                ? null
+                : () async {
+                    final updated = await widget.onEdit(context);
+                    if (!context.mounted) return;
+                    if (updated) Navigator.pop(context, true);
+                  },
+          ).actionableFeedback(),
+          IconButton(
+            key: const ValueKey('meal-analysis-delete'),
+            tooltip: 'DELETE',
+            icon: Icon(
+              Icons.delete_outline,
+              color: Theme.of(context).colorScheme.error,
+            ),
+            onPressed: () async {
+              final deleted = await widget.onDelete(context);
+              if (!context.mounted) return;
+              if (deleted) Navigator.pop(context, true);
+            },
+          ).actionableFeedback(),
+        ],
+      ),
+      body: NutritionAnalysisSurface(
+        child: FutureBuilder<_MealAnalysisContext>(
+          future: _context,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            final data = snapshot.data ?? const _MealAnalysisContext();
+            return ListView(
+              padding: AppSpacing.cardPadding,
+              children: [
+                NutritionInstrumentCard(
+                  title:
+                      '${analysisMealTypeLabel(widget.record.mealType)} · ${widget.record.localDate}',
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${FoodNutritionFormatter.nutrient(widget.record.nutritionAggregate.calories.completeness == FoodNutritionCompleteness.unknown ? null : widget.record.nutritionAggregate.calories.knownTotal, energy: true)} kcal',
+                        style: const TextStyle(
+                          fontSize: 34,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      if (widget.record.memo != null) Text(widget.record.memo!),
+                    ],
+                  ),
                 ),
                 AppSpacing.gapMD,
+                NutritionInstrumentCard(
+                  title: 'PFC COMPOSITION',
+                  child: NutritionComposition(
+                    nutrition: widget.record.nutritionAggregate,
+                  ),
+                ),
+                AppSpacing.gapMD,
+                _ContributionCard(items: widget.record.items),
+                AppSpacing.gapMD,
+                _DailyContextCard(
+                  summary: data.summary,
+                  nutrition: widget.record.nutritionAggregate,
+                ),
+                AppSpacing.gapMD,
+                _AdjustmentHintCard(
+                  summary: data.summary,
+                  targets: data.targets,
+                ),
               ],
-            _DailyContextCard(summary: data.summary, targets: data.targets),
-            AppSpacing.gapMD,
-            _ContributionCard(items: widget.record.items),
-            AppSpacing.gapMD,
-            _AdjustmentHintCard(summary: data.summary, targets: data.targets),
-          ],
-        );
-      },
+            );
+          },
+        ),
+      ),
     ),
   );
 }
@@ -165,165 +189,38 @@ class _MealAnalysisContext {
   final DynamicDailyTargetResult? targets;
 }
 
-class _Header extends StatelessWidget {
-  const _Header({required this.record});
-  final FoodUnifiedReadModel record;
-  @override
-  Widget build(BuildContext context) => OperationCard(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(record.localDate, style: Theme.of(context).textTheme.titleMedium),
-        AppSpacing.gapSM,
-        SectionHeader(
-          icon: Icons.restaurant,
-          title: analysisMealTypeLabel(record.mealType),
-        ),
-        if (record.memo != null) ...[AppSpacing.gapSM, Text(record.memo!)],
-      ],
-    ),
-  );
-}
-
-class _SummaryCard extends StatelessWidget {
-  const _SummaryCard({required this.nutrition});
+class _DailyContextCard extends StatelessWidget {
+  const _DailyContextCard({this.summary, required this.nutrition});
+  final FoodSummary? summary;
   final FoodNutritionAggregate nutrition;
   @override
-  Widget build(BuildContext context) => OperationCard(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SectionHeader(icon: Icons.summarize_outlined, title: 'SUMMARY'),
-        AppSpacing.gapSM,
-        _NutritionRow('Calories', nutrition.calories, 'kcal'),
-        _NutritionRow('Protein', nutrition.protein, 'g'),
-        _NutritionRow('Fat', nutrition.fat, 'g'),
-        _NutritionRow('Carbohydrate', nutrition.carbohydrate, 'g'),
-      ],
-    ),
-  );
-}
-
-class _NutritionRow extends StatelessWidget {
-  const _NutritionRow(this.label, this.value, this.unit);
-  final String label;
-  final FoodNutritionValueAggregate value;
-  final String unit;
-  @override
-  Widget build(BuildContext context) => ListTile(
-    dense: true,
-    contentPadding: EdgeInsets.zero,
-    title: Text(label),
-    trailing: Text(
-      value.completeness == FoodNutritionCompleteness.unknown
-          ? '—'
-          : '${FoodNutritionFormatter.macro(value.knownTotal)} $unit${value.completeness == FoodNutritionCompleteness.partial ? ' +' : ''}',
-    ),
-  );
-}
-
-class _DailyContextCard extends StatelessWidget {
-  const _DailyContextCard({this.summary, this.targets});
-  final FoodSummary? summary;
-  final DynamicDailyTargetResult? targets;
-  @override
   Widget build(BuildContext context) {
-    final food = summary;
-    final target = targets;
-    if (food == null || target == null || !target.nutritionTargetsAvailable) {
-      return _unavailable();
-    }
-    final caloriesTarget = DynamicDailyTargetPresentation.caloriesTargetKcal(
-      target.calories,
-    );
-    final proteinTarget = DynamicDailyTargetPresentation.proteinTargetG(
-      target.protein,
-    );
-    final fatTarget = DynamicDailyTargetPresentation.fatTargetG(target.fat);
-    final carbohydrateTarget =
-        DynamicDailyTargetPresentation.carbohydrateTargetG(target.carbohydrate);
-    return OperationCard(
+    final day = summary;
+    final meal = nutrition.calories;
+    final ratio =
+        day != null &&
+            day.calories > 0 &&
+            meal.completeness == FoodNutritionCompleteness.complete
+        ? meal.knownTotal / day.calories
+        : null;
+    return NutritionInstrumentCard(
+      title: 'DAILY IMPACT',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SectionHeader(
-            icon: Icons.today_outlined,
-            title: 'DAILY CONTEXT',
+          Text(
+            day == null
+                ? '—'
+                : '1日 ${FoodNutritionFormatter.nutrient(day.calories, energy: true)} kcal',
           ),
-          AppSpacing.gapSM,
-          _DailyMetric(
-            'Calories',
-            food.calories,
-            caloriesTarget?.toDouble(),
-            'kcal',
-          ),
-          _DailyMetric('Protein', food.protein, proteinTarget?.toDouble(), 'g'),
-          _DailyMetric('Fat', food.fat, fatTarget?.toDouble(), 'g'),
-          _DailyMetric(
-            'Carbohydrate',
-            food.carbohydrates,
-            carbohydrateTarget?.toDouble(),
-            'g',
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _unavailable() => const OperationCard(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SectionHeader(icon: Icons.today_outlined, title: 'DAILY CONTEXT'),
-        SizedBox(height: AppSpacing.sm),
-        Text('目標データなし'),
-      ],
-    ),
-  );
-}
-
-class _DailyMetric extends StatelessWidget {
-  const _DailyMetric(this.label, this.current, this.target, this.unit);
-  final String label;
-  final double current;
-  final double? target;
-  final String unit;
-  @override
-  Widget build(BuildContext context) {
-    final remaining = target == null ? null : target! - current;
-    final suffix = remaining == null
-        ? '目標なし'
-        : remaining >= 0
-        ? '残り ${FoodNutritionFormatter.macro(remaining)}$unit'
-        : 'OVER +${FoodNutritionFormatter.macro(-remaining)}$unit';
-    return ListTile(
-      dense: true,
-      contentPadding: EdgeInsets.zero,
-      title: Text(label),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(
-            width: 116,
-            child: Text(
-              '${FoodNutritionFormatter.macro(current)} / ${target == null ? '—' : FoodNutritionFormatter.macro(target!)} $unit\n$suffix',
-              textAlign: TextAlign.end,
+          if (ratio != null) ...[
+            Text('${(ratio * 100).round()}%'),
+            LinearProgressIndicator(
+              value: ratio.clamp(0.0, 1.0),
+              color: NutritionInstrumentColors.carbs,
             ),
-          ),
-          SizedBox(
-            width: 68,
-            child: Center(
-              child: target == null
-                  ? null
-                  : NutritionStatusBadge(
-                      status: remaining! > 1
-                          ? 'LOW'
-                          : remaining < -1
-                          ? 'OVER'
-                          : 'ON TRACK',
-                    ),
-            ),
-          ),
+          ] else
+            const Text('—'),
         ],
       ),
     );
@@ -334,118 +231,51 @@ class _ContributionCard extends StatelessWidget {
   const _ContributionCard({required this.items});
   final List<FoodUnifiedItemReadModel> items;
   @override
-  Widget build(BuildContext context) => OperationCard(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SectionHeader(
-          icon: Icons.leaderboard_outlined,
-          title: 'FOOD CONTRIBUTION',
-        ),
-        AppSpacing.gapSM,
-        NutritionContributorGrid(
-          key: const ValueKey('meal-analysis-contributor-grid'),
-          children: [
-            for (final metric in _metrics)
-              _ContributionMetric(metric: metric, items: items),
-          ],
-        ),
-      ],
-    ),
-  );
-}
-
-class _ContributionMetric extends StatelessWidget {
-  const _ContributionMetric({required this.metric, required this.items});
-  final _ContributionMetricDefinition metric;
-  final List<FoodUnifiedItemReadModel> items;
-  @override
   Widget build(BuildContext context) {
-    final ranked =
-        items.where((item) => metric.select(item.nutrition) != null).toList()
-          ..sort(
-            (a, b) => metric
-                .select(b.nutrition)!
-                .compareTo(metric.select(a.nutrition)!),
-          );
-    final total = ranked.fold<double>(
+    final total = items.fold<double>(
       0,
-      (sum, item) => sum + metric.select(item.nutrition)!,
+      (sum, item) => sum + (item.nutrition.calories ?? 0),
     );
-    final top = ranked.isEmpty ? null : ranked.first;
-    return NutritionContributorCard(
-      metric: metric.visualMetric,
-      foodName: top?.displayName ?? '—',
-      value: top == null ? null : metric.select(top.nutrition),
-      unit: metric.unit,
-      sharePercent: top == null
-          ? null
-          : (metric.select(top.nutrition)! / total * 100).round(),
+    return NutritionInstrumentCard(
+      title: 'FOOD IMPACT',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final item in items)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(item.displayName),
+                  Text(
+                    '${FoodNutritionFormatter.nutrient(item.nutrition.calories, energy: true)} kcal',
+                  ),
+                  const SizedBox(height: 4),
+                  if (item.nutrition.calories != null && total > 0)
+                    LinearProgressIndicator(
+                      value: (item.nutrition.calories! / total).clamp(0.0, 1.0),
+                      color: NutritionInstrumentColors.carbs,
+                      backgroundColor: NutritionInstrumentColors.background,
+                    ),
+                ],
+              ),
+            ),
+          if (items.isEmpty) const Text('—'),
+        ],
+      ),
     );
   }
 }
-
-class _ContributionMetricDefinition {
-  const _ContributionMetricDefinition(
-    this.label,
-    this.unit,
-    this.select,
-    this.visualMetric,
-  );
-  final String label;
-  final String unit;
-  final double? Function(NutritionSnapshot) select;
-  final NutritionVisualMetric visualMetric;
-}
-
-const _metrics = [
-  _ContributionMetricDefinition(
-    'TOP CALORIE',
-    'kcal',
-    _calories,
-    NutritionVisualMetric.calories,
-  ),
-  _ContributionMetricDefinition(
-    'TOP PROTEIN',
-    'g',
-    _protein,
-    NutritionVisualMetric.protein,
-  ),
-  _ContributionMetricDefinition(
-    'TOP FAT',
-    'g',
-    _fat,
-    NutritionVisualMetric.fat,
-  ),
-  _ContributionMetricDefinition(
-    'CARBOHYDRATE CONTRIBUTORS',
-    'g',
-    _carbohydrate,
-    NutritionVisualMetric.carbohydrate,
-  ),
-];
-double? _calories(NutritionSnapshot value) => value.calories;
-double? _protein(NutritionSnapshot value) => value.protein;
-double? _fat(NutritionSnapshot value) => value.fat;
-double? _carbohydrate(NutritionSnapshot value) => value.carbohydrate;
 
 class _AdjustmentHintCard extends StatelessWidget {
   const _AdjustmentHintCard({this.summary, this.targets});
   final FoodSummary? summary;
   final DynamicDailyTargetResult? targets;
   @override
-  Widget build(BuildContext context) => OperationCard(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SectionHeader(
-          icon: Icons.tips_and_updates_outlined,
-          title: 'ADJUSTMENT HINT',
-        ),
-        AppSpacing.gapSM,
-        Text(_hint(summary, targets)),
-      ],
-    ),
+  Widget build(BuildContext context) => NutritionInstrumentCard(
+    title: 'MEAL REVIEW',
+    child: Text(_hint(summary, targets)),
   );
 }
 
@@ -473,20 +303,4 @@ String _hint(FoodSummary? summary, DynamicDailyTargetResult? targets) {
   }
   if (carbs != null && summary.carbohydrates < carbs) return '炭水化物はまだ余裕があります';
   return '次の食事も記録して、1日の推移を確認';
-}
-
-NutritionSnapshot? _pfcSnapshot(FoodNutritionAggregate value) {
-  if (value.protein.completeness != FoodNutritionCompleteness.complete ||
-      value.fat.completeness != FoodNutritionCompleteness.complete ||
-      value.carbohydrate.completeness != FoodNutritionCompleteness.complete) {
-    return null;
-  }
-  return NutritionSnapshot(
-    calories: value.calories.completeness == FoodNutritionCompleteness.complete
-        ? value.calories.knownTotal
-        : null,
-    protein: value.protein.knownTotal,
-    fat: value.fat.knownTotal,
-    carbohydrate: value.carbohydrate.knownTotal,
-  );
 }

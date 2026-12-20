@@ -14,7 +14,6 @@ import '../../../core/navigation/app_routes.dart';
 import '../../../core/services/touch_ripple_audio.dart';
 import '../../../core/widgets/holographic_ambient_background.dart';
 import '../../../core/widgets/global_touch_ripple.dart';
-import '../../../core/widgets/section_header.dart';
 import '../../../core/widgets/loading/or_loading_surface.dart';
 import '../../repositories/app_repository_container.dart';
 import '../../operation_date/services/japanese_holiday_reference_service.dart';
@@ -38,6 +37,8 @@ import '../models/schedule_record.dart';
 import '../models/schedule_plan_revision.dart';
 import '../services/schedule_recurrence_service.dart';
 import '../weather_forecast_summary.dart';
+import '../widgets/monthly_command_day.dart';
+import '../widgets/weather_condition_glyph.dart';
 
 enum CalendarAmbientContext { status }
 
@@ -782,66 +783,287 @@ class _CalendarPageState extends State<CalendarPage> {
     final baseCamp = BaseCampPresentation.isActive(context);
     final transparentStatusAppBar = isStatusAmbient && !baseCamp;
     final topInset = MediaQuery.paddingOf(context).top + kToolbarHeight;
-    return BaseCampRetroTerminalScreen(
-      screenKey: 'calendar',
-      child: Scaffold(
-        extendBodyBehindAppBar: transparentStatusAppBar,
-        appBar: operationAppBar(
-          context,
-          backgroundColor: transparentStatusAppBar ? Colors.transparent : null,
-          surfaceTintColor: transparentStatusAppBar ? Colors.transparent : null,
-          shadowColor: transparentStatusAppBar ? Colors.transparent : null,
-          scrolledUnderElevation: transparentStatusAppBar ? 0 : null,
-          forceMaterialTransparency: transparentStatusAppBar,
-          leading: Navigator.of(context).canPop()
-              ? (PresentationCapabilities.staticAppBarOf(context)
-                    ? const ClassicBackButton()
-                    : BackButton(
-                        onPressed: () => Navigator.of(context).maybePop(),
-                      ).actionableFeedback(role: ActionableFeedbackRole.exit))
-              : null,
-          title: baseCamp || PresentationCapabilities.staticAppBarOf(context)
-              ? const Text('CALENDAR')
-              : const CalendarRingBinderTitle(),
-          centerTitle: true,
-          actions: [
-            ActionableFeedbackButton(
-              enabled: true,
-              child: IconButton(
-                tooltip: 'REMINDERS',
-                icon: const Icon(Icons.notifications_outlined),
-                onPressed: () =>
-                    Navigator.of(context).pushNamed(AppRoutes.reminders),
-              ).actionableFeedback(),
-            ),
-          ],
-        ),
-        body: Stack(
-          children: [
-            // Calendar and Schedule always retain their own CIRCUIT ambient.
-            // The STATUS context only preserves the V1 transparent Glass route
-            // surface; it must never replace this feature-owned background.
-            if (!BaseCampPresentation.isActive(context) &&
-                PresentationCapabilities.decorationsOf(context))
-              const Positioned.fill(child: HolographicAmbientBackground()),
-            Positioned.fill(
-              child: BaseCampTerminalDisplay(
-                key: const ValueKey('calendar-bounded-lcd-display'),
-                margin: const EdgeInsets.all(8),
-                child: _loading
-                    ? const OrLoadingSurface(title: 'LOADING SCHEDULE')
-                    : SingleChildScrollView(
-                        padding: EdgeInsets.fromLTRB(
-                          AppSpacing.cardPadding.left,
-                          AppSpacing.cardPadding.top +
-                              (transparentStatusAppBar ? topInset : 0),
-                          AppSpacing.cardPadding.right,
-                          AppSpacing.cardPadding.bottom,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _CalendarWeatherHud(
+    return Scaffold(
+      backgroundColor: const Color(0xffd8dfcb),
+      extendBodyBehindAppBar: transparentStatusAppBar,
+      appBar: operationAppBar(
+        context,
+        backgroundColor: transparentStatusAppBar ? Colors.transparent : null,
+        surfaceTintColor: transparentStatusAppBar ? Colors.transparent : null,
+        shadowColor: transparentStatusAppBar ? Colors.transparent : null,
+        scrolledUnderElevation: transparentStatusAppBar ? 0 : null,
+        forceMaterialTransparency: transparentStatusAppBar,
+        leading: Navigator.of(context).canPop()
+            ? (PresentationCapabilities.staticAppBarOf(context)
+                  ? const ClassicBackButton()
+                  : BackButton(
+                      onPressed: () => Navigator.of(context).maybePop(),
+                    ).actionableFeedback(role: ActionableFeedbackRole.exit))
+            : null,
+        title: baseCamp || PresentationCapabilities.staticAppBarOf(context)
+            ? const Text('CALENDAR')
+            : const CalendarRingBinderTitle(),
+        centerTitle: true,
+        actions: [
+          ActionableFeedbackButton(
+            enabled: true,
+            child: IconButton(
+              tooltip: 'REMINDERS',
+              icon: const Icon(Icons.notifications_outlined),
+              onPressed: () =>
+                  Navigator.of(context).pushNamed(AppRoutes.reminders),
+            ).actionableFeedback(),
+          ),
+        ],
+      ),
+      body: Stack(
+        children: [
+          // Calendar and Schedule always retain their own CIRCUIT ambient.
+          // The STATUS context only preserves the V1 transparent Glass route
+          // surface; it must never replace this feature-owned background.
+          if (!BaseCampPresentation.isActive(context) &&
+              PresentationCapabilities.decorationsOf(context))
+            const Positioned.fill(child: HolographicAmbientBackground()),
+          Positioned.fill(
+            child: MonthlyCommandSurface(
+              key: const ValueKey('calendar-bounded-lcd-display'),
+              margin: const EdgeInsets.all(8),
+              child: _loading
+                  ? const OrLoadingSurface(title: 'LOADING SCHEDULE')
+                  : SingleChildScrollView(
+                      padding: EdgeInsets.fromLTRB(
+                        AppSpacing.cardPadding.left,
+                        AppSpacing.cardPadding.top +
+                            (transparentStatusAppBar ? topInset : 0),
+                        AppSpacing.cardPadding.right,
+                        AppSpacing.cardPadding.bottom,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          GestureDetector(
+                            behavior: HitTestBehavior.translucent,
+                            onTap: _collapseWeatherForCalendarAction,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                AppSpacing.gapLG,
+                                _MonthGrid(
+                                  month: _month,
+                                  selected: _selected,
+                                  byDate: _byDate,
+                                  onPrevious: () {
+                                    _collapseWeatherForCalendarAction();
+                                    GlobalTouchRipple.previewFeedback(
+                                      TouchFeedbackSound.cursor,
+                                    );
+                                    setState(
+                                      () => _month = DateTime(
+                                        _month.year,
+                                        _month.month - 1,
+                                      ),
+                                    );
+                                    _load();
+                                  },
+                                  onNext: () {
+                                    _collapseWeatherForCalendarAction();
+                                    GlobalTouchRipple.previewFeedback(
+                                      TouchFeedbackSound.cursor,
+                                    );
+                                    setState(
+                                      () => _month = DateTime(
+                                        _month.year,
+                                        _month.month + 1,
+                                      ),
+                                    );
+                                    _load();
+                                  },
+                                  onToday: () {
+                                    final now = _dateOnly(DateTime.now());
+                                    final changed =
+                                        !_sameDay(_selected, now) ||
+                                        _month.year != now.year ||
+                                        _month.month != now.month;
+                                    if (!changed) return;
+                                    _collapseWeatherForCalendarAction();
+                                    GlobalTouchRipple.previewFeedback(
+                                      TouchFeedbackSound.cursor,
+                                    );
+                                    setState(() {
+                                      _selected = now;
+                                      _month = DateTime(now.year, now.month);
+                                    });
+                                    _load();
+                                  },
+                                  onSelect: (date) {
+                                    if (_sameDay(_selected, date)) return;
+                                    _collapseWeatherForCalendarAction();
+                                    GlobalTouchRipple.previewFeedback(
+                                      TouchFeedbackSound.cursor,
+                                    );
+                                    setState(() => _selected = date);
+                                  },
+                                ),
+                                AppSpacing.gapLG,
+                                _CalendarFloatingSurface(
+                                  key: const ValueKey(
+                                    'calendar-timeline-floating-surface',
+                                  ),
+                                  padding: const EdgeInsets.all(12),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      Text(
+                                        DateUtils.isSameDay(
+                                              _selected,
+                                              DateTime.now(),
+                                            )
+                                            ? '今日の予定'
+                                            : '選択日の予定',
+                                        style: const TextStyle(
+                                          color: MonthlyCommandDay.ink,
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      Text(
+                                        '${_selected.month.toString().padLeft(2, '0')} / ${_selected.day.toString().padLeft(2, '0')}',
+                                        style: Theme.of(
+                                          context,
+                                        ).textTheme.bodySmall,
+                                      ),
+                                      AppSpacing.gapSM,
+                                      if (_selectedSchedules.isEmpty)
+                                        const Padding(
+                                          padding: EdgeInsets.symmetric(
+                                            vertical: 24,
+                                          ),
+                                          child: Text(
+                                            '予定はありません',
+                                            textAlign: TextAlign.center,
+                                          ),
+                                        ),
+                                      if (_selectedSchedules.isNotEmpty)
+                                        KeyedSubtree(
+                                          key: const ValueKey(
+                                            'calendar-daily-timeline-stack',
+                                          ),
+                                          child: Stack(
+                                            key: _dailyTimelineKey,
+                                            children: [
+                                              Positioned.fill(
+                                                child: IgnorePointer(
+                                                  child: CustomPaint(
+                                                    key: const ValueKey(
+                                                      'calendar-daily-timeline-rail',
+                                                    ),
+                                                    painter: _DailyTimelineRailPainter(
+                                                      color: Theme.of(
+                                                        context,
+                                                      ).colorScheme.primary,
+                                                      markerBounds:
+                                                          _dailyTimelineMarkerBounds,
+                                                      descriptionBounds:
+                                                          _dailyTimelineDescriptionBounds,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                              Column(
+                                                children: [
+                                                  for (final entry
+                                                      in _selectedSchedules
+                                                          .indexed)
+                                                    Dismissible(
+                                                      key: ValueKey(
+                                                        'schedule-entry-${entry.$2.id}',
+                                                      ),
+                                                      direction:
+                                                          DismissDirection
+                                                              .endToStart,
+                                                      background:
+                                                          const _TimelineDeleteBackground(),
+                                                      confirmDismiss:
+                                                          (_) async {
+                                                            await _deleteRecord(
+                                                              entry.$2,
+                                                            );
+                                                            return false;
+                                                          },
+                                                      child: _TimelineEntry(
+                                                        record: entry.$2,
+                                                        overdue:
+                                                            _isSelectedReminderOverdue(
+                                                              entry.$2,
+                                                            ),
+                                                        markerKey:
+                                                            _timelineMarkerKeys
+                                                                .putIfAbsent(
+                                                                  entry.$2.id,
+                                                                  GlobalKey.new,
+                                                                ),
+                                                        descriptionKey:
+                                                            _timelineDescriptionKeys
+                                                                .putIfAbsent(
+                                                                  entry.$2.id,
+                                                                  GlobalKey.new,
+                                                                ),
+                                                        onTap: () {
+                                                          _collapseWeatherForCalendarAction();
+                                                          if (_projectedReminders
+                                                              .containsKey(
+                                                                entry.$2.id,
+                                                              )) {
+                                                            Navigator.of(
+                                                              context,
+                                                            ).pushNamed(
+                                                              AppRoutes
+                                                                  .reminders,
+                                                            );
+                                                            return;
+                                                          }
+                                                          _openEditor(entry.$2);
+                                                        },
+                                                        onToggle: () =>
+                                                            _toggleCompletion(
+                                                              entry.$2,
+                                                            ),
+                                                        onMove: (minutes) =>
+                                                            _moveTimed(
+                                                              entry.$2,
+                                                              minutes,
+                                                            ),
+                                                      ),
+                                                    ),
+                                                  const SizedBox(
+                                                    height:
+                                                        calendarTimelineTailAreaHeight,
+                                                  ),
+                                                ],
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      AppSpacing.gapMD,
+                                      Center(
+                                        child: _CalendarTimelineAddControl(
+                                          onPressed: () {
+                                            _collapseWeatherForCalendarAction();
+                                            _openEditor();
+                                          },
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          AppSpacing.gapLG,
+                          Theme(
+                            data: monthlyWeatherTheme(Theme.of(context)),
+                            child: _CalendarWeatherHud(
                               preferences: _weatherPreferences,
                               snapshot: _weatherSnapshot,
                               selectedDate: _selectedKey,
@@ -863,233 +1085,13 @@ class _CalendarPageState extends State<CalendarPage> {
                               onToggleDetails: _toggleWeatherDetails,
                               onToggleSevenDay: _toggleWeatherSevenDay,
                             ),
-                            GestureDetector(
-                              behavior: HitTestBehavior.translucent,
-                              onTap: _collapseWeatherForCalendarAction,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  AppSpacing.gapLG,
-                                  _MonthGrid(
-                                    month: _month,
-                                    selected: _selected,
-                                    byDate: _byDate,
-                                    onPrevious: () {
-                                      _collapseWeatherForCalendarAction();
-                                      GlobalTouchRipple.previewFeedback(
-                                        TouchFeedbackSound.cursor,
-                                      );
-                                      setState(
-                                        () => _month = DateTime(
-                                          _month.year,
-                                          _month.month - 1,
-                                        ),
-                                      );
-                                      _load();
-                                    },
-                                    onNext: () {
-                                      _collapseWeatherForCalendarAction();
-                                      GlobalTouchRipple.previewFeedback(
-                                        TouchFeedbackSound.cursor,
-                                      );
-                                      setState(
-                                        () => _month = DateTime(
-                                          _month.year,
-                                          _month.month + 1,
-                                        ),
-                                      );
-                                      _load();
-                                    },
-                                    onToday: () {
-                                      final now = _dateOnly(DateTime.now());
-                                      final changed =
-                                          !_sameDay(_selected, now) ||
-                                          _month.year != now.year ||
-                                          _month.month != now.month;
-                                      if (!changed) return;
-                                      _collapseWeatherForCalendarAction();
-                                      GlobalTouchRipple.previewFeedback(
-                                        TouchFeedbackSound.cursor,
-                                      );
-                                      setState(() {
-                                        _selected = now;
-                                        _month = DateTime(now.year, now.month);
-                                      });
-                                      _load();
-                                    },
-                                    onSelect: (date) {
-                                      if (_sameDay(_selected, date)) return;
-                                      _collapseWeatherForCalendarAction();
-                                      GlobalTouchRipple.previewFeedback(
-                                        TouchFeedbackSound.cursor,
-                                      );
-                                      setState(() => _selected = date);
-                                    },
-                                  ),
-                                  AppSpacing.gapLG,
-                                  _CalendarFloatingSurface(
-                                    key: const ValueKey(
-                                      'calendar-timeline-floating-surface',
-                                    ),
-                                    padding: const EdgeInsets.all(12),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: [
-                                        SectionHeader(
-                                          icon: Icons.timeline,
-                                          title:
-                                              DateUtils.isSameDay(
-                                                _selected,
-                                                DateTime.now(),
-                                              )
-                                              ? '今日の予定'
-                                              : '選択日の予定',
-                                        ),
-                                        Text(
-                                          '${_selected.month.toString().padLeft(2, '0')} / ${_selected.day.toString().padLeft(2, '0')}',
-                                          style: Theme.of(
-                                            context,
-                                          ).textTheme.bodySmall,
-                                        ),
-                                        AppSpacing.gapSM,
-                                        if (_selectedSchedules.isEmpty)
-                                          const Padding(
-                                            padding: EdgeInsets.symmetric(
-                                              vertical: 24,
-                                            ),
-                                            child: Text(
-                                              '予定はありません',
-                                              textAlign: TextAlign.center,
-                                            ),
-                                          ),
-                                        if (_selectedSchedules.isNotEmpty)
-                                          KeyedSubtree(
-                                            key: const ValueKey(
-                                              'calendar-daily-timeline-stack',
-                                            ),
-                                            child: Stack(
-                                              key: _dailyTimelineKey,
-                                              children: [
-                                                Positioned.fill(
-                                                  child: IgnorePointer(
-                                                    child: CustomPaint(
-                                                      key: const ValueKey(
-                                                        'calendar-daily-timeline-rail',
-                                                      ),
-                                                      painter: _DailyTimelineRailPainter(
-                                                        color: Theme.of(
-                                                          context,
-                                                        ).colorScheme.primary,
-                                                        markerBounds:
-                                                            _dailyTimelineMarkerBounds,
-                                                        descriptionBounds:
-                                                            _dailyTimelineDescriptionBounds,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ),
-                                                Column(
-                                                  children: [
-                                                    for (final entry
-                                                        in _selectedSchedules
-                                                            .indexed)
-                                                      Dismissible(
-                                                        key: ValueKey(
-                                                          'schedule-entry-${entry.$2.id}',
-                                                        ),
-                                                        direction:
-                                                            DismissDirection
-                                                                .endToStart,
-                                                        background:
-                                                            const _TimelineDeleteBackground(),
-                                                        confirmDismiss:
-                                                            (_) async {
-                                                              await _deleteRecord(
-                                                                entry.$2,
-                                                              );
-                                                              return false;
-                                                            },
-                                                        child: _TimelineEntry(
-                                                          record: entry.$2,
-                                                          overdue:
-                                                              _isSelectedReminderOverdue(
-                                                                entry.$2,
-                                                              ),
-                                                          markerKey:
-                                                              _timelineMarkerKeys
-                                                                  .putIfAbsent(
-                                                                    entry.$2.id,
-                                                                    GlobalKey
-                                                                        .new,
-                                                                  ),
-                                                          descriptionKey:
-                                                              _timelineDescriptionKeys
-                                                                  .putIfAbsent(
-                                                                    entry.$2.id,
-                                                                    GlobalKey
-                                                                        .new,
-                                                                  ),
-                                                          onTap: () {
-                                                            _collapseWeatherForCalendarAction();
-                                                            if (_projectedReminders
-                                                                .containsKey(
-                                                                  entry.$2.id,
-                                                                )) {
-                                                              Navigator.of(
-                                                                context,
-                                                              ).pushNamed(
-                                                                AppRoutes
-                                                                    .reminders,
-                                                              );
-                                                              return;
-                                                            }
-                                                            _openEditor(
-                                                              entry.$2,
-                                                            );
-                                                          },
-                                                          onToggle: () =>
-                                                              _toggleCompletion(
-                                                                entry.$2,
-                                                              ),
-                                                          onMove: (minutes) =>
-                                                              _moveTimed(
-                                                                entry.$2,
-                                                                minutes,
-                                                              ),
-                                                        ),
-                                                      ),
-                                                    const SizedBox(
-                                                      height:
-                                                          calendarTimelineTailAreaHeight,
-                                                    ),
-                                                  ],
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        AppSpacing.gapMD,
-                                        Center(
-                                          child: _CalendarTimelineAddControl(
-                                            onPressed: () {
-                                              _collapseWeatherForCalendarAction();
-                                              _openEditor();
-                                            },
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-              ),
+                    ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -1292,7 +1294,6 @@ class _CalendarWeatherHud extends StatelessWidget {
   Widget build(BuildContext context) {
     final location = preferences.activeLocation;
     final scheme = Theme.of(context).colorScheme;
-    final classicTerminal = BaseCampPresentation.isActive(context);
     final weatherSnapshot = snapshot;
     final selected = weatherSnapshot == null
         ? null
@@ -1303,27 +1304,9 @@ class _CalendarWeatherHud extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 4),
       decoration: BoxDecoration(
-        border: Border(
-          top: BorderSide(
-            color: classicTerminal
-                ? scheme.outline
-                : scheme.primary.withValues(alpha: .42),
-          ),
-          bottom: BorderSide(
-            color: classicTerminal
-                ? scheme.outline
-                : scheme.primary.withValues(alpha: .24),
-          ),
-        ),
-        color: classicTerminal ? scheme.surfaceContainer : null,
-        gradient: classicTerminal
-            ? null
-            : LinearGradient(
-                colors: [
-                  scheme.primary.withValues(alpha: .07),
-                  Colors.transparent,
-                ],
-              ),
+        border: Border.all(color: MonthlyCommandDay.outline),
+        borderRadius: BorderRadius.circular(10),
+        color: MonthlyCommandDay.surface,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1501,7 +1484,7 @@ class _WeatherHeader extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(12, 7, 2, 7),
               child: Row(
                 children: [
-                  Icon(Icons.cloud_outlined, color: scheme.primary, size: 17),
+                  const WeatherConditionGlyph(code: 3, size: 23),
                   const SizedBox(width: 6),
                   Text(
                     '天気',
@@ -1860,11 +1843,7 @@ class _WeatherForecastRow extends StatelessWidget {
                             crossAxisAlignment:
                                 weatherForecastWeatherBlockAlignment,
                             children: [
-                              Icon(
-                                _weatherIcon(value.code),
-                                color: scheme.primary,
-                                size: 28,
-                              ),
+                              WeatherConditionGlyph(code: value.code, size: 28),
                               Text(
                                 _weatherConditionJapanese(value.code),
                                 textAlign: weatherForecastWeatherTextAlignment,
@@ -2430,6 +2409,7 @@ Future<void> _showDailyForecastDetail(
       title: '${date.month}月${date.day}日（${_weekdayJapanese(date.weekday)}）',
       headerSubtitle: _weatherConditionJapanese(day.code),
       headerIcon: _weatherIcon(day.code),
+      weatherCode: day.code,
       prominentHeaderIcon: true,
       value: '--',
       body: '日次の予報値と、表示可能な時間別予報値をまとめています。',
@@ -2615,14 +2595,9 @@ class _WeatherSummary extends StatelessWidget {
           margin: const EdgeInsets.fromLTRB(12, 3, 12, 2),
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
-            border: Border.all(color: scheme.primary.withValues(alpha: .35)),
+            border: Border.all(color: MonthlyCommandDay.outline),
             borderRadius: BorderRadius.circular(8),
-            gradient: LinearGradient(
-              colors: [
-                scheme.primary.withValues(alpha: .12),
-                Colors.transparent,
-              ],
-            ),
+            color: MonthlyCommandDay.surface,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -2637,7 +2612,7 @@ class _WeatherSummary extends StatelessWidget {
               const SizedBox(height: 5),
               Row(
                 children: [
-                  Icon(_weatherIcon(day.code), color: scheme.primary, size: 23),
+                  WeatherConditionGlyph(code: day.code, size: 32),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -2951,6 +2926,7 @@ class _WeatherExplanation {
     required this.value,
     required this.body,
     this.headerIcon = Icons.info_outline,
+    this.weatherCode,
     this.prominentHeaderIcon = false,
     this.headerSubtitle,
     this.forecastSummary,
@@ -2963,6 +2939,7 @@ class _WeatherExplanation {
   final String value;
   final String body;
   final IconData headerIcon;
+  final int? weatherCode;
   final bool prominentHeaderIcon;
   final String? headerSubtitle;
   final String? forecastSummary;
@@ -3089,11 +3066,16 @@ Future<void> _showWeatherExplanation(
                             ),
                           )
                         : null,
-                    child: Icon(
-                      explanation.headerIcon,
-                      color: scheme.primary,
-                      size: explanation.prominentHeaderIcon ? 32 : 18,
-                    ),
+                    child: explanation.weatherCode != null
+                        ? WeatherConditionGlyph(
+                            code: explanation.weatherCode!,
+                            size: explanation.prominentHeaderIcon ? 38 : 22,
+                          )
+                        : Icon(
+                            explanation.headerIcon,
+                            color: scheme.primary,
+                            size: explanation.prominentHeaderIcon ? 32 : 18,
+                          ),
                   ),
                   const SizedBox(width: 7),
                   Expanded(
@@ -4922,11 +4904,7 @@ class _WeatherHourlyTimelineColumn extends StatelessWidget {
               ),
               _HourlyValueRow(
                 height: _WeatherHourlySharedGrid._weatherRowHeight,
-                child: Icon(
-                  _weatherIcon(value.code),
-                  size: 17,
-                  color: scheme.primary,
-                ),
+                child: WeatherConditionGlyph(code: value.code, size: 22),
               ),
               _HourlyTemperatureValue(
                 value: value.temperature,
@@ -5206,7 +5184,7 @@ class _WeatherHourlyCell extends StatelessWidget {
               style: Theme.of(context).textTheme.labelSmall,
             ),
             const SizedBox(height: 6),
-            Icon(_weatherIcon(value.code), size: 24, color: scheme.primary),
+            WeatherConditionGlyph(code: value.code, size: 28),
             const SizedBox(height: 5),
             Text(
               '${value.temperature.round()}℃',
@@ -5756,81 +5734,17 @@ class _CalendarFloatingSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final classicTerminal = BaseCampPresentation.isActive(context);
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: classicTerminal ? scheme.surfaceContainer : null,
-        gradient: classicTerminal
-            ? null
-            : LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  scheme.primary.withValues(alpha: .10),
-                  scheme.surfaceContainerHigh.withValues(alpha: .18),
-                  scheme.surface.withValues(alpha: .055),
-                  scheme.surfaceContainerLow.withValues(alpha: .145),
-                ],
-              ),
-        borderRadius: classicTerminal
-            ? BorderRadius.circular(4)
-            : const BorderRadius.only(
-                topLeft: Radius.circular(16),
-                topRight: Radius.circular(5),
-                bottomLeft: Radius.circular(5),
-                bottomRight: Radius.circular(16),
-              ),
-        border: classicTerminal ? Border.all(color: scheme.outline) : null,
-        boxShadow: classicTerminal
-            ? const <BoxShadow>[]
-            : [
-                BoxShadow(
-                  color: scheme.primary.withValues(alpha: .10),
-                  blurRadius: 34,
-                  offset: const Offset(-5, -4),
-                ),
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: .46),
-                  blurRadius: 36,
-                  offset: const Offset(5, 16),
-                ),
-              ],
+        color: MonthlyCommandDay.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: MonthlyCommandDay.outline),
       ),
-      foregroundDecoration: classicTerminal
-          ? null
-          : BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                stops: const [0, .18, .76, 1],
-                colors: [
-                  scheme.primary.withValues(alpha: .055),
-                  Colors.transparent,
-                  Colors.transparent,
-                  Colors.black.withValues(alpha: .045),
-                ],
-              ),
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(16),
-                topRight: Radius.circular(5),
-                bottomLeft: Radius.circular(5),
-                bottomRight: Radius.circular(16),
-              ),
-            ),
-      child: Stack(
-        fit: StackFit.passthrough,
-        children: [
-          if (!classicTerminal &&
-              PresentationCapabilities.decorationsOf(context))
-            const Positioned.fill(child: HolographicScanlineOverlay()),
-          Padding(
-            key: const ValueKey('calendar-floating-surface-content-padding'),
-            padding: padding,
-            child: child,
-          ),
-        ],
+      child: Padding(
+        key: const ValueKey('calendar-floating-surface-content-padding'),
+        padding: padding,
+        child: child,
       ),
     );
   }
@@ -6104,88 +6018,21 @@ class _MonthGridState extends State<_MonthGrid> {
                       final holidayMatch =
                           holidayData?.classify(_key(date)) ??
                           _holidayService.classifyCached(_key(date));
-                      final dateColor = calendarMonthGridDateColor(
-                        date: date,
-                        holidayMatch: holidayMatch,
-                      );
-                      return Container(
-                        decoration: BoxDecoration(color: weekRowBand),
-                        child: InkWell(
-                          onTap: () => widget.onSelect(date),
-                          child: Container(
-                            key: ValueKey('calendar-day-${_key(date)}'),
-                            margin: const EdgeInsets.all(2),
-                            decoration: isSelected
-                                ? ShapeDecoration(
-                                    color: calendarMonthGridSelectedFillColor(
-                                      Theme.of(context).colorScheme,
-                                    ),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: const BorderRadius.all(
-                                        Radius.circular(5),
-                                      ),
-                                    ),
-                                  )
-                                : null,
-                            child: Column(
-                              children: [
-                                Padding(
-                                  padding: const EdgeInsets.only(
-                                    top: calendarMonthGridDateTopAnchor,
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        '${date.day}',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodyMedium
-                                            ?.copyWith(
-                                              color: dateColor,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                      ),
-                                      if (isToday)
-                                        Padding(
-                                          padding: const EdgeInsets.only(
-                                            left: 1,
-                                          ),
-                                          child: Icon(
-                                            Icons.circle,
-                                            key: ValueKey(
-                                              'calendar-day-today-dot-${_key(date)}',
-                                            ),
-                                            size: 4,
-                                            color: Theme.of(
-                                              context,
-                                            ).colorScheme.secondary,
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                                const Spacer(),
-                                SizedBox(
-                                  height: calendarMonthGridMetadataHeight,
-                                  child: schedules.isEmpty
-                                      ? null
-                                      : Center(
-                                          child: Text(
-                                            '${scheduleCount == 0 ? '–' : scheduleCount}│${reminderCount == 0 ? '–' : reminderCount}',
-                                            style: Theme.of(
-                                              context,
-                                            ).textTheme.labelSmall,
-                                          ),
-                                        ),
-                                ),
-                                const SizedBox(
-                                  height: calendarMonthGridMetadataBottomInset,
-                                ),
-                              ],
-                            ),
+                      return ActionableFeedbackRegion(
+                        role: ActionableFeedbackRole.silent,
+                        child: MonthlyCommandDay(
+                          cellKey: ValueKey('calendar-day-${_key(date)}'),
+                          todayKey: ValueKey(
+                            'calendar-day-today-dot-${_key(date)}',
                           ),
-                        ).actionableFeedback(role: ActionableFeedbackRole.silent),
+                          date: date,
+                          selected: isSelected,
+                          today: isToday,
+                          holiday: holidayMatch == JapaneseHolidayMatch.holiday,
+                          scheduleCount: scheduleCount,
+                          reminderCount: reminderCount,
+                          onTap: () => widget.onSelect(date),
+                        ),
                       );
                     },
                   ),

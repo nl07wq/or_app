@@ -14,6 +14,21 @@ class FoodNutritionFormatter {
         : decimal.toStringAsFixed(1);
   }
 
+  /// Display formatting only. Input fields retain their existing precision.
+  static String nutrient(num? value, {required bool energy}) {
+    if (value == null) return '—';
+    final raw = energy ? value.round().toString() : value.toStringAsFixed(1);
+    final normalized = raw == '-0.0' ? '0.0' : raw;
+    final parts = normalized.split('.');
+    final sign = parts.first.startsWith('-') ? '-' : '';
+    final digits = sign.isEmpty ? parts.first : parts.first.substring(1);
+    final grouped = digits.replaceAllMapped(
+      RegExp(r'\B(?=(\d{3})+(?!\d))'),
+      (m) => ',',
+    );
+    return '$sign$grouped${parts.length > 1 ? '.${parts[1]}' : ''}';
+  }
+
   static String amount(num value) {
     final decimal = value.toDouble();
     return decimal == decimal.roundToDouble()
@@ -62,8 +77,8 @@ class FoodNutritionFormatter {
   };
 
   static String _nutritionValue(num? value, String unit) =>
-      value == null ? '—' : '${displayNumber(value)} $unit';
+      value == null ? '—' : '${nutrient(value, energy: unit == 'kcal')} $unit';
 
   static String _compactNutritionValue(num? value, String unit) =>
-      value == null ? '—' : '${displayNumber(value)}$unit';
+      value == null ? '—' : '${nutrient(value, energy: unit == 'kcal')}$unit';
 }

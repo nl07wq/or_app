@@ -180,19 +180,14 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('DAILY NUTRITION ANALYSIS'), findsWidgets);
-    expect(find.text('DAILY SUMMARY'), findsOneWidget);
+    expect(find.textContaining('DAILY ENERGY'), findsOneWidget);
+    expect(find.text('NUTRIENT MONITOR'), findsOneWidget);
     await tester.drag(find.byType(ListView).last, const Offset(0, -500));
     await tester.pumpAndSettle();
-    expect(find.text('MEAL SHARE'), findsOneWidget);
-    expect(find.text('MEAL CONTRIBUTION'), findsOneWidget);
-    expect(find.text('HIGHEST MEAL'), findsOneWidget);
-    expect(find.text('HIGHEST CALORIE MEAL'), findsNothing);
-    expect(find.byKey(const ValueKey('highest-meal-calorie')), findsOneWidget);
-    expect(find.byKey(const ValueKey('highest-meal-protein')), findsOneWidget);
-    expect(find.byKey(const ValueKey('highest-meal-fat')), findsOneWidget);
-    expect(find.byKey(const ValueKey('highest-meal-carb')), findsOneWidget);
-    expect(find.text('CARBOHYDRATE'), findsWidgets);
+    expect(find.text('MEAL DISTRIBUTION'), findsOneWidget);
+    await tester.drag(find.byType(ListView).last, const Offset(0, -500));
+    await tester.pumpAndSettle();
+    expect(find.text('ADJUSTMENT / REVIEW'), findsOneWidget);
   });
 
   testWidgets('measured food shows amount and calculated nutrition', (

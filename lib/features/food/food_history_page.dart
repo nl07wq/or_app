@@ -214,14 +214,15 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
         : null;
     final water = record.waterMl;
     String number(double? value) => value == null ? '—' : value.toString();
-    String aggregate(FoodNutritionValueAggregate value) =>
-        value.knownItemCount == 0 ? '—' : number(value.knownTotal);
     final n = record.nutritionAggregate;
-    String aggregateLabel(FoodNutritionValueAggregate value) =>
-        '${aggregate(value)}${value.completeness == FoodNutritionCompleteness.partial ? ' (一部)' : ''}';
+    String aggregateLabel(
+      FoodNutritionValueAggregate value, {
+      bool energy = false,
+    }) =>
+        '${FoodNutritionFormatter.nutrient(value.knownItemCount == 0 ? null : value.knownTotal, energy: energy)}${value.completeness == FoodNutritionCompleteness.partial ? ' (一部)' : ''}';
     final summary = water != null
         ? '${number(water)} ml'
-        : '${aggregateLabel(n.calories)} kcal · P ${aggregateLabel(n.protein)} · F ${aggregateLabel(n.fat)} · C ${aggregateLabel(n.carbohydrate)}';
+        : '${aggregateLabel(n.calories, energy: true)} kcal · P ${aggregateLabel(n.protein)} · F ${aggregateLabel(n.fat)} · C ${aggregateLabel(n.carbohydrate)}';
     final readOnly = appInitializationController.value.isReadOnly;
     return Container(
       key: ValueKey(id),
@@ -716,10 +717,10 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
                             : item.name,
                       ),
                       subtitle: MixedScriptText(
-                        "${FoodNutritionFormatter.calories(item.totalCalories)} kcal"
-                        "  P ${FoodNutritionFormatter.macro(item.totalProtein)}"
-                        "  F ${FoodNutritionFormatter.macro(item.totalFat)}"
-                        "  C ${FoodNutritionFormatter.macro(item.totalCarbohydrate)}",
+                        "${FoodNutritionFormatter.nutrient(item.totalCalories, energy: true)} kcal"
+                        "  P ${FoodNutritionFormatter.nutrient(item.totalProtein, energy: false)}"
+                        "  F ${FoodNutritionFormatter.nutrient(item.totalFat, energy: false)}"
+                        "  C ${FoodNutritionFormatter.nutrient(item.totalCarbohydrate, energy: false)}",
                       ),
                     ),
                     _catalogAction(
