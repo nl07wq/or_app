@@ -502,7 +502,7 @@ class _CoffeeStagePainter extends CustomPainter {
           color: color,
           fontSize: size,
           fontWeight: bold ? FontWeight.bold : FontWeight.normal,
-          fontFamily: mono ? 'monospace' : null,
+          fontFamily: 'MPlus1Code',
         ),
       ),
       textDirection: TextDirection.ltr,
