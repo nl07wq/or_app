@@ -150,14 +150,35 @@ class MonthlyCommandSurface extends StatelessWidget {
         onSurfaceVariant: MonthlyCommandDay.muted,
         outline: MonthlyCommandDay.outline,
       ),
-      textTheme: Theme.of(context).textTheme.apply(
-        bodyColor: MonthlyCommandDay.ink,
-        displayColor: MonthlyCommandDay.ink,
-      ),
+      textTheme: monthlyCommandInkTextTheme(Theme.of(context).textTheme),
     ),
     child: Padding(
       padding: margin,
       child: ColoredBox(color: const Color(0xffd8dfcb), child: child),
     ),
+  );
+}
+
+/// The dark app theme supplies explicit white text colors. Override every
+/// inherited style on the light calendar surface, including labels and dates.
+TextTheme monthlyCommandInkTextTheme(TextTheme source) {
+  TextStyle? ink(TextStyle? style) =>
+      style?.copyWith(color: MonthlyCommandDay.ink);
+  return source.copyWith(
+    displayLarge: ink(source.displayLarge),
+    displayMedium: ink(source.displayMedium),
+    displaySmall: ink(source.displaySmall),
+    headlineLarge: ink(source.headlineLarge),
+    headlineMedium: ink(source.headlineMedium),
+    headlineSmall: ink(source.headlineSmall),
+    titleLarge: ink(source.titleLarge),
+    titleMedium: ink(source.titleMedium),
+    titleSmall: ink(source.titleSmall),
+    bodyLarge: ink(source.bodyLarge),
+    bodyMedium: ink(source.bodyMedium),
+    bodySmall: ink(source.bodySmall),
+    labelLarge: ink(source.labelLarge),
+    labelMedium: ink(source.labelMedium),
+    labelSmall: ink(source.labelSmall),
   );
 }
