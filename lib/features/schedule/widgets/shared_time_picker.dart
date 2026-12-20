@@ -359,7 +359,7 @@ class _OperationOrbitalTimePickerDialogState
                   : const Color(0xff7dddf3),
               fontSize: 15,
               letterSpacing: 1.4,
-              fontFamily: 'IBMPlexMono',
+              fontFamily: 'ShareTechMono',
             ),
           ),
           const Spacer(),
@@ -465,7 +465,7 @@ class _OperationOrbitalTimePickerDialogState
                 : const Color(0xff74def4),
             fontSize: 12,
             letterSpacing: 1.2,
-            fontFamily: 'IBMPlexMono',
+            fontFamily: 'ShareTechMono',
           ),
         ),
       ),
@@ -637,7 +637,7 @@ class _ReadoutModule extends StatelessWidget {
                   : const Color(0xffe2f8ff),
               fontSize: 40,
               height: 1,
-              fontFamily: 'IBMPlexMono',
+              fontFamily: 'ShareTechMono',
             ),
           ),
         ),
@@ -707,7 +707,7 @@ class _PeriodCell extends StatelessWidget {
                           : const Color(0xff88a9b7)),
                 fontSize: 11,
                 letterSpacing: .5,
-                fontFamily: 'IBMPlexMono',
+                fontFamily: 'ShareTechMono',
               ),
             ),
             const SizedBox(height: 3),
@@ -750,7 +750,7 @@ class _NumericInput extends StatelessWidget {
         color: classicTerminal
             ? Theme.of(context).colorScheme.onSurface
             : const Color(0xffe2f8ff),
-        fontFamily: 'IBMPlexMono',
+        fontFamily: 'ShareTechMono',
       ),
       decoration: InputDecoration(
         labelText: label,
@@ -982,7 +982,7 @@ class _OrbitalClockPainter extends CustomPainter {
                 ? (classicTerminal ? strong : const Color(0xffe8fdff))
                 : (classicTerminal ? primary : const Color(0xff9cdced)),
             fontSize: (mode == _OrbitalMode.hour ? 13 : 10.5) * scale,
-            fontFamily: 'IBMPlexMono',
+            fontFamily: 'ShareTechMono',
           ),
         ),
         textDirection: TextDirection.ltr,
