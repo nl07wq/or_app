@@ -539,12 +539,14 @@ bool baseCampFacilityOutlineContains(
   Offset normalizedPosition,
 ) => (Path()..addPolygon(normalizedOutline, true)).contains(normalizedPosition);
 
-/// Artwork identity can differ from the calibrated placement slot identity.
+/// The placement slot identifies the facility and its label. The artwork
+/// asset may be remapped independently and must not redirect a tap.
 BaseCampFacility baseCampFacilityForObject(BaseCampMapObject object) =>
     baseCampFacilities.firstWhere(
-      (facility) => facility.id == object.assetId,
-      orElse: () =>
-          baseCampFacilities.firstWhere((facility) => facility.id == object.id),
+      (facility) => facility.id == object.id,
+      orElse: () => baseCampFacilities.firstWhere(
+        (facility) => facility.id == object.assetId,
+      ),
     );
 
 String? baseCampFacilityObjectIdForSelection(
@@ -552,14 +554,10 @@ String? baseCampFacilityObjectIdForSelection(
   BaseCampMapConfiguration configuration,
 ) {
   for (final object in configuration.objects.values) {
-    if (object.visible && object.assetId == facilityId) return object.id;
+    if (object.visible && object.id == facilityId) return object.id;
   }
   for (final object in configuration.objects.values) {
-    if (object.visible &&
-        object.id == facilityId &&
-        !baseCampFacilities.any((facility) => facility.id == object.assetId)) {
-      return object.id;
-    }
+    if (object.visible && object.assetId == facilityId) return object.id;
   }
   return null;
 }
