@@ -16,21 +16,20 @@ class DailyMealV2Editor {
 
   /// The existing Food Entry form requires an explicit value for each P/F/C
   /// field. Never turn a formally unavailable snapshot into a numeric zero.
-  static bool canEdit(DailyMealV2 meal) =>
-      meal.mealType != DailyMealTypeV2.water &&
-      meal.items.every(
-        (item) =>
-            item.nutritionPerBase.calories != null &&
-            item.nutritionPerBase.protein != null &&
-            item.nutritionPerBase.fat != null &&
-            item.nutritionPerBase.carbohydrate != null,
-      );
+  static bool canEdit(DailyMealV2 meal) => meal.items.every(
+    (item) =>
+        item.nutritionPerBase.calories != null &&
+        item.nutritionPerBase.protein != null &&
+        item.nutritionPerBase.fat != null &&
+        item.nutritionPerBase.carbohydrate != null,
+  );
 
   static MealData mealData(DailyMealV2 meal) => MealData(
     id: meal.mealId,
     date: meal.localDate,
     mealType: _mealTypeLabel(meal.mealType),
     memo: meal.memo ?? '',
+    waterMl: meal.waterMl,
     items: [for (final item in meal.items) _foodItem(item)],
   );
 
@@ -71,8 +70,18 @@ class DailyMealV2Editor {
     required DateTime timestamp,
     FoodMealIdGenerator? idGenerator,
   }) {
-    if (data.isWaterEntry || original.mealType == DailyMealTypeV2.water) {
-      throw ArgumentError('Water records are not Meal editor records.');
+    if (data.isWaterEntry) {
+      return DailyMealV2(
+        mealId: original.mealId,
+        recordVersion: original.recordVersion,
+        localDate: data.date,
+        mealType: DailyMealTypeV2.water,
+        items: const [],
+        waterMl: data.waterMl,
+        memo: data.memo.trim().isEmpty ? null : data.memo.trim(),
+        createdAt: original.createdAt,
+        updatedAt: timestamp.toUtc(),
+      );
     }
     if (data.items.length != sources.quantityUnits.length) {
       throw ArgumentError('FOOD editor sources must match Meal items.');
@@ -87,6 +96,28 @@ class DailyMealV2Editor {
         throw ArgumentError('FOOD item references are mutually exclusive.');
       }
       final existingId = sources.mealItemIds[index];
+      final previous = original.items
+          .where((item) => item.mealItemId == existingId)
+          .firstOrNull;
+      if (previous != null &&
+          previous.nutritionPerBase.calories != null &&
+          previous.nutritionPerBase.protein != null &&
+          previous.nutritionPerBase.fat != null &&
+          previous.nutritionPerBase.carbohydrate != null &&
+          _foodItem(previous).toJson().toString() ==
+              entry.toJson().toString() &&
+          previous.quantity.unit == sources.quantityUnits[index] &&
+          previous.usageSetAmount == sources.usageSetAmounts[index] &&
+          previous.usageSetQuantity == sources.usageSetQuantities[index] &&
+          previous.quantitySemantics == sources.quantitySemantics[index]) {
+        items.add(
+          DailyMealItemSnapshot.fromJson({
+            ...previous.toJson(),
+            'sortOrder': index,
+          }),
+        );
+        continue;
+      }
       final consumed = NutritionSnapshot(
         calories: entry.totalCalories,
         protein: entry.totalProtein,
@@ -135,7 +166,7 @@ class DailyMealV2Editor {
     }
     return DailyMealV2(
       mealId: original.mealId,
-      localDate: original.localDate,
+      localDate: data.date,
       mealType: DailyMealTypeV2.values.byName(
         MealType.fromLabel(data.mealType).name,
       ),

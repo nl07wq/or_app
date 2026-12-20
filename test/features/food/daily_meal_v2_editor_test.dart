@@ -122,29 +122,71 @@ void main() {
     expect(updated.items.single.recipeReferenceId, isNull);
   });
 
-  test('incomplete formal nutrition stays unavailable to the numeric editor', () {
-    final incomplete = DailyMealV2(
-      mealId: '44444444-4444-4444-8444-444444444444',
-      localDate: original.localDate,
-      mealType: DailyMealTypeV2.lunch,
-      items: [
-        DailyMealItemSnapshot(
-          mealItemId: '55555555-5555-4555-8555-555555555555',
-          nameSnapshot: 'Unknown',
-          quantity: FoodQuantityDefinition(value: 1, unit: FoodQuantityUnit.serving),
-          nutritionPerBase: NutritionSnapshot(),
-          nutritionConsumed: NutritionSnapshot(),
-          provenanceSnapshot: FoodDataProvenance(
-            sourceType: FoodProvenanceSourceType.userInput,
-            capturedAt: timestamp,
+  test(
+    'incomplete formal nutrition stays unavailable to the numeric editor',
+    () {
+      final incomplete = DailyMealV2(
+        mealId: '44444444-4444-4444-8444-444444444444',
+        localDate: original.localDate,
+        mealType: DailyMealTypeV2.lunch,
+        items: [
+          DailyMealItemSnapshot(
+            mealItemId: '55555555-5555-4555-8555-555555555555',
+            nameSnapshot: 'Unknown',
+            quantity: FoodQuantityDefinition(
+              value: 1,
+              unit: FoodQuantityUnit.serving,
+            ),
+            nutritionPerBase: NutritionSnapshot(),
+            nutritionConsumed: NutritionSnapshot(),
+            provenanceSnapshot: FoodDataProvenance(
+              sourceType: FoodProvenanceSourceType.userInput,
+              capturedAt: timestamp,
+            ),
+            nutritionStatusSnapshot: NutritionStatus.unknown,
+            sortOrder: 0,
           ),
-          nutritionStatusSnapshot: NutritionStatus.unknown,
-          sortOrder: 0,
+        ],
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      );
+      expect(DailyMealV2Editor.canEdit(incomplete), isFalse);
+    },
+  );
+
+  test(
+    'water edits retain identity and accept a different date and volume',
+    () {
+      final water = DailyMealV2(
+        mealId: original.mealId,
+        localDate: original.localDate,
+        mealType: DailyMealTypeV2.water,
+        items: const [],
+        waterMl: 123.5,
+        memo: 'water',
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      );
+      expect(DailyMealV2Editor.canEdit(water), isTrue);
+      expect(DailyMealV2Editor.mealData(water).waterMl, 123.5);
+      final updated = DailyMealV2Editor.update(
+        original: water,
+        data: const MealData(
+          id: 'unused',
+          date: '2026-09-06',
+          mealType: 'Water',
+          items: [],
+          memo: 'changed',
+          waterMl: 250.5,
         ),
-      ],
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    );
-    expect(DailyMealV2Editor.canEdit(incomplete), isFalse);
-  });
+        sources: DailyMealV2Editor.sources(water),
+        timestamp: timestamp,
+      );
+      expect(updated.mealId, water.mealId);
+      expect(updated.createdAt, water.createdAt);
+      expect(updated.localDate, '2026-09-06');
+      expect(updated.waterMl, 250.5);
+      expect(updated.items, isEmpty);
+    },
+  );
 }

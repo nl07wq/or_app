@@ -10,7 +10,6 @@ import '../../core/models/meal_data.dart';
 import '../../core/navigation/app_routes.dart';
 import '../../core/services/daily_log_mutation_guard.dart';
 import '../../core/widgets/confirmed_log_message.dart';
-import '../../core/widgets/global_touch_ripple.dart';
 
 import 'services/food_submit_service.dart';
 import 'services/daily_meal_v2_editor.dart';
@@ -20,6 +19,33 @@ import 'widgets/food_input_form.dart';
 import 'widgets/food_saved_floating_hud.dart';
 import 'widgets/food_vfd_back_button.dart';
 import 'widgets/food_feature_chrome.dart';
+import '../themes/base_camp/base_camp_presentation.dart';
+import 'widgets/food_supply_v13.dart';
+
+PreferredSizeWidget _entryBar(BuildContext context) =>
+    foodSupplyAppBar(
+      context,
+      title: 'FOOD ENTRY',
+      subtitle: 'FIELD SUPPLY / 01',
+    ) ??
+    foodFeatureAppBar(
+      title: 'FOOD ENTRY',
+      leading: Navigator.canPop(context)
+          ? (PresentationCapabilities.staticAppBarOf(context)
+                ? const ClassicBackButton()
+                : const FoodVfdBackButton())
+          : null,
+      saveFeedback: true,
+    );
+
+Widget _entryEditor(BuildContext context, Widget form) => FoodFeatureScaffold(
+  supply: true,
+  appBar: _entryBar(context),
+  body: Padding(
+    padding: EdgeInsets.all(BaseCampPresentation.isActive(context) ? 12 : 16),
+    child: SingleChildScrollView(child: form),
+  ),
+);
 
 class FoodEditPage extends StatelessWidget {
   final MealData meal;
@@ -28,12 +54,13 @@ class FoodEditPage extends StatelessWidget {
   const FoodEditPage({
     super.key,
     required this.meal,
-    this.returnAfterSave = false,
+    this.returnAfterSave = true,
   });
 
   Future<bool> _update(BuildContext context, MealData data) async {
     final save = BaseCampSaveOperation.begin(context, BaseCampSaveModule.food);
     try {
+      await DailyLogMutationGuard.assertDateMutable(DateTime.parse(meal.date));
       await FoodSubmitService.update(data, onVerifying: save?.verifying);
     } on ConfirmedDailyLogException catch (error) {
       save?.fail();
@@ -73,24 +100,11 @@ class FoodEditPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return FoodFeatureScaffold(
-      appBar: foodFeatureAppBar(
-        title: 'EDIT FOOD',
-        saveFeedback: true,
-        leading: Navigator.canPop(context)
-            ? (PresentationCapabilities.staticAppBarOf(context)
-                  ? const ClassicBackButton()
-                  : const FoodVfdBackButton())
-            : null,
-      ),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: SingleChildScrollView(
-          child: FoodInputForm(
-            initialMeal: meal,
-            onSave: (data) => _update(context, data),
-          ),
-        ),
+    return _entryEditor(
+      context,
+      FoodInputForm(
+        initialMeal: meal,
+        onSave: (data) => _update(context, data),
       ),
     );
   }
@@ -108,6 +122,9 @@ class DailyMealV2EditPage extends StatelessWidget {
   ) async {
     final save = BaseCampSaveOperation.begin(context, BaseCampSaveModule.food);
     try {
+      await DailyLogMutationGuard.assertDateMutable(
+        DateTime.parse(meal.localDate),
+      );
       final updated = DailyMealV2Editor.update(
         original: meal,
         data: data,
@@ -145,22 +162,13 @@ class DailyMealV2EditPage extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => FoodFeatureScaffold(
-    appBar: foodFeatureAppBar(
-      leading: const ActionableBackButton(),
-      title: 'EDIT MEAL',
-      saveFeedback: true,
-    ),
-    body: Padding(
-      padding: const EdgeInsets.all(16),
-      child: SingleChildScrollView(
-        child: FoodInputForm(
-          initialMeal: DailyMealV2Editor.mealData(meal),
-          initialSources: DailyMealV2Editor.sources(meal),
-          onSave: (_) async => false,
-          onSaveWithSources: (data, sources) => _update(context, data, sources),
-        ),
-      ),
+  Widget build(BuildContext context) => _entryEditor(
+    context,
+    FoodInputForm(
+      initialMeal: DailyMealV2Editor.mealData(meal),
+      initialSources: DailyMealV2Editor.sources(meal),
+      onSave: (data) => _update(context, data, DailyMealV2Editor.sources(meal)),
+      onSaveWithSources: (data, sources) => _update(context, data, sources),
     ),
   );
 }

@@ -13,6 +13,8 @@ import 'meal_analysis_page.dart';
 import 'services/food_submit_service.dart';
 import 'services/food_history_catalog_registration_store.dart';
 import 'services/daily_meal_v2_editor.dart';
+import '../../core/models/meal_type.dart';
+import 'widgets/food_meal_type_icon.dart';
 
 import '../../core/models/meal_data.dart';
 import '../../core/models/food_item.dart';
@@ -98,84 +100,6 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
     }
   }
 
-  Future<void> _editWater(DailyMealV2 meal) async {
-    final controller = TextEditingController(text: meal.waterMl.toString());
-    var saving = false;
-    String? error;
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, update) => PopScope(
-          canPop: !saving,
-          child: AlertDialog(
-            title: const Text('水分記録を編集'),
-            content: TextField(
-              controller: controller,
-              enabled: !saving,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              decoration: InputDecoration(
-                labelText: '水分量 (ml)',
-                errorText: error,
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: saving ? null : () => Navigator.pop(context),
-                child: const Text('キャンセル'),
-              ),
-              TextButton(
-                onPressed: saving
-                    ? null
-                    : () async {
-                        final amount = double.tryParse(controller.text.trim());
-                        if (amount == null || !amount.isFinite || amount <= 0) {
-                          update(() => error = '正の水分量を入力してください。');
-                          return;
-                        }
-                        update(() {
-                          saving = true;
-                          error = null;
-                        });
-                        try {
-                          await FoodSubmitService.updateV2(
-                            DailyMealV2(
-                              mealId: meal.mealId,
-                              recordVersion: meal.recordVersion,
-                              localDate: meal.localDate,
-                              mealType: meal.mealType,
-                              items: meal.items,
-                              memo: meal.memo,
-                              waterMl: amount,
-                              createdAt: meal.createdAt,
-                              updatedAt: DateTime.now().toUtc(),
-                            ),
-                          );
-                          if (dialogContext.mounted) {
-                            Navigator.pop(dialogContext);
-                          }
-                        } catch (e) {
-                          if (context.mounted) {
-                            update(() {
-                              saving = false;
-                              error = e.toString();
-                            });
-                          }
-                        }
-                      },
-                child: const Text('保存'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    controller.dispose();
-    if (mounted) await _loadRecords();
-  }
-
   Future<void> _selectDate() async {
     final current = _selectedDate;
     if (current == null) return;
@@ -246,14 +170,22 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
               padding: const EdgeInsets.all(10),
               child: Row(
                 children: [
-                  Icon(
-                    water != null
-                        ? Icons.water_drop_outlined
-                        : Icons.restaurant_outlined,
-                    color: water != null
-                        ? const Color(0xff78918b)
-                        : supplyActive,
-                  ),
+                  if (water != null)
+                    const Icon(
+                      Icons.water_drop_outlined,
+                      color: Color(0xff78918b),
+                    )
+                  else
+                    FoodMealTypeIcon(
+                      type: MealType.fromLabel(switch (record.mealType) {
+                        'breakfast' => MealType.breakfast.label,
+                        'lunch' => MealType.lunch.label,
+                        'dinner' => MealType.dinner.label,
+                        'snack' => MealType.snack.label,
+                        'training' => MealType.training.label,
+                        _ => record.mealType,
+                      }),
+                    ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
@@ -400,14 +332,9 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
                             readOnly ||
                                 (legacy == null &&
                                     (v2 == null ||
-                                        (water == null &&
-                                            !DailyMealV2Editor.canEdit(v2))))
+                                        !DailyMealV2Editor.canEdit(v2)))
                             ? null
                             : () async {
-                                if (v2 != null && water != null) {
-                                  await _editWater(v2);
-                                  return;
-                                }
                                 final updated = await Navigator.push<bool>(
                                   context,
                                   MaterialPageRoute(
@@ -462,7 +389,9 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
           icon: const Icon(Icons.calendar_month_outlined),
           label: Text(_selectedDate ?? '対象日'),
         ),
-        if (!_isLoading && _loadError == null && records.isNotEmpty &&
+        if (!_isLoading &&
+            _loadError == null &&
+            records.isNotEmpty &&
             _selectedDate != null)
           Padding(
             padding: const EdgeInsets.only(top: 8),

@@ -77,7 +77,7 @@ class _FoodEntryPageState extends State<FoodEntryPage> {
   }
 
   Future<bool> save(MealData data) async {
-    final localDate = _localDate;
+    final localDate = _localDate == null ? null : data.date;
     if (localDate == null) return false;
     final save = BaseCampSaveOperation.begin(context, BaseCampSaveModule.food);
     try {
@@ -119,7 +119,7 @@ class _FoodEntryPageState extends State<FoodEntryPage> {
     List<FoodRecipeDefinition?> recipeSources,
     List<FoodQuantityUnit> quantityUnits,
   ) async {
-    final localDate = _localDate;
+    final localDate = _localDate == null ? null : data.date;
     if (localDate == null || catalogSources.length != data.items.length) {
       return false;
     }
@@ -159,7 +159,7 @@ class _FoodEntryPageState extends State<FoodEntryPage> {
   }
 
   Future<bool> saveWithSources(MealData data, FoodEntrySources sources) async {
-    final localDate = _localDate;
+    final localDate = _localDate == null ? null : data.date;
     if (localDate == null ||
         sources.catalogSources.length != data.items.length) {
       return false;
@@ -253,6 +253,7 @@ class _FoodEntryPageState extends State<FoodEntryPage> {
                   child: Column(
                     children: [
                       FoodInputForm(
+                        initialDate: _localDate,
                         onSave: save,
                         onSaveWithCatalog: saveWithCatalog,
                         onSaveWithSources: saveWithSources,

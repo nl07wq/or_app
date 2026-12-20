@@ -26,6 +26,7 @@ import '../food_catalog_page.dart';
 import '../../repositories/app_repository_container.dart';
 import '../../themes/base_camp/widgets/base_camp_operation_panel.dart';
 import '../services/food_input_capture_gateway.dart';
+import 'food_meal_type_icon.dart';
 import '../services/food_nutrition_recalculation.dart';
 import '../services/food_recipe_nutrition.dart';
 import '../services/food_meal_master_expander.dart';
@@ -51,6 +52,7 @@ class FoodInputForm extends StatefulWidget {
   final Future<bool> Function(MealData data, FoodEntrySources sources)?
   onSaveWithSources;
   final MealData? initialMeal;
+  final String? initialDate;
   final FoodEntrySources? initialSources;
   final FoodInputCaptureGateway? captureGateway;
   final ScrollController? scrollController;
@@ -61,6 +63,7 @@ class FoodInputForm extends StatefulWidget {
     this.onSaveWithCatalog,
     this.onSaveWithSources,
     this.initialMeal,
+    this.initialDate,
     this.initialSources,
     this.captureGateway,
     this.scrollController,
@@ -75,16 +78,24 @@ enum _FoodEntryInputMode { manual, databaseFood, databaseRecipe, databaseMeal }
 enum _RecipeAdjustmentMode { recipeQuantity, ingredientAdjust }
 
 class _SelectorOption extends StatelessWidget {
-  const _SelectorOption({required this.icon, required this.label});
+  const _SelectorOption({
+    required this.icon,
+    required this.label,
+    this.mealType,
+  });
 
   final IconData icon;
   final String label;
+  final MealType? mealType;
 
   @override
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      Icon(icon, size: 16, color: Theme.of(context).colorScheme.primary),
+      if (mealType != null)
+        FoodMealTypeIcon(type: mealType!, size: 24)
+      else
+        Icon(icon, size: 16, color: Theme.of(context).colorScheme.primary),
       const SizedBox(width: 6),
       Text(label, style: const TextStyle(fontSize: 14)),
     ],
@@ -200,6 +211,7 @@ class _FoodInputFormState extends State<FoodInputForm> {
   double? _rawFat;
   double? _rawCarbohydrate;
   bool _isSaving = false;
+  DateTime? _editDate;
   bool _capturingNutrition = false;
   bool _capturingBarcode = false;
   bool _basisLinkedToPackage = true;
@@ -231,6 +243,9 @@ class _FoodInputFormState extends State<FoodInputForm> {
     _setDefaultMeasurementInputs();
 
     final meal = widget.initialMeal;
+    _editDate =
+        DateTime.tryParse(meal?.date ?? widget.initialDate ?? '') ??
+        DateTime.now();
 
     if (meal == null) {
       return;
@@ -243,7 +258,7 @@ class _FoodInputFormState extends State<FoodInputForm> {
 
     memoController.text = meal.memo;
     isWaterEntry = meal.isWaterEntry;
-    waterVolumeController.text = meal.waterMl?.toStringAsFixed(0) ?? '';
+    waterVolumeController.text = meal.waterMl?.toString() ?? '';
 
     items.addAll(meal.items);
     final sources = widget.initialSources;
@@ -1800,6 +1815,9 @@ class _FoodInputFormState extends State<FoodInputForm> {
           widget.initialMeal?.id ??
           DateTime.now().microsecondsSinceEpoch.toString(),
       date:
+          (_editDate == null
+              ? null
+              : '${_editDate!.year.toString().padLeft(4, '0')}-${_editDate!.month.toString().padLeft(2, '0')}-${_editDate!.day.toString().padLeft(2, '0')}') ??
           widget.initialMeal?.date ??
           DateTime.now().toIso8601String().split('T').first,
       mealType: isWaterEntry ? 'Water' : mealType.label,
@@ -1866,7 +1884,19 @@ class _FoodInputFormState extends State<FoodInputForm> {
         usageSetQuantities: usageSetQuantities,
         quantitySemantics: quantitySemantics,
       );
-      saved = isWaterEntry
+      saved =
+          isWaterEntry &&
+              widget.initialSources != null &&
+              widget.onSaveWithSources != null
+          ? await widget.onSaveWithSources!(
+              meal,
+              FoodEntrySources(
+                catalogSources: const [],
+                recipeSources: const [],
+                quantityUnits: const [],
+              ),
+            )
+          : isWaterEntry
           ? await widget.onSave(meal)
           : widget.onSaveWithSources != null
           ? await widget.onSaveWithSources!(meal, entrySources)
@@ -1994,14 +2024,18 @@ class _FoodInputFormState extends State<FoodInputForm> {
                 child: _SelectorOption(
                   icon: _mealTypeIcon(type),
                   label: type.label,
+                  mealType: type,
                 ),
               ),
             )
             .toList(growable: false),
         selectedItemBuilder: (_) => MealType.values
             .map(
-              (type) =>
-                  _SelectorOption(icon: _mealTypeIcon(type), label: type.label),
+              (type) => _SelectorOption(
+                icon: _mealTypeIcon(type),
+                label: type.label,
+                mealType: type,
+              ),
             )
             .toList(growable: false),
         isDense: true,
@@ -3228,7 +3262,7 @@ class _FoodInputFormState extends State<FoodInputForm> {
         if (!supply) ...[
           SectionHeader(
             icon: Icons.restaurant,
-            title: widget.initialMeal == null ? 'FOOD ENTRY' : 'EDIT MEAL',
+            title: 'FOOD ENTRY',
           ),
           AppSpacing.gapSM,
 
@@ -3237,6 +3271,28 @@ class _FoodInputFormState extends State<FoodInputForm> {
           AppSpacing.gapXL,
         ],
 
+        if (_editDate != null) ...[
+          OutlinedButton.icon(
+            onPressed: _isSaving
+                ? null
+                : () async {
+                    final picked = await showDatePicker(
+                      context: context,
+                      initialDate: _editDate!,
+                      firstDate: DateTime(1900),
+                      lastDate: DateTime(2100),
+                    );
+                    if (picked != null && mounted) {
+                      setState(() => _editDate = picked);
+                    }
+                  },
+            icon: const Icon(Icons.calendar_month_outlined),
+            label: Text(
+              '${_editDate!.year}-${_editDate!.month.toString().padLeft(2, '0')}-${_editDate!.day.toString().padLeft(2, '0')}',
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
         _entryAndMealTypeControls(),
 
         if (supply) const SizedBox(height: 10) else AppSpacing.gapXL,
@@ -3273,6 +3329,12 @@ class _FoodInputFormState extends State<FoodInputForm> {
             keyboardType: TextInputType.number,
           ),
 
+          AppSpacing.gapMD,
+          OperationTextField(
+            controller: memoController,
+            label: 'Meal Memo',
+            maxLines: 3,
+          ),
           AppSpacing.gapXL,
 
           OperationButton(
