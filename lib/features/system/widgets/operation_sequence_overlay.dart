@@ -190,7 +190,7 @@ class _OperationSequenceOverlayState extends State<OperationSequenceOverlay> {
                     'PROCESSING',
                     style: TextStyle(
                       color: Color(0xffd8fbff),
-                      fontFamily: 'IBMPlexMono',
+                      fontFamily: 'ShareTechMono',
                       fontSize: 12,
                       letterSpacing: 1.2,
                     ),
