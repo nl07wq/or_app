@@ -357,6 +357,39 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
                   Wrap(
                     spacing: 8,
                     children: [
+                      if (water == null)
+                        OutlinedButton.icon(
+                          key: ValueKey(
+                            'base-camp-meal-analysis-${id.recordId}',
+                          ),
+                          onPressed: () => _openAnalysis(
+                            record: record,
+                            canEdit:
+                                !readOnly &&
+                                (legacy != null ||
+                                    (v2 != null &&
+                                        DailyMealV2Editor.canEdit(v2))),
+                            onEdit: (context) async {
+                              final updated = await Navigator.push<bool>(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => legacy != null
+                                      ? FoodEditPage(
+                                          meal: legacy,
+                                          returnAfterSave: true,
+                                        )
+                                      : DailyMealV2EditPage(meal: v2!),
+                                ),
+                              );
+                              return updated == true;
+                            },
+                            onDelete: (context) => legacy != null
+                                ? _deleteRecord(legacy)
+                                : _deleteV2Record(v2!),
+                          ),
+                          icon: const Icon(Icons.insights_outlined),
+                          label: const Text('MEAL ANALYSIS'),
+                        ),
                       OutlinedButton.icon(
                         onPressed:
                             readOnly ||
@@ -418,6 +451,17 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
           icon: const Icon(Icons.calendar_month_outlined),
           label: Text(_selectedDate ?? '対象日'),
         ),
+        if (!_isLoading && _loadError == null && records.isNotEmpty &&
+            _selectedDate != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: OutlinedButton.icon(
+              key: const ValueKey('base-camp-daily-nutrition-analysis'),
+              onPressed: () => _openDailyNutritionAnalysis(_selectedDate!),
+              icon: const Icon(Icons.insights_outlined),
+              label: const Text('NUTRITION ANALYSIS'),
+            ),
+          ),
         const SizedBox(height: 12),
         Expanded(
           child: _isLoading
