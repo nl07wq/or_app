@@ -362,6 +362,11 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
                           key: ValueKey(
                             'base-camp-meal-analysis-${id.recordId}',
                           ),
+                          style: OutlinedButton.styleFrom(
+                            backgroundColor: supplyActive,
+                            foregroundColor: supplyLight,
+                            side: const BorderSide(color: supplyActive),
+                          ),
                           onPressed: () => _openAnalysis(
                             record: record,
                             canEdit:
@@ -448,6 +453,12 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
       children: [
         OutlinedButton.icon(
           onPressed: _selectDate,
+          style: OutlinedButton.styleFrom(
+            backgroundColor: supplyHeader,
+            foregroundColor: supplyLight,
+            side: const BorderSide(color: supplyHeader),
+            minimumSize: const Size.fromHeight(48),
+          ),
           icon: const Icon(Icons.calendar_month_outlined),
           label: Text(_selectedDate ?? '対象日'),
         ),
@@ -457,6 +468,12 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
             padding: const EdgeInsets.only(top: 8),
             child: OutlinedButton.icon(
               key: const ValueKey('base-camp-daily-nutrition-analysis'),
+              style: OutlinedButton.styleFrom(
+                backgroundColor: const Color(0xff355d54),
+                foregroundColor: const Color(0xfff5f0df),
+                side: const BorderSide(color: Color(0xff355d54)),
+                minimumSize: const Size.fromHeight(48),
+              ),
               onPressed: () => _openDailyNutritionAnalysis(_selectedDate!),
               icon: const Icon(Icons.insights_outlined),
               label: const Text('NUTRITION ANALYSIS'),
