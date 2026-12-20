@@ -29,7 +29,20 @@ class BaseCampExpandedViewport extends StatelessWidget {
   );
 }
 
-/// The four expanded console instruments share the original printed face.
+/// Page titles and large instrument displays retain the printed pixel face.
+/// Other instrument text uses the readable console face.
+const consolePixelPageTitles = {
+  'OPERATION PROGRESS',
+  'STATUS DATA',
+  'SUSTAINMENT',
+  'COMMAND / SCHEDULE',
+};
+
+String consoleInstrumentFont(String text, {bool display = false}) =>
+    display || consolePixelPageTitles.contains(text)
+    ? baseCampPixelFontFamily
+    : 'MPlus1Code';
+
 void consoleInstrumentText(
   Canvas canvas,
   String text,
@@ -40,6 +53,7 @@ void consoleInstrumentText(
   TextAlign align = TextAlign.left,
   double? fit,
   double verticalScale = 1,
+  bool display = false,
 }) => instrumentText(
   canvas,
   text,
@@ -50,7 +64,7 @@ void consoleInstrumentText(
   align: align,
   fit: fit,
   verticalScale: verticalScale,
-  fontFamily: baseCampPixelFontFamily,
+  fontFamily: consoleInstrumentFont(text, display: display),
 );
 
 class BaseCampTerminalShrink extends StatelessWidget {

@@ -351,7 +351,7 @@ void main() {
       final paragraph = tester.widget<RichText>(finder);
       final body = paragraph.text as TextSpan;
       expect(body.toPlainText(), content);
-      expect(body.style!.fontFamily, baseCampPixelFontFamily);
+      expect(body.style!.fontFamily, 'MPlus1Code');
       final runs = body.children!.cast<TextSpan>();
       expect(
         runs.singleWhere((run) => run.text!.contains('OPS 2026')).style,

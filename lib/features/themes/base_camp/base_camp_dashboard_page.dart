@@ -686,53 +686,55 @@ class _TacticalTerminal extends StatelessWidget {
               const SizedBox(height: 2),
               SizedBox(
                 height: 160,
-                child: PageView(
-                  key: const ValueKey('base-camp-terminal-pages'),
-                  controller: pages,
-                  onPageChanged: onPageChanged,
-                  children: [
-                    _TerminalInformationPage(
-                      page: _TerminalPage.progress,
-                      title: 'OPERATION PROGRESS',
-                      subtitle: 'FORMAL RECORD STATE',
-                      onTap: () => onOpenDetail(_TerminalPage.progress),
-                      child: _ProgressPreview(
-                        snapshot: snapshot,
-                        food: food,
-                        training: training,
+                child: BaseCampConsolePixelScope(
+                  child: PageView(
+                    key: const ValueKey('base-camp-terminal-pages'),
+                    controller: pages,
+                    onPageChanged: onPageChanged,
+                    children: [
+                      _TerminalInformationPage(
+                        page: _TerminalPage.progress,
+                        title: 'OPERATION PROGRESS',
+                        subtitle: 'FORMAL RECORD STATE',
+                        onTap: () => onOpenDetail(_TerminalPage.progress),
+                        child: _ProgressPreview(
+                          snapshot: snapshot,
+                          food: food,
+                          training: training,
+                        ),
                       ),
-                    ),
-                    _TerminalInformationPage(
-                      page: _TerminalPage.morning,
-                      title: 'STATUS DATA',
-                      subtitle: 'CURRENT OPERATION INPUT',
-                      onTap: () => onOpenDetail(_TerminalPage.morning),
-                      child: _MorningPreview(
-                        morning: morning,
-                        targets: snapshot.targets,
-                        training: training,
+                      _TerminalInformationPage(
+                        page: _TerminalPage.morning,
+                        title: 'STATUS DATA',
+                        subtitle: 'CURRENT OPERATION INPUT',
+                        onTap: () => onOpenDetail(_TerminalPage.morning),
+                        child: _MorningPreview(
+                          morning: morning,
+                          targets: snapshot.targets,
+                          training: training,
+                        ),
                       ),
-                    ),
-                    _TerminalInformationPage(
-                      page: _TerminalPage.sustainment,
-                      title: 'SUSTAINMENT',
-                      subtitle: 'NUTRITION · WATER · TRAINING · ACTIVITY',
-                      onTap: () => onOpenDetail(_TerminalPage.sustainment),
-                      child: _SustainmentPreview(
-                        food: food,
-                        training: training,
-                        activity: activity,
-                        targets: snapshot.targets,
+                      _TerminalInformationPage(
+                        page: _TerminalPage.sustainment,
+                        title: 'SUSTAINMENT',
+                        subtitle: 'NUTRITION · WATER · TRAINING · ACTIVITY',
+                        onTap: () => onOpenDetail(_TerminalPage.sustainment),
+                        child: _SustainmentPreview(
+                          food: food,
+                          training: training,
+                          activity: activity,
+                          targets: snapshot.targets,
+                        ),
                       ),
-                    ),
-                    _TerminalInformationPage(
-                      page: _TerminalPage.command,
-                      title: 'COMMAND / SCHEDULE',
-                      subtitle: 'INTENT AND TODAY\'S PLAN',
-                      onTap: () => onOpenDetail(_TerminalPage.command),
-                      child: _CommandPreview(snapshot: snapshot),
-                    ),
-                  ],
+                      _TerminalInformationPage(
+                        page: _TerminalPage.command,
+                        title: 'COMMAND / SCHEDULE',
+                        subtitle: 'INTENT AND TODAY\'S PLAN',
+                        onTap: () => onOpenDetail(_TerminalPage.command),
+                        child: _CommandPreview(snapshot: snapshot),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(height: 2),
@@ -792,7 +794,7 @@ class _ExpandedTacticalConsoleState extends State<_ExpandedTacticalConsole> {
   }
 
   @override
-  Widget build(BuildContext context) => BaseCampConsolePixelScope(
+  Widget build(BuildContext context) => BaseCampExpandedConsoleTypographyScope(
     child: Column(
       children: [
         Expanded(
@@ -2281,23 +2283,7 @@ class _TerminalInformationPage extends StatelessWidget {
         ),
       ),
     );
-    if (page != _TerminalPage.progress) return content;
-    final theme = Theme.of(context);
-    return Theme(
-      data: theme.copyWith(
-        textTheme: theme.textTheme.apply(
-          fontFamily: baseCampPixelFontFamily,
-          fontFamilyFallback: const [baseCampJapaneseFontFallback],
-        ),
-      ),
-      child: DefaultTextStyle.merge(
-        style: const TextStyle(
-          fontFamily: baseCampPixelFontFamily,
-          fontFamilyFallback: [baseCampJapaneseFontFallback],
-        ),
-        child: content,
-      ),
-    );
+    return content;
   }
 }
 
@@ -2696,8 +2682,12 @@ class BaseCampTacticalScheduleRow extends StatelessWidget {
               overflow: TextOverflow.visible,
               style: TextStyle(
                 color: ink,
-                fontFamily: 'IBMPlexMono',
-                fontFamilyFallback: const ['MPlus1Code'],
+                fontFamily: BaseCampConsolePixelScope.active(context)
+                    ? baseCampPixelFontFamily
+                    : 'IBMPlexMono',
+                fontFamilyFallback: BaseCampConsolePixelScope.active(context)
+                    ? const [baseCampJapaneseFontFallback]
+                    : const ['MPlus1Code'],
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
                 height: 1,

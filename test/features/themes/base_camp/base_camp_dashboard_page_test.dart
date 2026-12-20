@@ -38,6 +38,22 @@ import '../../../repositories/indexed_db/fake_indexed_db_database.dart';
 import '../../operation_date/operation_date_test_fixture.dart';
 
 void main() {
+  test('expanded console uses display and copy faces independently', () {
+    for (final title in const [
+      'OPERATION PROGRESS',
+      'STATUS DATA',
+      'SUSTAINMENT',
+      'COMMAND / SCHEDULE',
+    ]) {
+      expect(consoleInstrumentFont(title), baseCampPixelFontFamily);
+    }
+    expect(consoleInstrumentFont('CARBOHYDRATE'), 'MPlus1Code');
+    expect(consoleInstrumentFont('COMMANDER INTENT'), 'MPlus1Code');
+    expect(
+      consoleInstrumentFont('123', display: true),
+      baseCampPixelFontFamily,
+    );
+  });
   late FakeIndexedDbDatabase database;
   setUpAll(() async {
     final japaneseBytes = File(
@@ -113,70 +129,114 @@ void main() {
     },
   );
 
-  testWidgets(
-    'expanded console swipes, indicators and pixel scope stay local',
-    (tester) async {
-      await tester.binding.setSurfaceSize(const Size(320, 568));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      await tester.pumpWidget(const MaterialApp(home: BaseCampDashboardPage()));
-      await tester.pump(const Duration(milliseconds: 350));
-      final preview = find.byKey(
-        const ValueKey('base-camp-terminal-page-progress'),
-      );
-      await tester.ensureVisible(preview);
-      await tester.tap(
-        find.descendant(of: preview, matching: find.byIcon(Icons.open_in_full)),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-      final pages = find.byKey(const ValueKey('base-camp-expanded-pages'));
-      Finder indicator(int index) =>
-          find.byKey(ValueKey('base-camp-expanded-indicator-$index'));
-      bool selected(int index) =>
-          tester
-              .widget<Semantics>(
-                find
-                    .ancestor(
-                      of: indicator(index),
-                      matching: find.byType(Semantics),
-                    )
-                    .first,
-              )
-              .properties
-              .selected ==
-          true;
-      expect(selected(0), isTrue);
-      expect(
-        find.ancestor(
-          of: pages,
-          matching: find.byType(BaseCampConsolePixelScope),
-        ),
-        findsOneWidget,
-      );
-      for (var index = 1; index < 4; index++) {
-        await tester.fling(pages, const Offset(-270, 0), 1000);
+  testWidgets('console swipes and independently scoped typography stay local', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 568));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(const MaterialApp(home: BaseCampDashboardPage()));
+    await tester.pump(const Duration(milliseconds: 350));
+    final preview = find.byKey(
+      const ValueKey('base-camp-terminal-page-progress'),
+    );
+    for (final page in ['progress', 'morning', 'sustainment', 'command']) {
+      final panel = find.byKey(ValueKey('base-camp-terminal-page-$page'));
+      if (page != 'progress') {
+        await tester.fling(
+          find.byKey(const ValueKey('base-camp-terminal-pages')),
+          const Offset(-270, 0),
+          1000,
+        );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 600));
-        expect(selected(index), isTrue);
       }
+      final title = find
+          .descendant(of: panel, matching: find.byType(Text))
+          .first;
+      final element = tester.element(title);
+      final text = tester.widget<Text>(title);
+      final style = DefaultTextStyle.of(element).style.merge(text.style);
+      expect(style.fontFamily, baseCampPixelFontFamily, reason: page);
+      expect(style.fontFamilyFallback, contains(baseCampJapaneseFontFallback));
+      for (final element in find
+          .descendant(of: panel, matching: find.byType(Text))
+          .evaluate()) {
+        final widget = element.widget as Text;
+        final effective = DefaultTextStyle.of(element).style.merge(widget.style);
+        expect(effective.fontFamily, baseCampPixelFontFamily,
+            reason: '$page: ${widget.data}');
+      }
+    }
+    await tester.fling(
+      find.byKey(const ValueKey('base-camp-terminal-pages')),
+      const Offset(270, 0),
+      1000,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    // Return to the first compact page before opening its detail.
+    for (var i = 0; i < 2; i++) {
+      await tester.fling(
+        find.byKey(const ValueKey('base-camp-terminal-pages')),
+        const Offset(270, 0),
+        1000,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+    }
+    await tester.ensureVisible(preview);
+    await tester.tap(
+      find.descendant(of: preview, matching: find.byIcon(Icons.open_in_full)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    final pages = find.byKey(const ValueKey('base-camp-expanded-pages'));
+    Finder indicator(int index) =>
+        find.byKey(ValueKey('base-camp-expanded-indicator-$index'));
+    bool selected(int index) =>
+        tester
+            .widget<Semantics>(
+              find
+                  .ancestor(
+                    of: indicator(index),
+                    matching: find.byType(Semantics),
+                  )
+                  .first,
+            )
+            .properties
+            .selected ==
+        true;
+    expect(selected(0), isTrue);
+    expect(
+      find.ancestor(
+        of: pages,
+        matching: find.byType(BaseCampExpandedConsoleTypographyScope),
+      ),
+      findsOneWidget,
+    );
+    for (var index = 1; index < 4; index++) {
       await tester.fling(pages, const Offset(-270, 0), 1000);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 600));
-      expect(selected(3), isTrue);
-      await tester.tap(indicator(1));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
-      expect(selected(1), isTrue);
-      await tester.fling(pages, const Offset(270, 0), 1000);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 600));
-      expect(selected(0), isTrue);
-      expect(tester.takeException(), isNull);
-      await tester.binding.handlePopRoute();
-      await tester.pump();
-      expect(pages, findsNothing);
-    },
-  );
+      expect(selected(index), isTrue);
+    }
+    await tester.fling(pages, const Offset(-270, 0), 1000);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(selected(3), isTrue);
+    await tester.tap(indicator(1));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(selected(1), isTrue);
+    await tester.fling(pages, const Offset(270, 0), 1000);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(selected(0), isTrue);
+    expect(tester.takeException(), isNull);
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(pages, findsNothing);
+  });
 
   testWidgets(
     'SOLDIER uses the formal status cycle and retains phase on live updates',

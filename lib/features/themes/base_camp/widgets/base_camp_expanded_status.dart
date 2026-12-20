@@ -615,6 +615,7 @@ class _BodyReading {
       origin.dy,
       fontSize,
       palette.ink,
+      display: true,
     );
     consoleInstrumentText(
       canvas,
@@ -665,7 +666,7 @@ class _EnergyLegend {
         text: TextSpan(
           text: item.label,
           style: const TextStyle(
-            fontFamily: baseCampPixelFontFamily,
+            fontFamily: 'MPlus1Code',
             fontSize: nominal,
           ),
         ),

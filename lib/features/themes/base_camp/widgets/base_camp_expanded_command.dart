@@ -11,7 +11,6 @@ import '../../../schedule/models/schedule_plan_revision.dart';
 import '../../../schedule/repository/schedule_repository.dart';
 import 'base_camp_command_events.dart';
 import 'base_camp_access_key.dart';
-import '../base_camp_retro_theme.dart';
 import 'base_camp_expanded_terminal.dart';
 
 const _panel = Color(0xff191f15);
@@ -458,8 +457,7 @@ TextStyle _textStyle(
   Color color, {
   double? height,
 }) => TextStyle(
-  fontFamily: baseCampPixelFontFamily,
-  fontFamilyFallback: const [baseCampJapaneseFontFallback, 'sans-serif'],
+  fontFamily: 'MPlus1Code',
   fontSize: size * scale,
   color: color,
   height: height,
@@ -1001,7 +999,7 @@ class _Intent extends StatelessWidget {
   TextSpan _body(Color color) {
     const japanese = TextStyle(
       fontFamily: 'MPlus1Code',
-      fontFamilyFallback: [baseCampJapaneseFontFallback, 'sans-serif'],
+      fontFamilyFallback: ['sans-serif'],
       fontWeight: FontWeight.w700,
       fontVariations: [FontVariation('wght', 700)],
 

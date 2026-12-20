@@ -362,6 +362,7 @@ ui.Picture _recordInstrument() {
       mark.label.dy + 5.625,
       10,
       const Color(0xffc1c9ae),
+      display: true,
     );
   }
   canvas.restore();
@@ -558,7 +559,7 @@ class BaseCampMeterPainter extends CustomPainter {
       color,
       align: TextAlign.right,
     );
-    _progressPixelText(canvas, '%', 276, 254, 19, color);
+    _progressPixelText(canvas, '%', 276, 254, 19, color, display: true);
     final digits = value.percentage.toString();
     final base = _digitOrigins[digits.length - 1];
     final glow = Paint()
@@ -605,6 +606,7 @@ void _progressPixelText(
   TextAlign align = TextAlign.left,
   double? fit,
   double verticalScale = 1,
+  bool display = false,
 }) => instrumentText(
   canvas,
   text,
@@ -615,5 +617,7 @@ void _progressPixelText(
   align: align,
   fit: fit,
   verticalScale: verticalScale,
-  fontFamily: 'PressStart2P',
+  fontFamily: display || consolePixelPageTitles.contains(text)
+      ? 'PressStart2P'
+      : 'MPlus1Code',
 );

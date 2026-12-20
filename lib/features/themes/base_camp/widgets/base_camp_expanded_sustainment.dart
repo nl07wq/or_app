@@ -863,6 +863,7 @@ class _CalorieGauge extends CustomPainter {
       palette.ink,
       fit: 166,
       verticalScale: .81,
+      display: shown != null,
     );
     consoleInstrumentText(
       canvas,

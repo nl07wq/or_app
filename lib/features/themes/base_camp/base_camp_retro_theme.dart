@@ -3,6 +3,34 @@ import 'package:flutter/material.dart';
 const baseCampPixelFontFamily = 'PressStart2P';
 const baseCampJapaneseFontFallback = 'DotGothic16';
 
+/// Expanded console copy uses the readable face; display lettering is painted
+/// explicitly by the instrument renderers.
+class BaseCampExpandedConsoleTypographyScope extends StatelessWidget {
+  const BaseCampExpandedConsoleTypographyScope({
+    super.key,
+    required this.child,
+  });
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Theme(
+      data: theme.copyWith(
+        textTheme: theme.textTheme.apply(fontFamily: 'MPlus1Code'),
+        primaryTextTheme: theme.primaryTextTheme.apply(
+          fontFamily: 'MPlus1Code',
+        ),
+      ),
+      child: DefaultTextStyle.merge(
+        style: const TextStyle(fontFamily: 'MPlus1Code'),
+        child: child,
+      ),
+    );
+  }
+}
+
 /// Pixel typography is confined to the tactical console and its instruments.
 class BaseCampConsolePixelScope extends StatelessWidget {
   const BaseCampConsolePixelScope({super.key, required this.child});
