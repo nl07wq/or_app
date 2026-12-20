@@ -13,6 +13,8 @@ import '../../core/engine/food_summary.dart';
 import '../../core/engine/operation_status.dart';
 import '../../core/engine/training_summary.dart';
 import '../../core/models/meal_data.dart';
+import '../../core/repositories/food_repository.dart';
+import '../food/widgets/food_supply_v13.dart';
 import '../../core/navigation/app_routes.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_colors.dart';
@@ -1351,11 +1353,14 @@ void showDashboardQuickWaterInput(
   BuildContext context, {
   String? baseCampDate,
   double? waterTarget,
+  bool fieldSupply = false,
 }) {
   GlobalTouchRipple.previewFeedback(TouchFeedbackSound.cursor);
   showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
+    isDismissible: !fieldSupply,
+    enableDrag: !fieldSupply,
     useSafeArea: baseCampDate != null,
     backgroundColor: baseCampDate != null ? Colors.transparent : null,
     sheetAnimationStyle: baseCampDate == null
@@ -1367,6 +1372,7 @@ void showDashboardQuickWaterInput(
       dashboardContext: context,
       baseCampDate: baseCampDate,
       waterTarget: waterTarget,
+      fieldSupply: fieldSupply,
     ),
   );
 }
@@ -4021,10 +4027,12 @@ class _QuickWaterSheet extends StatefulWidget {
     required this.dashboardContext,
     this.baseCampDate,
     this.waterTarget,
+    this.fieldSupply = false,
   });
 
   final String? baseCampDate;
   final double? waterTarget;
+  final bool fieldSupply;
 
   @override
   State<_QuickWaterSheet> createState() => _QuickWaterSheetState();
@@ -4037,6 +4045,7 @@ class _QuickWaterSheetState extends State<_QuickWaterSheet> {
   String? _validationMessage;
   double? _water;
   bool _saved = false;
+  MealData? _pendingFieldRecord;
 
   @override
   void initState() {
@@ -4109,17 +4118,57 @@ class _QuickWaterSheetState extends State<_QuickWaterSheet> {
       final localDate =
           widget.baseCampDate ??
           (await const OperationDateService().current()).value;
-      await FoodSubmitService.save(
-        MealData(
-          id: '${DateTime.now().microsecondsSinceEpoch}-${_recordSequence++}',
-          date: localDate,
-          mealType: 'Water',
-          items: const [],
-          memo: '',
-          waterMl: amountMl.toDouble(),
-        ),
-        operationLocalDate: localDate,
+      if (widget.fieldSupply &&
+          localDate != (await const OperationDateService().current()).value) {
+        if (mounted) {
+          setState(() {
+            _isSaving = false;
+            _validationMessage = '対象日が変わりました。閉じて対象日を確認してください。';
+          });
+        }
+        return;
+      }
+      final record = MealData(
+        id: widget.fieldSupply && _pendingFieldRecord != null
+            ? _pendingFieldRecord!.id
+            : '${DateTime.now().microsecondsSinceEpoch}-${_recordSequence++}',
+        date: localDate,
+        mealType: 'Water',
+        items: const [],
+        memo: '',
+        waterMl: amountMl.toDouble(),
       );
+      if (widget.fieldSupply) {
+        final pending = _pendingFieldRecord;
+        final existing = pending == null
+            ? null
+            : (await FoodRepository.getAll())
+                  .where((e) => e.id == pending.id)
+                  .firstOrNull;
+        if (existing != null) {
+          if (existing.waterMl != pending!.waterMl ||
+              existing.date != pending.date) {
+            throw StateError('Water record readback mismatch');
+          }
+          if (existing.waterMl != amountMl.toDouble()) {
+            throw StateError('Previously saved water amount differs');
+          }
+          await refreshFoodSummary(localDate: localDate);
+        } else {
+          _pendingFieldRecord = record;
+          await FoodSubmitService.save(record, operationLocalDate: localDate);
+          final readBack = (await FoodRepository.getAll())
+              .where((e) => e.id == record.id)
+              .toList();
+          if (readBack.length != 1 ||
+              readBack.single.waterMl != record.waterMl ||
+              readBack.single.date != localDate) {
+            throw StateError('Water readback failed');
+          }
+        }
+      } else {
+        await FoodSubmitService.save(record, operationLocalDate: localDate);
+      }
 
       if (!mounted || !widget.dashboardContext.mounted) return;
 
@@ -4157,8 +4206,125 @@ class _QuickWaterSheetState extends State<_QuickWaterSheet> {
     }
   }
 
+  Widget _buildFieldSupply(BuildContext context) {
+    const ink = Color(0xff424b37);
+    const border = Color(0xff94876c);
+    return Theme(
+      data: foodSupplyTheme(Theme.of(context)),
+      child: PopScope(
+        canPop: !_isSaving,
+        child: Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.viewInsetsOf(context).bottom,
+          ),
+          child: SafeArea(
+            top: false,
+            child: Center(
+              heightFactor: 1,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: Material(
+                  color: const Color(0xffe4dcc1),
+                  borderRadius: BorderRadius.circular(8),
+                  clipBehavior: Clip.antiAlias,
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Text(
+                          'QUICK WATER ADD',
+                          style: TextStyle(
+                            color: ink,
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        Text(
+                          '対象日  ${widget.baseCampDate}',
+                          style: const TextStyle(color: ink),
+                        ),
+                        if (_water != null)
+                          Text(
+                            '記録済み  ${_water!.toStringAsFixed(0)} ml',
+                            style: const TextStyle(color: ink),
+                          ),
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final amount in WaterQuickPresets.valuesMl)
+                              OutlinedButton(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: ink,
+                                  side: const BorderSide(color: border),
+                                  minimumSize: const Size(48, 44),
+                                ),
+                                onPressed: _isSaving
+                                    ? null
+                                    : () => _addDraftAmount(amount),
+                                child: Text('+$amount ml'),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _customAmountController,
+                          enabled: !_isSaving,
+                          keyboardType: TextInputType.number,
+                          style: const TextStyle(color: ink),
+                          decoration: InputDecoration(
+                            labelText: '追加量 (ml)',
+                            labelStyle: const TextStyle(color: ink),
+                            filled: true,
+                            fillColor: const Color(0xfff0e8d1),
+                            border: const OutlineInputBorder(),
+                            errorText: _validationMessage,
+                          ),
+                          onChanged: (_) {
+                            if (_validationMessage != null) {
+                              setState(() => _validationMessage = null);
+                            }
+                          },
+                        ),
+                        const SizedBox(height: 12),
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: ink,
+                            foregroundColor: const Color(0xffe5dec6),
+                            minimumSize: const Size(0, 44),
+                          ),
+                          onPressed: _isSaving ? null : _saveCustomAmount,
+                          child: Text(_isSaving ? '保存中' : 'SAVE WATER'),
+                        ),
+                        TextButton(
+                          onPressed: _isSaving
+                              ? null
+                              : () => Navigator.of(context).pop(),
+                          child: const Text(
+                            'キャンセル',
+                            style: TextStyle(color: ink),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (widget.fieldSupply) {
+      return _buildFieldSupply(context);
+    }
     if (widget.baseCampDate != null) {
       return BaseCampHydrationUnit(
         water: _water,

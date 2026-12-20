@@ -27,6 +27,8 @@ import 'food_entry_page.dart';
 import 'food_history_page.dart';
 import '../coffee/coffee_lab.dart';
 import '../../core/services/daily_state_restore_service.dart';
+import '../dashboard/dashboard_page.dart' show showDashboardQuickWaterInput;
+import '../operation_date/services/operation_date_service.dart';
 import '../report_sync/models/report_sync_envelope.dart';
 import '../report_sync/pages/report_sync_exchange_page.dart';
 import '../themes/base_camp/base_camp_facility_entry_page.dart';
@@ -170,7 +172,7 @@ class _FoodPageState extends State<FoodPage> {
           const SizedBox(height: 10),
           ValueListenableBuilder<FoodSummary?>(
             valueListenable: foodSummaryNotifier,
-            builder: (_, summary, __) => summary == null
+            builder: (_, summary, _) => summary == null
                 ? const SizedBox.shrink()
                 : FoodSummaryCard(summary: summary),
           ),

@@ -377,13 +377,15 @@ void main() {
         foodReferenceId: linked.foodId,
         name: 'Already registered',
       );
-      _seed(database, _meal(id: 'legacy-cta', date: '2026-07-25'));
+      _seed(database, _meal(id: 'legacy-cta', date: '2026-07-26'));
       await tester.pumpWidget(
         MaterialApp(
           theme: BaseCampRetroTheme.apply(ThemeData.dark()),
           home: const FoodHistoryPage(),
         ),
       );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Rice'));
       await tester.pumpAndSettle();
       final action = find.widgetWithText(
         OutlinedButton,

@@ -37,10 +37,69 @@ import 'package:or_app/features/system/widgets/operation_sequence_overlay.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  for (final (width, height) in [(320.0, 568.0), (390.0, 844.0)]) {
+    testWidgets('BASE CAMP food field supply sync at $width', (tester) async {
+      tester.view.physicalSize = Size(width, height);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final gateway = _FakeExchangeGateway();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(fontFamily: 'DotGothic16'),
+          builder: (_, child) => RepaintBoundary(
+            key: const ValueKey('food-sync-capture'),
+            child: child!,
+          ),
+          home: BaseCampScreenEntry(
+            screen: BaseCampScreen.food,
+            child: ReportSyncExchangePage(
+              exchangeType: ReportSyncExchangeType.food,
+              presentation: ReportSyncPresentationVariant.food,
+              gateway: gateway,
+              fileGateway: _FakeFileGateway(),
+              clipboardWriter: (_) async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('FOOD REPORT SYNC'), findsOneWidget);
+      expect(find.text('① 対象日を確認する'), findsNothing);
+      const dir = String.fromEnvironment('FOOD_FIELD_CAPTURE_DIR');
+      if (dir.isNotEmpty) {
+        await tester.runAsync(() async {
+          final boundary = tester.renderObject<RenderRepaintBoundary>(
+            find.byKey(const ValueKey('food-sync-capture')),
+          );
+          final image = await boundary.toImage();
+          final data = await image.toByteData(format: ui.ImageByteFormat.png);
+          final file = File('$dir/sync-${width.toInt()}.png');
+          await file.parent.create(recursive: true);
+          await file.writeAsBytes(data!.buffer.asUint8List());
+          image.dispose();
+        });
+      }
+      await tester.scrollUntilVisible(
+        find.text('使い方'),
+        350,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('使い方'), findsOneWidget);
+      await tester.tap(find.text('使い方'));
+      await tester.pumpAndSettle();
+      expect(find.text('① 対象日を確認する'), findsOneWidget);
+      await _validateOnly(tester);
+      expect(find.text('PREVIEW'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
   const output = String.fromEnvironment('CLASSIC_REPORT_CAPTURE_DIR');
   setUpAll(() async {
     if (output.isEmpty) return;
     for (final font in {
+      'DotGothic16': 'assets/fonts/DotGothic16-Regular.ttf',
+      'Arial': 'assets/fonts/MPLUS1Code-wght.ttf',
       'MPlus1Code': 'assets/fonts/MPLUS1Code-wght.ttf',
       'ShareTechMono': 'assets/fonts/ShareTechMono-Regular.ttf',
       'MaterialIcons': 'build/unit_test_assets/fonts/MaterialIcons-Regular.otf',

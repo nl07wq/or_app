@@ -42,6 +42,24 @@ class _FoodBaseCampEntryState extends State<_FoodBaseCampEntry> {
     Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => page));
   }
 
+  Future<void> _quickWater() async {
+    try {
+      final date = (await const OperationDateService().current()).value;
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      showDashboardQuickWaterInput(
+        context,
+        baseCampDate: date,
+        fieldSupply: true,
+      );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('対象日を確認できませんでした。')));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final readOnly = appInitializationController.value.isReadOnly;
@@ -161,7 +179,10 @@ class _FoodBaseCampEntryState extends State<_FoodBaseCampEntry> {
                 const SizedBox(height: 12),
                 ValueListenableBuilder<FoodSummary?>(
                   valueListenable: foodSummaryNotifier,
-                  builder: (_, summary, _) => _SupplyNutrition(summary),
+                  builder: (_, summary, _) => _SupplyNutrition(
+                    summary,
+                    onWater: readOnly ? null : _quickWater,
+                  ),
                 ),
                 const SizedBox(height: 12),
                 _SupplyMenuRow(
@@ -248,8 +269,9 @@ class _SupplyDepot extends StatelessWidget {
 }
 
 class _SupplyNutrition extends StatelessWidget {
-  const _SupplyNutrition(this.summary);
+  const _SupplyNutrition(this.summary, {required this.onWater});
   final FoodSummary? summary;
+  final VoidCallback? onWater;
 
   static String _macro(double? value) =>
       value == null ? '—' : '${FoodNutritionFormatter.macro(value)} g';
@@ -384,6 +406,18 @@ class _SupplyNutrition extends StatelessWidget {
                   ? '—'
                   : '${summary!.hydrationMl.toStringAsFixed(0)} mL',
               style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+            ),
+            const SizedBox(width: 8),
+            TextButton(
+              key: const ValueKey('food-menu-water-add'),
+              style: TextButton.styleFrom(
+                foregroundColor: _supplyBarText,
+                backgroundColor: const Color(0xff3e4834),
+                minimumSize: const Size(56, 44),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
+              onPressed: onWater,
+              child: const Text('＋ ADD', style: TextStyle(fontSize: 11)),
             ),
           ],
         ),

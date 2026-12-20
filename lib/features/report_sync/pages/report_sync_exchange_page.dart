@@ -39,6 +39,7 @@ import '../../themes/base_camp/base_camp_retro_terminal.dart';
 import '../../themes/base_camp/base_camp_presentation.dart';
 import '../../themes/base_camp/widgets/base_camp_operation_panel.dart';
 import '../../food/widgets/food_design.dart';
+import '../../food/widgets/food_supply_v13.dart';
 
 typedef ReportSyncClipboardWriter = Future<void> Function(String text);
 typedef ReportSyncPageScaffoldBuilder =
@@ -129,6 +130,10 @@ class ReportSyncExchangePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final classic = PresentationCapabilities.staticAppBarOf(context);
+    final fieldSupply =
+        exchangeType == ReportSyncExchangeType.food &&
+        presentation == ReportSyncPresentationVariant.food &&
+        BaseCampPresentation.isActive(context);
     final appBar = operationAppBar(
       context,
       centerTitle: appBarTitleBuilder != null,
@@ -143,6 +148,7 @@ class ReportSyncExchangePage extends StatelessWidget {
     );
     final panel = ReportSyncExchangePanel(
       exchangeType: exchangeType,
+      fieldSupply: fieldSupply,
       gateway: gateway,
       fileGateway: fileGateway,
       clipboardWriter: clipboardWriter,
@@ -162,9 +168,21 @@ class ReportSyncExchangePage extends StatelessWidget {
         : panel;
     final page =
         scaffoldBuilder?.call(appBar: appBar, body: body) ??
-        Scaffold(appBar: appBar, body: body);
+        Scaffold(
+          appBar: fieldSupply
+              ? AppBar(
+                  backgroundColor: supplyHeader,
+                  foregroundColor: supplyLight,
+                  centerTitle: true,
+                  title: const Text('FOOD REPORT SYNC'),
+                )
+              : appBar,
+          body: body,
+        );
     if (presentation == ReportSyncPresentationVariant.food) {
-      final theme = classic
+      final theme = fieldSupply
+          ? foodSupplyTheme(Theme.of(context))
+          : classic
           ? foodPantryTheme(Theme.of(context))
           : foodFieldTheme(Theme.of(context));
       return Theme(data: theme, child: page);
@@ -180,6 +198,7 @@ class ReportSyncExchangePanel extends StatefulWidget {
   const ReportSyncExchangePanel({
     super.key,
     required this.exchangeType,
+    this.fieldSupply = false,
     this.gateway,
     this.fileGateway,
     this.clipboardWriter,
@@ -191,6 +210,7 @@ class ReportSyncExchangePanel extends StatefulWidget {
   });
 
   final ReportSyncExchangeType exchangeType;
+  final bool fieldSupply;
   final ReportSyncExchangeGateway? gateway;
   final BackupFileGateway? fileGateway;
   final ReportSyncClipboardWriter? clipboardWriter;
@@ -1225,13 +1245,16 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
       key: ValueKey('report-sync-${widget.exchangeType.stableId}'),
       padding: AppSpacing.cardPadding,
       children: [
-        _ReportSyncHeading(
-          crt: dataLink,
-          icon: _icon(widget.exchangeType),
-          title: _title(widget.exchangeType),
-        ),
+        if (!widget.fieldSupply)
+          _ReportSyncHeading(
+            crt: dataLink,
+            icon: _icon(widget.exchangeType),
+            title: _title(widget.exchangeType),
+          ),
         AppSpacing.gapSM,
-        if (dataLink) ...[
+        if (widget.fieldSupply)
+          const SizedBox.shrink()
+        else if (dataLink) ...[
           if (!pinnedLink) _dataLink(),
           if (_loadError != null && request == null) ...[
             Text(_loadError!),
@@ -1499,6 +1522,28 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
                 ),
             ],
           )
+        else if (widget.fieldSupply)
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _deferredImportButton(
+                enabled: ready && !_busy,
+                onPressed: _selectResponseFile,
+                icon: Icons.file_open_outlined,
+                label: 'SELECT RESPONSE FILE',
+              ),
+              ReportSyncActionBar(
+                enabled: ready && !_busy,
+                onPaste: _pasteResponse,
+                onClear: _clearResponse,
+                onValidate: _validate,
+                deferPaste: true,
+                deferValidate: true,
+                reportUnavailableFeedback: true,
+              ),
+            ],
+          )
         else if (_usesCommonResponseActions)
           ReportSyncActionBar(
             enabled: ready && !_busy,
@@ -1646,6 +1691,13 @@ class _ReportSyncExchangePanelState extends State<ReportSyncExchangePanel> {
             ),
           ),
         ],
+        if (widget.fieldSupply)
+          Card(
+            child: ExpansionTile(
+              title: const Text('使い方'),
+              children: [_HowToUseCard(exchangeType: widget.exchangeType)],
+            ),
+          ),
         AppSpacing.gapLG,
       ],
     );

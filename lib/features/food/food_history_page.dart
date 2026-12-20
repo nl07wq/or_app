@@ -30,18 +30,22 @@ import '../../core/widgets/section_header.dart';
 import '../../core/state/app_initialization_state.dart';
 import '../repositories/app_repository_container.dart';
 import '../../core/services/device_settings_controller.dart';
+import '../operation_date/models/operation_local_date.dart';
+import '../operation_date/services/operation_date_service.dart';
 import '../themes/base_camp/base_camp_presentation.dart';
 import 'food_catalog_page.dart';
 import 'models/daily_meal_v2_models.dart';
 import 'models/food_catalog_models.dart';
 import 'models/food_quantity_models.dart';
 import 'models/food_unified_read_model.dart';
+import 'models/food_nutrition_aggregate.dart';
 import 'models/nutrition_models.dart';
 import 'models/recipe_models_v2.dart';
 import 'widgets/food_thumbnail.dart';
 import 'widgets/food_saved_floating_hud.dart';
 import 'widgets/food_vfd_back_button.dart';
 import 'widgets/food_feature_chrome.dart';
+import 'widgets/food_supply_v13.dart';
 import 'widgets/nutrition_analysis_visuals.dart';
 
 class FoodHistoryPage extends StatefulWidget {
@@ -52,6 +56,8 @@ class FoodHistoryPage extends StatefulWidget {
 }
 
 class _FoodHistoryPageState extends State<FoodHistoryPage> {
+  String? _selectedDate;
+  final Set<FoodRecordIdentity> _expanded = {};
   bool _isLoading = true;
   List<MealData> _records = const [];
   List<DailyMealV2> _v2Records = const [];
@@ -67,6 +73,350 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
   void initState() {
     super.initState();
     _loadRecords(showLoading: false);
+  }
+
+  bool _dateRequested = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_dateRequested && BaseCampPresentation.isActive(context)) {
+      _dateRequested = true;
+      _loadSelectedDate();
+    }
+  }
+
+  Future<void> _loadSelectedDate() async {
+    try {
+      final date = await const OperationDateService().current();
+      if (mounted && _selectedDate == null) {
+        setState(() => _selectedDate = date.value);
+      }
+    } catch (error) {
+      if (mounted) setState(() => _loadError = error);
+    }
+  }
+
+  Future<void> _editWater(DailyMealV2 meal) async {
+    final controller = TextEditingController(text: meal.waterMl.toString());
+    var saving = false;
+    String? error;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, update) => PopScope(
+          canPop: !saving,
+          child: AlertDialog(
+            title: const Text('水分記録を編集'),
+            content: TextField(
+              controller: controller,
+              enabled: !saving,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: InputDecoration(
+                labelText: '水分量 (ml)',
+                errorText: error,
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: saving ? null : () => Navigator.pop(context),
+                child: const Text('キャンセル'),
+              ),
+              TextButton(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        final amount = double.tryParse(controller.text.trim());
+                        if (amount == null || !amount.isFinite || amount <= 0) {
+                          update(() => error = '正の水分量を入力してください。');
+                          return;
+                        }
+                        update(() {
+                          saving = true;
+                          error = null;
+                        });
+                        try {
+                          await FoodSubmitService.updateV2(
+                            DailyMealV2(
+                              mealId: meal.mealId,
+                              recordVersion: meal.recordVersion,
+                              localDate: meal.localDate,
+                              mealType: meal.mealType,
+                              items: meal.items,
+                              memo: meal.memo,
+                              waterMl: amount,
+                              createdAt: meal.createdAt,
+                              updatedAt: DateTime.now().toUtc(),
+                            ),
+                          );
+                          if (dialogContext.mounted) {
+                            Navigator.pop(dialogContext);
+                          }
+                        } catch (e) {
+                          if (context.mounted) {
+                            update(() {
+                              saving = false;
+                              error = e.toString();
+                            });
+                          }
+                        }
+                      },
+                child: const Text('保存'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    controller.dispose();
+    if (mounted) await _loadRecords();
+  }
+
+  Future<void> _selectDate() async {
+    final current = _selectedDate;
+    if (current == null) return;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: DateTime.parse(current),
+      firstDate: DateTime(1900),
+      lastDate: DateTime(2100),
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _selectedDate = OperationLocalDate.fromDateTime(picked).value;
+        _expanded.clear();
+      });
+    }
+  }
+
+  Widget _fieldRecord(FoodUnifiedReadModel record) {
+    final id = record.identity;
+    final expanded = _expanded.contains(id);
+    final legacy = id.recordKind == FoodRecordKind.legacyV1
+        ? _records.where((e) => e.id == id.recordId).firstOrNull
+        : null;
+    final v2 = id.recordKind == FoodRecordKind.dailyMealV2
+        ? _v2Records.where((e) => e.mealId == id.recordId).firstOrNull
+        : null;
+    final water = record.waterMl;
+    String number(double? value) => value == null ? '—' : value.toString();
+    String aggregate(FoodNutritionValueAggregate value) =>
+        value.knownItemCount == 0 ? '—' : number(value.knownTotal);
+    final n = record.nutritionAggregate;
+    String aggregateLabel(FoodNutritionValueAggregate value) =>
+        '${aggregate(value)}${value.completeness == FoodNutritionCompleteness.partial ? ' (一部)' : ''}';
+    final summary = water != null
+        ? '${number(water)} ml'
+        : '${aggregateLabel(n.calories)} kcal · P ${aggregateLabel(n.protein)} · F ${aggregateLabel(n.fat)} · C ${aggregateLabel(n.carbohydrate)}';
+    final readOnly = appInitializationController.value.isReadOnly;
+    return Container(
+      key: ValueKey(id),
+      decoration: BoxDecoration(
+        color: supplyPanel,
+        border: Border.all(color: supplyBorder),
+        borderRadius: BorderRadius.circular(5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            onTap: () => setState(() {
+              if (expanded) {
+                _expanded.remove(id);
+              } else {
+                _expanded.add(id);
+              }
+            }),
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Row(
+                children: [
+                  Icon(
+                    water != null
+                        ? Icons.water_drop_outlined
+                        : Icons.restaurant_outlined,
+                    color: water != null
+                        ? const Color(0xff78918b)
+                        : supplyActive,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          water != null
+                              ? 'WATER'
+                              : analysisMealTypeLabel(record.mealType),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: supplyHeader,
+                          ),
+                        ),
+                        Text(
+                          record.displayName,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          summary,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: supplyMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    expanded ? Icons.expand_less : Icons.expand_more,
+                    color: supplyHeader,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (expanded) ...[
+            const Divider(height: 1, color: supplyBorder),
+            Padding(
+              padding: const EdgeInsets.all(10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final item in record.items)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        [
+                          item.displayName,
+                          if (item.quantityLabel.isNotEmpty) item.quantityLabel,
+                          FoodNutritionFormatter.nutrition(item.nutrition),
+                        ].join(' · '),
+                      ),
+                    ),
+                  if (legacy != null)
+                    for (var i = 0; i < legacy.items.length; i++)
+                      _catalogAction(
+                        context,
+                        FoodHistoryCatalogRegistrationStore.legacyItemKey(
+                          legacy.id,
+                          i,
+                        ),
+                        onPressed: () => _addLegacyItemToCatalog(
+                          legacy.items[i],
+                          FoodHistoryCatalogRegistrationStore.legacyItemKey(
+                            legacy.id,
+                            i,
+                          ),
+                        ),
+                      ),
+                  if (v2 != null)
+                    for (final item in v2.items)
+                      _catalogAction(
+                        context,
+                        FoodHistoryCatalogRegistrationStore.v2ItemKey(
+                          v2.mealId,
+                          item.mealItemId,
+                        ),
+                        hasMaster: _hasActiveMasterReference(item),
+                        onPressed: () => _addV2ItemToCatalog(v2.mealId, item),
+                      ),
+                  if (record.memo case final memo?) Text(memo),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed:
+                            readOnly ||
+                                (legacy == null &&
+                                    (v2 == null ||
+                                        (water == null &&
+                                            !DailyMealV2Editor.canEdit(v2))))
+                            ? null
+                            : () async {
+                                if (v2 != null && water != null) {
+                                  await _editWater(v2);
+                                  return;
+                                }
+                                final updated = await Navigator.push<bool>(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => legacy != null
+                                        ? FoodEditPage(
+                                            meal: legacy,
+                                            returnAfterSave: true,
+                                          )
+                                        : DailyMealV2EditPage(meal: v2!),
+                                  ),
+                                );
+                                if (updated == true) await _loadRecords();
+                              },
+                        icon: const Icon(Icons.edit_outlined),
+                        label: const Text('編集'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: readOnly || (legacy == null && v2 == null)
+                            ? null
+                            : () => legacy != null
+                                  ? _deleteRecord(legacy)
+                                  : _deleteV2Record(v2!),
+                        icon: const Icon(Icons.delete_outline),
+                        label: const Text('削除'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFieldSupply() {
+    final records = _historyOrder
+        .where((e) => e.localDate == _selectedDate)
+        .toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        OutlinedButton.icon(
+          onPressed: _selectDate,
+          icon: const Icon(Icons.calendar_month_outlined),
+          label: Text(_selectedDate ?? '対象日'),
+        ),
+        const SizedBox(height: 12),
+        Expanded(
+          child: _isLoading
+              ? const Center(child: CircularProgressIndicator())
+              : _loadError != null
+              ? Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('記録を読み込めませんでした。'),
+                      Text(_loadError.toString()),
+                      TextButton(
+                        onPressed: _loadRecords,
+                        child: const Text('再試行'),
+                      ),
+                    ],
+                  ),
+                )
+              : records.isEmpty
+              ? const Center(child: Text('この日の記録はありません。'))
+              : ListView.separated(
+                  itemCount: records.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (_, index) => _fieldRecord(records[index]),
+                ),
+        ),
+      ],
+    );
   }
 
   Future<void> _loadRecords({bool showLoading = true}) async {
@@ -694,6 +1044,26 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (BaseCampPresentation.isActive(context)) {
+      return Theme(
+        data: foodSupplyTheme(Theme.of(context)),
+        child: Scaffold(
+          backgroundColor: supplyBackground,
+          appBar: AppBar(
+            backgroundColor: supplyHeader,
+            foregroundColor: supplyLight,
+            title: const Text('FOOD RECORD'),
+            centerTitle: true,
+          ),
+          body: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: _buildFieldSupply(),
+            ),
+          ),
+        ),
+      );
+    }
     return FoodFeatureScaffold(
       appBar: foodFeatureAppBar(
         title: 'FOOD RECORD',
