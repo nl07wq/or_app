@@ -369,7 +369,7 @@ class _RadioScalePainter extends CustomPainter {
             text: '${tenths ~/ 10}',
             style: TextStyle(
               color: palette.primaryText,
-              fontFamily: 'IBMPlexMono',
+              fontFamily: 'ShareTechMono',
               fontSize: 7,
             ),
           ),
@@ -828,7 +828,7 @@ class _WeightHudState extends State<_WeightHud> with TickerProviderStateMixin {
                       child: RichText(
                         text: TextSpan(
                           style: Theme.of(c).textTheme.displaySmall?.copyWith(
-                            fontFamily: 'IBMPlexMono',
+                            fontFamily: 'ShareTechMono',
                             fontSize: MediaQuery.sizeOf(c).width < 340
                                 ? 42
                                 : 46,
@@ -995,7 +995,7 @@ class _Tape extends CustomPainter {
             style: TextStyle(
               color: const Color(0xffc5f5ff).withValues(alpha: .88 * fade),
               fontSize: 12,
-              fontFamily: 'IBMPlexMono',
+              fontFamily: 'ShareTechMono',
             ),
           ),
           textDirection: TextDirection.ltr,
@@ -1003,7 +1003,7 @@ class _Tape extends CustomPainter {
         final selected = TextPainter(
           text: TextSpan(
             text: v.toStringAsFixed(1),
-            style: const TextStyle(fontSize: 12, fontFamily: 'IBMPlexMono'),
+            style: const TextStyle(fontSize: 12, fontFamily: 'ShareTechMono'),
           ),
           textDirection: TextDirection.ltr,
         )..layout();
@@ -1583,7 +1583,7 @@ class _BodyFatRingState extends State<_BodyFatRing> {
                                     softWrap: false,
                                     style: Theme.of(c).textTheme.headlineMedium
                                         ?.copyWith(
-                                          fontFamily: 'IBMPlexMono',
+                                          fontFamily: 'ShareTechMono',
                                           fontSize: compact ? 30 : 33,
                                           fontWeight: FontWeight.w800,
                                         ),
@@ -1755,7 +1755,7 @@ class _CollapsedStatusValue extends StatelessWidget {
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(
                     color: color,
                     fontWeight: FontWeight.w700,
-                    fontFamily: 'IBMPlexMono',
+                    fontFamily: 'ShareTechMono',
                   ),
                 ),
               Icon(Icons.edit_outlined, size: 18, color: color),
