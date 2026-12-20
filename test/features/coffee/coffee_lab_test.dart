@@ -635,6 +635,213 @@ void main() {
     },
   );
 
+  for (final choice in ['correct', 'skip', 'back']) {
+    testWidgets('review stock conflict: $choice', (tester) async {
+      final repository = CoffeeRepository(FakeIndexedDbDatabase());
+      final s = CoffeeSession(
+        'review',
+        brew(stock: 30),
+        CoffeePhase.stopped,
+        1000,
+        0,
+        2000,
+        2000,
+        {},
+        operationDate: date,
+      );
+      await repository.change((state) {
+        state['beans'] = [bean(stock: 30)];
+        state['selected'] = 'bean-a';
+        state['session'] = s.json;
+      });
+      final c = CoffeeController(repository);
+      await c.load();
+      await tester.pumpWidget(
+        MaterialApp(home: CoffeeTimerPage(controller: c)),
+      );
+      final usage = find.widgetWithText(TextFormField, '使用した豆の量（g）');
+      expect(tester.widget<TextFormField>(usage).initialValue, '20');
+      await tester.enterText(usage, '31');
+      tester.testTextInput.hide();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('抽出記録を保存'));
+      await tester.pumpAndSettle();
+      final label = switch (choice) {
+        'correct' => '残量を修正して保存',
+        'skip' => '在庫を更新せず記録',
+        _ => 'レビューに戻る',
+      };
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      if (choice == 'correct') {
+        await tester.enterText(
+          find.widgetWithText(TextFormField, '修正後の実在庫（g）'),
+          '40',
+        );
+        await tester.tap(find.text('修正を確定'));
+        await tester.pumpAndSettle();
+      }
+      final state = await repository.load();
+      if (choice == 'back') {
+        expect(coffeeRows(state['logs']), isEmpty);
+        expect(
+          tester.widget<TextFormField>(usage).controller?.text ??
+              tester.widget<TextFormField>(usage).initialValue,
+          isNotNull,
+        );
+        await tester.tap(find.text('抽出記録を保存'));
+        await tester.pumpAndSettle();
+        expect(find.text('登録残量が不足しています'), findsOneWidget);
+      } else {
+        expect(
+          coffeeRows(state['beans']).single['stock'],
+          choice == 'correct' ? 9 : 30,
+        );
+        expect(
+          coffeeMap(coffeeRows(state['logs']).single['review'])['usage'],
+          31,
+        );
+      }
+      await tester.pumpWidget(const SizedBox());
+      c.dispose();
+    });
+  }
+
+  for (final width in [320.0, 390.0]) {
+    testWidgets('dose and stock correction at ${width.toInt()}px', (
+      tester,
+    ) async {
+      final c = CoffeeController(CoffeeRepository(FakeIndexedDbDatabase()));
+      await c.load();
+      await c.change((state) {
+        state['beans'] = [bean(stock: 30)];
+        state['selected'] = 'bean-a';
+      });
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width, 844);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: const ValueKey('coffee-evidence'),
+          child: MaterialApp(home: CoffeeLabPage(controller: c)),
+        ),
+      );
+      final timer = find.text('BREW TIMER').hitTestable();
+      await tester.scrollUntilVisible(timer, 200);
+      await tester.tap(timer);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextFormField, '豆量（g）'), '31');
+      await tester.pump();
+      expect(find.text('登録残量 30g / 設定量 31g'), findsOneWidget);
+      expect(find.text('登録残量より1g多く設定されています'), findsOneWidget);
+      await captureCoffeeView(tester, 'stock-warning-${width.toInt()}');
+      await tester.tap(find.text('残量を修正'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, '修正後の実在庫（g）'),
+        '40',
+      );
+      await tester.tap(find.text('残量を更新'));
+      await tester.pumpAndSettle();
+      expect(find.text('登録残量 40g'), findsOneWidget);
+      expect(find.text('残量を修正'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      c.dispose();
+    });
+  }
+
+  test(
+    'stock conflicts can be corrected or explicitly skipped atomically',
+    () async {
+      for (final skip in [false, true]) {
+        final db = FakeIndexedDbDatabase();
+        final repository = CoffeeRepository(db);
+        final s = CoffeeSession(
+          'brew',
+          brew(stock: 30),
+          CoffeePhase.stopped,
+          1000,
+          0,
+          2000,
+          2000,
+          {},
+          operationDate: date,
+        );
+        await repository.change((state) {
+          state['beans'] = [bean(stock: 30)];
+          state['selected'] = 'bean-a';
+          state['session'] = s.json;
+        });
+        final c = CoffeeController(repository);
+        await c.load();
+        expect(await c.save({'usage': 31, 'notes': 'keep'}), isFalse);
+        expect(c.stockConflict?.stock, 30);
+        expect(c.session?.id, 'brew');
+        expect(coffeeRows((await repository.load())['logs']), isEmpty);
+        if (!skip) {
+          expect(await c.save({'usage': 31}, correctedStock: 30), isFalse);
+          expect(
+            coffeeRows((await repository.load())['beans']).single['stock'],
+            30,
+          );
+        }
+        db.failNextPutForStore = IndexedDbStoreNames.coffeeLab;
+        expect(
+          await c.save(
+            {'usage': 31, 'notes': 'keep'},
+            correctedStock: skip ? null : 40,
+            skipStock: skip,
+          ),
+          isFalse,
+        );
+        expect(coffeeRows((await repository.load())['logs']), isEmpty);
+        expect(
+          await c.save(
+            {'usage': 31, 'notes': 'keep'},
+            correctedStock: skip ? null : 40,
+            skipStock: skip,
+          ),
+          isTrue,
+        );
+        final state = await repository.load();
+        expect(coffeeRows(state['beans']).single['stock'], skip ? 30 : 9);
+        expect(
+          coffeeRows(state['logs']).single['stockUpdateSkipped'] == true,
+          skip,
+        );
+        await repository.change(
+          (row) => CoffeeRepository.saveBrew(row, s, {
+            'usage': 31,
+          }, correctedStock: 40),
+        );
+        expect(coffeeRows((await repository.load())['logs']), hasLength(1));
+        expect(
+          coffeeRows((await repository.load())['beans']).single['stock'],
+          skip ? 30 : 9,
+        );
+        c.dispose();
+      }
+    },
+  );
+
+  test(
+    'start checks current registered stock and allows untracked beans',
+    () async {
+      final repository = CoffeeRepository(FakeIndexedDbDatabase());
+      final c = CoffeeController(repository, platform: _Instrument());
+      await c.load();
+      await c.change((state) => state['beans'] = [bean(stock: 0)]);
+      expect(await c.start(brew()), isFalse);
+      expect(c.stockConflict?.stock, 0);
+      expect(c.session, isNull);
+      expect(await c.correctStock('bean-a', 30), isTrue);
+      expect(await c.start(brew()), isTrue);
+      c.dispose();
+    },
+  );
+
   test('failed save leaves stopped session and tracked stock intact', () async {
     final db = FakeIndexedDbDatabase();
     final repository = CoffeeRepository(db);
@@ -654,7 +861,7 @@ void main() {
       repository.change(
         (data) => CoffeeRepository.saveBrew(data, s, {'usage': 20.0}),
       ),
-      throwsStateError,
+      throwsA(isA<CoffeeStockConflict>()),
     );
     expect(coffeeMap((await repository.load())['session'])['id'], s.id);
     expect(coffeeRows((await repository.load())['logs']), isEmpty);

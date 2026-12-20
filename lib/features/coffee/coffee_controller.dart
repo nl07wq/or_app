@@ -43,6 +43,7 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
   CoffeeJson? data;
   CoffeeSession? session;
   String? error;
+  CoffeeStockConflict? stockConflict;
   bool soundUnavailable = false;
   bool busy = false;
   bool _visible = true, _disposed = false;
@@ -149,6 +150,7 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
     if (busy || _disposed || !_available) return false;
     busy = true;
     error = null;
+    stockConflict = null;
     _signal();
     try {
       await load();
@@ -156,6 +158,7 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
       await work();
       return true;
     } catch (e) {
+      if (e is CoffeeStockConflict) stockConflict = e;
       error = e.toString();
       return false;
     } finally {
@@ -248,6 +251,13 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
         if (state['session'] != null) {
           throw StateError('Finish or discard the current brew first.');
         }
+        final bean = coffeeRows(
+          state['beans'],
+        ).where((b) => b['id'] == snapshot.bean['id']).firstOrNull;
+        final stock = bean?['stock'] as num?;
+        if (stock != null && stock < snapshot.grams) {
+          throw CoffeeStockConflict(stock, snapshot.grams);
+        }
         state['session'] = next.json;
       });
       if (settings['alarm'] != false) {
@@ -335,14 +345,42 @@ class CoffeeController extends ChangeNotifier with WidgetsBindingObserver {
     if (session case final current?) await _replace(current, null);
   });
 
-  Future<bool> save(CoffeeJson review) => _perform(() async {
+  Future<bool> save(
+    CoffeeJson review, {
+    num? correctedStock,
+    num? expectedStock,
+    bool skipStock = false,
+  }) => _perform(() async {
     if (session case final stopped?) {
       CoffeeRepository.validateReview(review);
       await _write(
-        (state) => CoffeeRepository.saveBrew(state, stopped, review),
+        (state) => CoffeeRepository.saveBrew(
+          state,
+          stopped,
+          review,
+          correctedStock: correctedStock,
+          expectedStock: expectedStock,
+          skipStock: skipStock,
+        ),
       );
     }
   });
+
+  Future<bool> correctStock(String id, int grams, {num? expectedStock}) =>
+      _perform(
+        () => _write((state) {
+          coffeeInt(grams, 0, 1000000);
+          final beans = coffeeRows(state['beans']);
+          final bean = beans.where((b) => b['id'] == id).firstOrNull;
+          if (bean == null ||
+              bean['stock'] == null ||
+              (expectedStock != null && bean['stock'] != expectedStock)) {
+            throw StateError('対象の登録在庫が見つかりません。');
+          }
+          bean['stock'] = grams;
+          state['beans'] = beans;
+        }),
+      );
 
   Future<bool> deleteBean(String id) =>
       _perform(() => _write((state) => CoffeeRepository.deleteBean(state, id)));

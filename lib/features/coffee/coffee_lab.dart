@@ -347,6 +347,95 @@ String _beanStock(CoffeeJson? bean) {
       : '${stock.toString().replaceFirst(RegExp(r'\.0$'), '')} g';
 }
 
+String _stockGrams(num value) =>
+    value.toString().replaceFirst(RegExp(r'\.0$'), '');
+
+/// The value entered is stock before this brew, never stock after consumption.
+Future<int?> _stockDialog(
+  BuildContext context,
+  String name,
+  num stock, {
+  num? minimum,
+  Future<bool> Function(int)? update,
+}) async {
+  var input = _stockGrams(stock);
+  String? error;
+  var busy = false;
+  return showDialog<int>(
+    context: context,
+    barrierDismissible: false,
+    builder: (dialogContext) => Theme(
+      data: _coffeeTheme(),
+      child: StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: const Text('登録残量を修正'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(name),
+                Text('現在の登録残量 ${_stockGrams(stock)}g'),
+                const Text('今回使用する前の実在庫を入力してください。'),
+                TextFormField(
+                  initialValue: input,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: '修正後の実在庫（g）'),
+                  onChanged: (v) => input = v,
+                ),
+                if (error != null)
+                  Text(
+                    error!,
+                    style: const TextStyle(color: Color(0xffffb495)),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: busy ? null : () => Navigator.pop(context),
+              child: const Text('キャンセル'),
+            ),
+            TextButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      final value = int.tryParse(input.trim());
+                      if (value == null ||
+                          value < 0 ||
+                          value > 1000000 ||
+                          (minimum != null && value < minimum)) {
+                        setState(
+                          () => error = minimum == null
+                              ? '0以上の整数を入力してください。'
+                              : '使用量 ${_stockGrams(minimum)}g 以上を入力してください。',
+                        );
+                        return;
+                      }
+                      setState(() {
+                        busy = true;
+                        error = null;
+                      });
+                      final ok = update == null || await update(value);
+                      if (!context.mounted) return;
+                      if (ok) {
+                        Navigator.pop(context, value);
+                      } else {
+                        setState(() {
+                          busy = false;
+                          error = '残量を更新できませんでした。再度お試しください。';
+                        });
+                      }
+                    },
+              child: Text(update == null ? '修正を確定' : '残量を更新'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 CoffeeRecipe _preferredRecipe(CoffeeController c, CoffeeJson? bean, bool ice) {
   final recipes = c.recipes(ice);
   final id = bean?[ice ? 'iceRecipe' : 'hotRecipe'];
@@ -1513,6 +1602,56 @@ class _BrewSettingsState extends State<_BrewSettings> {
               })
           .toString();
   void _update(void Function() change) => setState(change);
+  CoffeeJson? get currentBean =>
+      widget.c.beans.where((b) => b['id'] == bean?['id']).firstOrNull;
+
+  Future<void> _correctStock() async {
+    final selected = currentBean;
+    final stock = selected?['stock'] as num?;
+    if (selected == null || stock == null) return;
+    await _stockDialog(
+      context,
+      selected['name'] as String,
+      stock,
+      update: (value) => widget.c.correctStock(
+        selected['id'] as String,
+        value,
+        expectedStock: stock,
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Widget _stockStatus() => ListenableBuilder(
+    listenable: widget.c,
+    builder: (context, _) {
+      final stock = currentBean?['stock'] as num?;
+      if (currentBean == null) return const SizedBox.shrink();
+      if (stock == null) return const Text('登録残量 未登録');
+      final dose = double.tryParse(grams);
+      final short = dose != null && dose.isFinite && dose > stock;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            short
+                ? '登録残量 ${_stockGrams(stock)}g / 設定量 ${_stockGrams(dose)}g'
+                : '登録残量 ${_stockGrams(stock)}g',
+            style: TextStyle(
+              color: short ? const Color(0xffffb495) : _secondary,
+            ),
+          ),
+          if (short) ...[
+            Text(
+              '登録残量より${_stockGrams(dose - stock)}g多く設定されています',
+              style: const TextStyle(color: Color(0xffffb495)),
+            ),
+            _button('残量を修正', _correctStock),
+          ],
+        ],
+      );
+    },
+  );
   void _select(CoffeeRecipe next) {
     recipe = next;
     ratio = next.ratio.toString();
@@ -1647,46 +1786,49 @@ class _BrewSettingsState extends State<_BrewSettings> {
                   _button(
                     '−1',
                     () => _update(() {
-                      grams = math
-                          .max(.1, (double.tryParse(grams) ?? 20) - 1)
-                          .toString();
+                      grams = _stockGrams(
+                        math.max(.1, (double.tryParse(grams) ?? 20) - 1),
+                      );
                       revision++;
                     }),
                   ),
-                  const SizedBox(width: 8),
-                  const Spacer(),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: _field(
+                      '豆量（g）',
+                      grams,
+                      (v) => _update(() => grams = v),
+                      number: true,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
                   _button(
                     '+1',
                     () => _update(() {
-                      grams = ((double.tryParse(grams) ?? 20) + 1).toString();
+                      grams = _stockGrams((double.tryParse(grams) ?? 20) + 1);
                       revision++;
                     }),
                   ),
                 ],
               ),
+              _stockStatus(),
               _coffeePair(
-                _field(
-                  '豆量（g）',
-                  grams,
-                  (v) => _update(() => grams = v),
-                  number: true,
-                ),
                 _field(
                   '抽出比率（1:x）',
                   ratio,
                   (v) => _update(() => ratio = v),
                   number: true,
                 ),
+                _field('挽き目', grind, (v) => grind = v),
               ),
               _coffeePair(
-                _field('挽き目', grind, (v) => grind = v),
                 _field(
                   '湯温（°C）',
                   temperature,
                   (v) => _update(() => temperature = v),
                   number: true,
                 ),
+                const SizedBox.shrink(),
               ),
               _button('${ice ? 'ICE' : 'HOT'} $strength 比率を保存', () async {
                 try {
@@ -1760,6 +1902,11 @@ class _BrewSettingsState extends State<_BrewSettings> {
           _button('抽出タイマーを開く', () async {
             try {
               final value = _draft();
+              final stock = currentBean?['stock'] as num?;
+              if (stock != null && stock < value.grams) {
+                await _correctStock();
+                return;
+              }
               if (ice) {
                 final saved = await c.change(
                   (data) => data['settings'] = {
@@ -2074,6 +2221,21 @@ class CoffeeTimerPage extends StatefulWidget {
 }
 
 class _CoffeeTimerPageState extends State<CoffeeTimerPage> {
+  Future<void> _start(CoffeeBrew brew) async {
+    final c = widget.controller;
+    if (await c.start(brew) || !mounted || c.stockConflict == null) return;
+    final bean = c.beans.where((b) => b['id'] == brew.bean['id']).firstOrNull;
+    final stock = c.stockConflict!.stock;
+    if (bean == null) return;
+    await _stockDialog(
+      context,
+      bean['name'] as String,
+      stock,
+      update: (value) =>
+          c.correctStock(bean['id'] as String, value, expectedStock: stock),
+    );
+  }
+
   String? _reviewSession;
   @override
   void initState() {
@@ -2233,7 +2395,7 @@ class _CoffeeTimerPageState extends State<CoffeeTimerPage> {
               ),
             ],
             if (session == null)
-              _button('抽出開始', c.busy ? null : () => c.start(brew))
+              _button('抽出開始', c.busy ? null : () => _start(brew))
             else
               Row(
                 children: [
@@ -2389,6 +2551,9 @@ class _Review extends StatefulWidget {
 
 class _ReviewState extends State<_Review> {
   late final CoffeeJson review = {...coffeeMap(widget.record?['review'] ?? {})};
+  late final double? initialUsage = widget.record == null
+      ? widget.session.brew.grams
+      : null;
   final raw = <String, String>{};
   bool saving = false;
   String? error;
@@ -2414,10 +2579,17 @@ class _ReviewState extends State<_Review> {
               if (entry.key != 'usage' || widget.record == null)
                 _field(
                   entry.value,
-                  review[entry.key]?.toString() ?? '',
+                  review[entry.key]?.toString() ??
+                      (entry.key == 'usage'
+                          ? (initialUsage == null
+                                ? ''
+                                : _stockGrams(initialUsage!))
+                          : ''),
                   (v) => setState(() => raw[entry.key] = v),
                   number: true,
                 ),
+            if (widget.record == null)
+              const Text('使用した豆の量は設定豆量を表示しています。実使用量が異なる場合は修正してください。'),
             _reviewWaterTotal(review, raw, s.brew.recipe.ice),
           ]),
         ),
@@ -2502,7 +2674,17 @@ class _ReviewState extends State<_Review> {
                       ? null
                       : coffeeNumber(double.tryParse(entry.value));
                 }
-                final stored = widget.record == null
+                if (widget.record == null) {
+                  review['usage'] = raw.containsKey('usage')
+                      ? (raw['usage']!.trim().isEmpty
+                            ? null
+                            : coffeeNumber(double.tryParse(raw['usage']!)))
+                      : initialUsage;
+                  review['usageSource'] = raw.containsKey('usage')
+                      ? 'user'
+                      : 'setting';
+                }
+                var stored = widget.record == null
                     ? await c.save(review)
                     : await c.change((state) {
                         final records = coffeeRows(state['logs']);
@@ -2511,6 +2693,63 @@ class _ReviewState extends State<_Review> {
                         state['logs'] = records;
                       });
                 if (!mounted) return;
+                if (!stored &&
+                    widget.record == null &&
+                    c.stockConflict != null) {
+                  final conflict = c.stockConflict!;
+                  final choice = await showDialog<String>(
+                    context: context,
+                    builder: (context) => Theme(
+                      data: _coffeeTheme(),
+                      child: AlertDialog(
+                        title: const Text('登録残量が不足しています'),
+                        content: Text(
+                          '登録残量 ${_stockGrams(conflict.stock)}g / 使用量 ${_stockGrams(conflict.usage)}g',
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(context, 'correct'),
+                            child: const Text('残量を修正して保存'),
+                          ),
+                          TextButton(
+                            onPressed: () => Navigator.pop(context, 'skip'),
+                            child: const Text('在庫を更新せず記録'),
+                          ),
+                          TextButton(
+                            onPressed: () => Navigator.pop(context),
+                            child: const Text('レビューに戻る'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                  if (!mounted) return;
+                  if (choice == null) return;
+                  int? corrected;
+                  if (choice == 'correct') {
+                    corrected = await _stockDialog(
+                      context,
+                      s.brew.bean['name'] as String,
+                      conflict.stock,
+                      minimum: conflict.usage,
+                    );
+                    if (!mounted || corrected == null) return;
+                  }
+                  stored = await c.save(
+                    review,
+                    correctedStock: corrected,
+                    expectedStock: conflict.stock,
+                    skipStock: choice == 'skip',
+                  );
+                  if (!mounted) return;
+                  if (stored && choice == 'skip') {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('抽出記録を保存しました。豆在庫は更新していません。'),
+                      ),
+                    );
+                  }
+                }
                 if (stored) {
                   if (widget.record != null) {
                     Navigator.pop(context);
@@ -2862,6 +3101,13 @@ class _BrewDetail extends StatelessWidget {
         _housing(_recordSummary(s)),
         _housing(_recordConditions(s)),
         _housing(_recordActuals(review)),
+        if (review['usageSource'] == 'setting')
+          const Text('使用豆量は抽出開始時の設定値です。', style: TextStyle(color: _secondary)),
+        if (record['stockUpdateSkipped'] == true)
+          const Text(
+            'この記録では豆在庫を更新していません。',
+            style: TextStyle(color: _secondary),
+          ),
         _housing(
           _stack([
             const Text(

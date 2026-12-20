@@ -7,6 +7,13 @@ import 'coffee_model.dart';
 const _store = IndexedDbStoreNames.coffeeLab;
 const _root = 'coffee-lab-v1';
 
+class CoffeeStockConflict implements Exception {
+  const CoffeeStockConflict(this.stock, this.usage);
+  final num stock, usage;
+  @override
+  String toString() => '登録残量 ${stock}g / 使用量 ${usage}g';
+}
+
 class CoffeeRepository {
   const CoffeeRepository(this.database);
   final IndexedDbDatabase database;
@@ -133,8 +140,11 @@ class CoffeeRepository {
   static void saveBrew(
     CoffeeJson state,
     CoffeeSession session,
-    CoffeeJson review,
-  ) {
+    CoffeeJson review, {
+    num? correctedStock,
+    num? expectedStock,
+    bool skipStock = false,
+  }) {
     final logs = coffeeRows(state['logs']);
     if (logs.any((record) => record['id'] == session.id)) return;
     final draft = state['session'];
@@ -147,12 +157,21 @@ class CoffeeRepository {
     final id = session.brew.bean['id'];
     final index = beans.indexWhere((bean) => bean['id'] == id);
     final bean = index < 0 ? {...session.brew.bean} : beans[index];
-    if (bean['stock'] != null && review['usage'] != null) {
-      final remaining = (bean['stock'] as num) - (review['usage'] as num);
+    if (correctedStock != null) {
+      coffeeNumber(correctedStock);
+      if (index < 0 ||
+          bean['stock'] == null ||
+          (expectedStock != null && bean['stock'] != expectedStock)) {
+        throw StateError('登録残量が変更されています。レビューに戻ってください。');
+      }
+      bean['stock'] = correctedStock;
+    }
+    if (!skipStock && bean['stock'] != null && review['usage'] != null) {
+      final stock = bean['stock'] as num;
+      final usage = review['usage'] as num;
+      final remaining = stock - usage;
       if (remaining < 0) {
-        throw StateError(
-          'Recorded usage exceeds tracked stock. Check the bean shelf.',
-        );
+        throw CoffeeStockConflict(stock, usage);
       }
       bean['stock'] = remaining;
     }
@@ -166,6 +185,7 @@ class CoffeeRepository {
         'id': session.id,
         'session': session.json,
         'review': review,
+        if (skipStock) 'stockUpdateSkipped': true,
         'waterLogged': null,
       },
     ];
