@@ -414,8 +414,7 @@ void _caption(
     text: TextSpan(
       text: value,
       style: TextStyle(
-        fontFamily: 'IBMPlexMono',
-        fontFamilyFallback: const ['MPlus1Code'],
+        fontFamily: 'MPlus1Code',
         fontSize: size,
         letterSpacing: 2,
         color: Color(color),
