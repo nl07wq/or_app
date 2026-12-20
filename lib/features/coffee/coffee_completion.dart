@@ -36,8 +36,7 @@ class CoffeeAnalogDial extends StatelessWidget {
                 coffeeTime(seconds),
                 style: const TextStyle(
                   color: _gold,
-                  fontFamily: 'IBMPlexMono',
-                  fontFamilyFallback: ['MPlus1Code'],
+                  fontFamily: 'MPlus1Code',
                   fontSize: 36,
                 ),
               ),
@@ -287,8 +286,7 @@ class _CoffeeCompletionState extends State<CoffeeCompletion>
                         coffeeTime(widget.seconds),
                         style: const TextStyle(
                           color: _gold,
-                          fontFamily: 'IBMPlexMono',
-                          fontFamilyFallback: ['MPlus1Code'],
+                          fontFamily: 'MPlus1Code',
                           fontSize: 28,
                         ),
                       ),
