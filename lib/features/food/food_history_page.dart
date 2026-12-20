@@ -42,6 +42,7 @@ import 'models/food_nutrition_aggregate.dart';
 import 'models/nutrition_models.dart';
 import 'models/recipe_models_v2.dart';
 import 'widgets/food_thumbnail.dart';
+import 'widgets/food_unified_pickers.dart';
 import 'widgets/food_saved_floating_hud.dart';
 import 'widgets/food_vfd_back_button.dart';
 import 'widgets/food_feature_chrome.dart';
@@ -178,12 +179,22 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
   Future<void> _selectDate() async {
     final current = _selectedDate;
     if (current == null) return;
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: DateTime.parse(current),
-      firstDate: DateTime(1900),
-      lastDate: DateTime(2100),
-    );
+    final initial = DateTime.parse(current);
+    final picked = await (BaseCampPresentation.isActive(context)
+        ? showDialog<DateTime>(
+            context: context,
+            builder: (_) => FoodRecordDatePicker(
+              initial: initial,
+              first: DateTime(1900),
+              last: DateTime(2100),
+            ),
+          )
+        : showDatePicker(
+            context: context,
+            initialDate: initial,
+            firstDate: DateTime(1900),
+            lastDate: DateTime(2100),
+          ));
     if (picked != null && mounted) {
       setState(() {
         _selectedDate = OperationLocalDate.fromDateTime(picked).value;

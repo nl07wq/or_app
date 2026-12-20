@@ -651,6 +651,8 @@ void main() {
     await tester.pumpAndSettle();
     await _tapThumbnailChoice(tester, 'friedFood');
     await tester.pumpAndSettle();
+    await tester.tap(find.text('DONE'));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('SAVE'));
     await tester.tap(find.text('SAVE'));
     await tester.pumpAndSettle();

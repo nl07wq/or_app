@@ -34,6 +34,7 @@ import 'services/japanese_package_ocr_parser.dart';
 import 'widgets/food_ocr_scanner.dart';
 import 'widgets/food_pfc_balance_card.dart';
 import 'widgets/food_thumbnail.dart';
+import 'widgets/food_unified_pickers.dart';
 import 'widgets/food_form_theme.dart';
 import 'widgets/food_quantity_unit_field.dart';
 import 'widgets/food_feature_chrome.dart';
@@ -1247,6 +1248,16 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
   Future<void> _selectThumbnail() async {
     final baseCampArtwork =
         BaseCampPresentation.isActive(context) || isFoodSupply(context);
+    if (baseCampArtwork) {
+      final result = await showDialog<FoodThumbnailResult>(
+        context: context,
+        builder: (_) => FoodThumbnailPicker(initial: _visualKey),
+      );
+      if (result == null || !mounted || result.key == _visualKey) return;
+      GlobalTouchRipple.previewFeedback(TouchFeedbackSound.cursor);
+      setState(() => _visualKey = result.key);
+      return;
+    }
     final selection = await showModalBottomSheet<_FoodVisualSelection>(
       context: context,
       isScrollControlled: true,
