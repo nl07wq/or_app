@@ -2708,7 +2708,7 @@ class _SendSequencePainter extends CustomPainter {
         style: TextStyle(
           color: _ice.withValues(alpha: textAlpha),
           fontSize: 8,
-          fontFamily: 'IBMPlexMono',
+          fontFamily: 'ShareTechMono',
           letterSpacing: .45,
         ),
       ),
@@ -3019,7 +3019,7 @@ class _SendSequencePainter extends CustomPainter {
         style: TextStyle(
           color: color,
           fontSize: size,
-          fontFamily: 'IBMPlexMono',
+          fontFamily: 'ShareTechMono',
           fontWeight: FontWeight.w500,
         ),
       ),
@@ -3041,7 +3041,7 @@ class _SendSequencePainter extends CustomPainter {
         style: TextStyle(
           color: color,
           fontSize: size,
-          fontFamily: 'IBMPlexMono',
+          fontFamily: 'ShareTechMono',
         ),
       ),
       textDirection: TextDirection.ltr,
@@ -3065,7 +3065,7 @@ class _SendSequencePainter extends CustomPainter {
         style: TextStyle(
           color: color,
           fontSize: size,
-          fontFamily: 'IBMPlexMono',
+          fontFamily: 'ShareTechMono',
         ),
       ),
       textDirection: TextDirection.ltr,
