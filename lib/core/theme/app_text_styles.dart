@@ -5,11 +5,10 @@ import 'app_colors.dart';
 class AppTextStyles {
   AppTextStyles._();
 
-  static const bootTechnicalFontFamily = 'IBMPlexMono';
+  static const bootTechnicalFontFamily = 'ShareTechMono';
 
   static const bootTechnical = TextStyle(
     fontFamily: bootTechnicalFontFamily,
-    fontFamilyFallback: ['MPlus1Code'],
     fontWeight: FontWeight.w400,
   );
 
