@@ -14,12 +14,14 @@ class CoffeeStageArt extends StatefulWidget {
     required this.paused,
     this.active = true,
     this.reducedMotion = false,
+    this.equipmentOnly = false,
   });
   final CoffeeBrew brew;
   final int elapsedMs;
   final bool paused;
   final bool active;
   final bool reducedMotion;
+  final bool equipmentOnly;
 
   @override
   State<CoffeeStageArt> createState() => _CoffeeStageArtState();
@@ -60,14 +62,19 @@ class _CoffeeStageArtState extends State<CoffeeStageArt>
   Widget build(BuildContext context) => RepaintBoundary(
     child: AnimatedBuilder(
       animation: _motion,
-      builder: (context, _) => SizedBox(
-        height: 320,
-        child: CustomPaint(
-          painter: _CoffeeStagePainter(
-            brew: widget.brew,
-            elapsedMs: widget.elapsedMs,
-            motionMs: (_motion.value * 9600).round(),
-            reducedMotion: widget.reducedMotion,
+      builder: (context, _) => LayoutBuilder(
+        builder: (context, constraints) => SizedBox(
+          height: widget.equipmentOnly
+              ? 112
+              : math.min(330.0, constraints.maxWidth * 330 / 390),
+          child: CustomPaint(
+            painter: _CoffeeStagePainter(
+              brew: widget.brew,
+              elapsedMs: widget.elapsedMs,
+              motionMs: (_motion.value * 9600).round(),
+              reducedMotion: widget.reducedMotion,
+              equipmentOnly: widget.equipmentOnly,
+            ),
           ),
         ),
       ),
@@ -81,11 +88,13 @@ class _CoffeeStagePainter extends CustomPainter {
     required this.elapsedMs,
     required this.motionMs,
     required this.reducedMotion,
+    required this.equipmentOnly,
   });
   final CoffeeBrew brew;
   final int elapsedMs;
   final int motionMs;
   final bool reducedMotion;
+  final bool equipmentOnly;
 
   static const _bg = Color(0xff211713);
   static const _dial = Color(0xff130d09);
@@ -97,11 +106,25 @@ class _CoffeeStagePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (equipmentOnly) {
+      final seconds = elapsedMs / 1000;
+      final stage = brew.stage(seconds.floor());
+      canvas.save();
+      canvas.clipRect(Offset.zero & size);
+      final scale = math.min(size.width / 174, size.height / 180);
+      canvas.translate((size.width - 174 * scale) / 2, 0);
+      canvas.scale(scale);
+      canvas.translate(-96, -36);
+      _equipment(canvas, stage, seconds);
+      canvas.restore();
+      return;
+    }
     final scale = math.min(size.width / 390, size.height / 330);
     canvas.save();
+    canvas.clipRect(Offset.zero & size);
     canvas.translate((size.width - 390 * scale) / 2, 0);
     canvas.scale(scale);
-    canvas.drawRect(const Rect.fromLTWH(0, 0, 390, 480), Paint()..color = _bg);
+    canvas.drawRect(const Rect.fromLTWH(0, 0, 390, 330), Paint()..color = _bg);
     final seconds = elapsedMs / 1000;
     final stage = brew.stage(seconds.floor());
     final duration = math.max(1, stage.end - stage.start);
@@ -112,7 +135,6 @@ class _CoffeeStagePainter extends CustomPainter {
         ? 1.0
         : .65 + .35 * math.cos(2 * math.pi * ((3 - warning) / 1));
     _dialPaint(canvas, progress, pulse, stage, seconds);
-    _equipment(canvas, stage, seconds);
     canvas.restore();
   }
 
@@ -484,11 +506,14 @@ class _CoffeeStagePainter extends CustomPainter {
         ),
       ),
       textDirection: TextDirection.ltr,
-    )..layout();
+    )..layout(maxWidth: 190);
     p.paint(canvas, Offset(center.dx - p.width / 2, center.dy - p.height / 2));
   }
 
   @override
   bool shouldRepaint(covariant _CoffeeStagePainter oldDelegate) =>
-      oldDelegate.elapsedMs != elapsedMs || oldDelegate.motionMs != motionMs;
+      oldDelegate.elapsedMs != elapsedMs ||
+      oldDelegate.motionMs != motionMs ||
+      oldDelegate.equipmentOnly != equipmentOnly ||
+      oldDelegate.reducedMotion != reducedMotion;
 }

@@ -1,4 +1,10 @@
+import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:or_app/core/state/app_initialization_state.dart';
 import 'package:or_app/core/widgets/operation_app_bar.dart';
@@ -21,6 +27,22 @@ import 'package:or_app/features/repositories/app_repository_container.dart';
 import '../../repositories/indexed_db/fake_indexed_db_database.dart';
 
 const date = '2026-11-01';
+Future<void> captureCoffeeView(WidgetTester tester, String name) async {
+  await tester.runAsync(() async {
+    final boundary = tester.renderObject<RenderRepaintBoundary>(
+      find.byKey(const ValueKey('coffee-evidence')),
+    );
+    final image = await boundary.toImage(pixelRatio: 1);
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    final directory = Directory('build/coffee_lab_evidence')
+      ..createSync(recursive: true);
+    await File(
+      '${directory.path}/$name.png',
+    ).writeAsBytes(bytes!.buffer.asUint8List());
+    image.dispose();
+  });
+}
+
 final stamp = DateTime.utc(2026, 11, 1, 10);
 CoffeeJson bean({double? stock}) => {
   'id': 'bean-a',
@@ -78,6 +100,17 @@ class _Instrument extends CoffeePlatform {
 }
 
 void main() {
+  setUpAll(() async {
+    final loader = FontLoader('MPlus1Code')
+      ..addFont(
+        Future.value(
+          ByteData.sublistView(
+            await File('assets/fonts/MPLUS1Code-wght.ttf').readAsBytes(),
+          ),
+        ),
+      );
+    await loader.load();
+  });
   TestWidgetsFlutterBinding.ensureInitialized();
   tearDown(AppRepositoryRegistry.resetForTesting);
 
@@ -669,7 +702,7 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(find.byType(CoffeeStageArt), findsOneWidget);
+      expect(find.byType(CoffeeStageArt), findsNWidgets(2));
       expect(find.text('36 g'), findsNWidgets(2));
       expect(
         tester.widget<Scaffold>(find.byType(Scaffold)).backgroundColor,
@@ -677,7 +710,7 @@ void main() {
       );
       expect(
         Theme.of(
-          tester.element(find.byType(CoffeeStageArt)),
+          tester.element(find.byType(CoffeeStageArt).first),
         ).scaffoldBackgroundColor,
         const Color(0xff211713),
       );
@@ -1003,16 +1036,35 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(
-      MaterialApp(
-        home: CoffeeTimerPage(controller: c, pending: brew()),
+      RepaintBoundary(
+        key: const ValueKey('coffee-evidence'),
+        child: MaterialApp(
+          home: CoffeeTimerPage(controller: c, pending: brew()),
+        ),
       ),
     );
     await c.start(brew());
     await tester.pump(const Duration(milliseconds: 300));
-    final stop = find.text('STOP').hitTestable();
+    await captureCoffeeView(tester, 'timer-320');
+    final dial = tester.getRect(find.byType(CoffeeStageArt).first);
+    final equipment = tester.getRect(find.byType(CoffeeStageArt).last);
+    expect(equipment.top, greaterThanOrEqualTo(dial.bottom));
+    final stop = find.text('抽出終了').hitTestable();
     await tester.scrollUntilVisible(stop, 175);
     await tester.tap(stop);
     await tester.pumpAndSettle();
+    await captureCoffeeView(tester, 'review-320');
+    expect(find.text('酸味'), findsOneWidget);
+    final acidity = find
+        .ancestor(of: find.text('酸味'), matching: find.byType(Semantics))
+        .first;
+    final five = find.descendant(of: acidity, matching: find.text('5')).first;
+    await tester.ensureVisible(five);
+    await tester.pump();
+    await tester.tap(five);
+    await tester.pump();
+    await tester.tap(five);
+    await tester.pump();
     final save = find.text('抽出記録を保存').hitTestable();
     expect(save, findsOneWidget);
     await tester.tap(save);
@@ -1020,6 +1072,33 @@ void main() {
     expect(c.session, isNull);
     expect(coffeeRows((await c.repository.load())['logs']), hasLength(1));
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    c.dispose();
+  });
+
+  testWidgets('390px timer keeps equipment below the dial', (tester) async {
+    final c = CoffeeController(CoffeeRepository(FakeIndexedDbDatabase()));
+    await c.load();
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: const ValueKey('coffee-evidence'),
+        child: MaterialApp(
+          home: CoffeeTimerPage(controller: c, pending: brew(ice: true)),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(
+      tester.getRect(find.byType(CoffeeStageArt).last).top,
+      greaterThanOrEqualTo(
+        tester.getRect(find.byType(CoffeeStageArt).first).bottom,
+      ),
+    );
+    await captureCoffeeView(tester, 'timer-390');
     await tester.pumpWidget(const SizedBox());
     c.dispose();
   });
