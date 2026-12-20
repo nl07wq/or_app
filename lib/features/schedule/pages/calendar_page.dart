@@ -74,7 +74,7 @@ class CalendarRingBinderTitle extends StatelessWidget {
                     'CALENDAR',
                     style: TextStyle(
                       color: Color(0xffe2f9ff),
-                      fontFamily: 'IBMPlexMono',
+                      fontFamily: 'ShareTechMono',
                       fontSize: 18,
                       fontWeight: FontWeight.w400,
                       letterSpacing: 1.6,
