@@ -37,7 +37,8 @@ enum FoodVisualKey {
   surimi,
   riceBall,
   noodles,
-  bread;
+  bread,
+  friedFood;
 
   String get stableId => name;
 

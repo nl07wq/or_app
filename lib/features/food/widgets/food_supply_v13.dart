@@ -360,62 +360,14 @@ class FoodSupplyThumbnail extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox(
     width: width,
     height: height,
-    child: visualKey == null
-        ? const CustomPaint(painter: _SupplyPackage())
-        : FoodThumbnail(visualKey: visualKey, size: width),
-  );
-}
-
-class _SupplyPackage extends CustomPainter {
-  const _SupplyPackage();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint();
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(2)),
-      paint..color = const Color(0xffb2a382),
-    );
-    canvas.save();
-    canvas.translate(size.width / 2, size.height / 2);
-    final scale = (size.width / 43).clamp(0.0, size.height / 49);
-    canvas.scale(scale);
-    final package = RRect.fromRectAndRadius(
-      Rect.fromLTWH(-15.5, -19, 31, 38),
-      const Radius.circular(1),
-    );
-    canvas.drawRRect(package, paint..color = const Color(0xffd8cba8));
-    canvas.drawRRect(
-      package,
-      paint
-        ..color = supplyBorder
-        ..style = PaintingStyle.stroke,
-    );
-    canvas.drawLine(
-      const Offset(-15, -12),
-      const Offset(15, -12),
-      paint..color = const Color(0xffb4a88b),
-    );
-    canvas.drawRect(
-      const Rect.fromLTWH(-10.5, -6, 21, 13),
-      paint
-        ..color = supplyPanel
-        ..style = PaintingStyle.fill,
-    );
-    final label = TextPainter(
-      text: const TextSpan(
-        text: 'FOOD',
-        style: TextStyle(fontFamily: 'Arial', fontSize: 7, color: supplyMuted),
+    child: Center(
+      child: FoodThumbnail(
+        visualKey: visualKey,
+        size: width < height ? width : height,
+        baseCampArtwork: true,
       ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    label.paint(canvas, Offset(-label.width / 2, -label.height / 2));
-    label.dispose();
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_SupplyPackage oldDelegate) => false;
+    ),
+  );
 }
 
 class FoodSupplyStrip extends StatelessWidget {

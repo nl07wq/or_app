@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
+import '../../themes/base_camp/base_camp_presentation.dart';
 import '../models/food_catalog_models.dart';
 
 abstract final class FoodVisualIconResolver {
@@ -25,6 +27,7 @@ abstract final class FoodVisualIconResolver {
     FoodVisualKey.riceBall => Symbols.rice_bowl,
     FoodVisualKey.noodles => Symbols.ramen_dining,
     FoodVisualKey.bread => Symbols.bakery_dining,
+    FoodVisualKey.friedFood => Icons.restaurant_menu,
     null => fallback,
   };
 
@@ -66,6 +69,7 @@ String foodVisualKeyLabel(FoodVisualKey key) => switch (key) {
   FoodVisualKey.riceBall => 'RICE BALL',
   FoodVisualKey.noodles => 'NOODLES',
   FoodVisualKey.bread => 'BREAD',
+  FoodVisualKey.friedFood => 'FRIED FOOD',
   _ => key.stableId.toUpperCase(),
 };
 
@@ -75,17 +79,37 @@ class FoodThumbnail extends StatelessWidget {
     required this.visualKey,
     this.size = 40,
     this.fallbackIcon = Icons.restaurant_menu,
+    this.baseCampArtwork = false,
   });
 
   final FoodVisualKey? visualKey;
   final double size;
   final IconData fallbackIcon;
+  final bool baseCampArtwork;
 
   static const double _customAssetScale = 0.68;
 
   @override
   Widget build(BuildContext context) {
     final key = visualKey;
+    if (baseCampArtwork || BaseCampPresentation.isActive(context)) {
+      return SizedBox.square(
+        dimension: size,
+        child: Padding(
+          padding: const EdgeInsets.all(2),
+          child: SvgPicture.asset(
+            'assets/images/food_thumbnail_v13/${key?.stableId ?? 'not_set'}.svg',
+            key: ValueKey(
+              key == null
+                  ? 'food-thumbnail-fallback'
+                  : 'food-thumbnail-${key.stableId}',
+            ),
+            fit: BoxFit.contain,
+            alignment: Alignment.center,
+          ),
+        ),
+      );
+    }
     final color = Theme.of(context).colorScheme.onSurfaceVariant;
     final asset = FoodThumbnailAssetResolver.resolve(key);
     return SizedBox.square(

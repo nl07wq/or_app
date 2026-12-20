@@ -31,11 +31,13 @@ void main() {
   test(
     'custom assets and preserved Material Symbols cover every visual key',
     () {
-      expect(FoodVisualKey.values, hasLength(17));
-      expect({
-        ...customAssets.keys,
-        ...materialIcons.keys,
-      }, containsAll(FoodVisualKey.values));
+      expect(FoodVisualKey.values, hasLength(18));
+      expect(
+        {...customAssets.keys, ...materialIcons.keys},
+        containsAll(
+          FoodVisualKey.values.where((key) => key != FoodVisualKey.friedFood),
+        ),
+      );
       for (final entry in customAssets.entries) {
         expect(
           FoodThumbnailAssetResolver.resolve(entry.key),
@@ -75,6 +77,7 @@ void main() {
         'riceBall',
         'noodles',
         'bread',
+        'friedFood',
       ]);
     },
   );

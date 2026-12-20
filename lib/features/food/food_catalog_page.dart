@@ -1245,6 +1245,8 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
   };
 
   Future<void> _selectThumbnail() async {
+    final baseCampArtwork =
+        BaseCampPresentation.isActive(context) || isFoodSupply(context);
     final selection = await showModalBottomSheet<_FoodVisualSelection>(
       context: context,
       isScrollControlled: true,
@@ -1275,6 +1277,7 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
                       children: [
                         _FoodVisualChoice(
                           visualKey: null,
+                          baseCampArtwork: baseCampArtwork,
                           selected: _visualKey == null,
                           onTap: () => Navigator.pop(
                             context,
@@ -1282,14 +1285,17 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
                           ),
                         ),
                         for (final visualKey in FoodVisualKey.values)
-                          _FoodVisualChoice(
-                            visualKey: visualKey,
-                            selected: _visualKey == visualKey,
-                            onTap: () => Navigator.pop(
-                              context,
-                              _FoodVisualSelection(visualKey),
+                          if (visualKey != FoodVisualKey.friedFood ||
+                              baseCampArtwork)
+                            _FoodVisualChoice(
+                              visualKey: visualKey,
+                              baseCampArtwork: baseCampArtwork,
+                              selected: _visualKey == visualKey,
+                              onTap: () => Navigator.pop(
+                                context,
+                                _FoodVisualSelection(visualKey),
+                              ),
                             ),
-                          ),
                       ],
                     ),
                   ),
@@ -2410,11 +2416,13 @@ class _FoodThumbnailField extends StatelessWidget {
 class _FoodVisualChoice extends StatelessWidget {
   const _FoodVisualChoice({
     required this.visualKey,
+    required this.baseCampArtwork,
     required this.selected,
     required this.onTap,
   });
 
   final FoodVisualKey? visualKey;
+  final bool baseCampArtwork;
   final bool selected;
   final VoidCallback onTap;
 
@@ -2450,7 +2458,11 @@ class _FoodVisualChoice extends StatelessWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                FoodThumbnail(visualKey: visualKey, size: 52),
+                FoodThumbnail(
+                  visualKey: visualKey,
+                  size: 52,
+                  baseCampArtwork: baseCampArtwork,
+                ),
                 AppSpacing.gapXS,
                 Text(label, maxLines: 1),
               ],

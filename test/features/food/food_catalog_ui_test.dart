@@ -11,6 +11,7 @@ import 'package:or_app/features/food/models/nutrition_models.dart';
 import 'package:or_app/features/food/repository/food_catalog_repository.dart';
 import 'package:or_app/features/food/widgets/food_pfc_balance_card.dart';
 import 'package:or_app/features/food/widgets/food_thumbnail.dart';
+import 'package:or_app/features/themes/base_camp/base_camp_presentation.dart';
 import 'package:or_app/features/repositories/app_repository_container.dart';
 
 import '../../repositories/indexed_db/fake_indexed_db_database.dart';
@@ -601,6 +602,68 @@ void main() {
     );
   }
 
+  testWidgets('BASE CAMP V13 fried thumbnail survives save and reopen', (
+    tester,
+  ) async {
+    final original = _entry(
+      id: '11111111-1111-4111-8111-111111111111',
+      name: 'Long food name for thumbnail verification',
+    );
+    final repository = _MemoryCatalogRepository([original]);
+    tester.view.physicalSize = const Size(320, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    Future<void> open(FoodCatalogEntry entry) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: BaseCampScreenEntry(
+            screen: BaseCampScreen.food,
+            child: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => Navigator.push<void>(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => BaseCampScreenEntry(
+                      screen: BaseCampScreen.food,
+                      child: FoodCatalogEditorPage(
+                        repository: repository,
+                        initialEntry: entry,
+                        supply: true,
+                      ),
+                    ),
+                  ),
+                ),
+                child: const Text('OPEN'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('OPEN'));
+      await tester.pumpAndSettle();
+    }
+
+    await open(original);
+    final change = find.byKey(const ValueKey('food-catalog-thumbnail-change'));
+    await tester.ensureVisible(change);
+    await tester.tap(change);
+    await tester.pumpAndSettle();
+    await _tapThumbnailChoice(tester, 'friedFood');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('SAVE'));
+    await tester.tap(find.text('SAVE'));
+    await tester.pumpAndSettle();
+    final saved = (await repository.list()).single;
+    expect(saved.visualKey, FoodVisualKey.friedFood);
+    await open(saved);
+    expect(
+      find.byKey(const ValueKey('food-thumbnail-friedFood')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('thumbnail selector exposes exact options and persists edits', (
     tester,
   ) async {
@@ -651,7 +714,8 @@ void main() {
     final expectedChoiceKeys = {
       'food-thumbnail-choice-not-set',
       for (final key in FoodVisualKey.values)
-        'food-thumbnail-choice-${key.stableId}',
+        if (key != FoodVisualKey.friedFood)
+          'food-thumbnail-choice-${key.stableId}',
     };
     final seenChoiceKeys = <String>{};
     for (var page = 0; page < 5; page++) {

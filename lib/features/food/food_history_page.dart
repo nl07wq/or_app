@@ -289,12 +289,29 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
                   for (final item in record.items)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
-                      child: Text(
-                        [
-                          item.displayName,
-                          if (item.quantityLabel.isNotEmpty) item.quantityLabel,
-                          FoodNutritionFormatter.nutrition(item.nutrition),
-                        ].join(' · '),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          FoodThumbnail(
+                            visualKey: _catalogEntries[item.catalogReferenceId]
+                                ?.visualKey,
+                            baseCampArtwork: true,
+                            size: 35,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              [
+                                item.displayName,
+                                if (item.quantityLabel.isNotEmpty)
+                                  item.quantityLabel,
+                                FoodNutritionFormatter.nutrition(
+                                  item.nutrition,
+                                ),
+                              ].join(' · '),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   if (legacy != null)
