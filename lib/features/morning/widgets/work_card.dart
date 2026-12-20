@@ -644,7 +644,7 @@ class _WorkClockRowState extends State<_WorkClockRow> {
                     widget.controller.text,
                     style: Theme.of(context).textTheme.titleLarge?.copyWith(
                       color: cs.primary,
-                      fontFamily: 'IBMPlexMono',
+                      fontFamily: 'ShareTechMono',
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -699,7 +699,7 @@ class _WorkClockRowState extends State<_WorkClockRow> {
                 Text(
                   widget.controller.text,
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    fontFamily: 'IBMPlexMono',
+                    fontFamily: 'ShareTechMono',
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -808,7 +808,7 @@ class _BreakTimeStepperState extends State<_BreakTimeStepper> {
                     _label,
                     style: Theme.of(context).textTheme.titleLarge?.copyWith(
                       color: color,
-                      fontFamily: 'IBMPlexMono',
+                      fontFamily: 'ShareTechMono',
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -858,7 +858,7 @@ class _BreakTimeStepperState extends State<_BreakTimeStepper> {
               key: const ValueKey('work-break-value'),
               style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                 fontSize: 30,
-                fontFamily: 'IBMPlexMono',
+                fontFamily: 'ShareTechMono',
                 fontWeight: FontWeight.w800,
               ),
             ),
