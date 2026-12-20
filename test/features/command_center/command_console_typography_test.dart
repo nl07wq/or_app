@@ -48,7 +48,7 @@ void main() {
       effective('OR-APP // COMMAND').fontFamily,
       CommandConsoleTypography.family,
     );
-    expect(effective('OTHER').fontFamily, 'PressStart2P');
+    expect(effective('OTHER').fontFamily, CommandConsoleTypography.family);
   });
 
   test('console hierarchy uses available weights', () {

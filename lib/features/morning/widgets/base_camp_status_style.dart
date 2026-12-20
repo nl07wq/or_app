@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../themes/base_camp/base_camp_presentation.dart';
-import '../../themes/base_camp/base_camp_retro_theme.dart';
 import '../../themes/base_camp/base_camp_retro_terminal.dart';
 
 bool isBaseCampStatus(BuildContext context) =>
@@ -14,8 +13,8 @@ TextStyle baseCampStatusReadoutStyle(
   double? fontSize,
   Color? color,
 }) => (source ?? const TextStyle()).copyWith(
-  fontFamily: baseCampPixelFontFamily,
-  fontFamilyFallback: const <String>[baseCampJapaneseFontFallback],
+  fontFamily: 'IBMPlexMono',
+  fontFamilyFallback: const <String>['MPlus1Code'],
   fontSize: fontSize,
   fontWeight: FontWeight.w700,
   height: 1.15,

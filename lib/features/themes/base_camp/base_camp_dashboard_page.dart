@@ -36,8 +36,8 @@ import 'package:or_app/features/report_sync/models/formal_record_change.dart';
 import 'package:or_app/features/repositories/app_repository_container.dart';
 import 'package:or_app/features/schedule/pages/calendar_page.dart';
 import 'package:or_app/features/system/widgets/system_menu_button.dart';
-import 'package:or_app/features/themes/base_camp/base_camp_retro_theme.dart';
 import 'package:or_app/features/themes/base_camp/base_camp_soldier_motion.dart';
+import 'package:or_app/features/themes/base_camp/base_camp_retro_theme.dart';
 import 'package:or_app/features/themes/base_camp/base_camp_soldier_pixelation.dart';
 import 'package:or_app/features/themes/base_camp/base_camp_asset_metrics.dart';
 import 'package:or_app/features/themes/base_camp/base_camp_facility_assets.dart';
@@ -2073,66 +2073,85 @@ class _TerminalInformationPage extends StatelessWidget {
   final VoidCallback onTap;
   final Widget child;
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: '$title. Tap for expanded detail.',
-    child: Material(
-      color: Colors.transparent,
-      child: InkWell(
-        key: ValueKey('base-camp-terminal-page-${page.name}'),
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(7),
-        child: DecoratedBox(
-          key: const ValueKey('base-camp-compact-housing'),
-          decoration: BoxDecoration(
-            color: _CompactHousing.face,
-            border: Border.all(color: _CompactHousing.border),
-            borderRadius: BorderRadius.circular(7),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(6),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        title,
-                        style: TextStyle(
-                          color: _CompactHousing.title,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: .9,
+  Widget build(BuildContext context) {
+    final content = Semantics(
+      button: true,
+      label: '$title. Tap for expanded detail.',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: ValueKey('base-camp-terminal-page-${page.name}'),
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(7),
+          child: DecoratedBox(
+            key: const ValueKey('base-camp-compact-housing'),
+            decoration: BoxDecoration(
+              color: _CompactHousing.face,
+              border: Border.all(color: _CompactHousing.border),
+              borderRadius: BorderRadius.circular(7),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          title,
+                          style: TextStyle(
+                            color: _CompactHousing.title,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: .9,
+                          ),
                         ),
                       ),
-                    ),
-                    Icon(
-                      Icons.open_in_full,
-                      size: 12,
-                      color: _CompactHousing.expand,
-                    ),
-                  ],
-                ),
-                Text(
-                  subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: _CompactHousing.subtitle,
-                    fontSize: 7,
-                    letterSpacing: .65,
+                      Icon(
+                        Icons.open_in_full,
+                        size: 12,
+                        color: _CompactHousing.expand,
+                      ),
+                    ],
                   ),
-                ),
-                const SizedBox(height: 3),
-                Expanded(child: child),
-              ],
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: _CompactHousing.subtitle,
+                      fontSize: 7,
+                      letterSpacing: .65,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Expanded(child: child),
+                ],
+              ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+    if (page != _TerminalPage.progress) return content;
+    final theme = Theme.of(context);
+    return Theme(
+      data: theme.copyWith(
+        textTheme: theme.textTheme.apply(
+          fontFamily: baseCampPixelFontFamily,
+          fontFamilyFallback: const [baseCampJapaneseFontFallback],
+        ),
+      ),
+      child: DefaultTextStyle.merge(
+        style: const TextStyle(
+          fontFamily: baseCampPixelFontFamily,
+          fontFamilyFallback: [baseCampJapaneseFontFallback],
+        ),
+        child: content,
+      ),
+    );
+  }
 }
 
 class _ProgressPreview extends StatelessWidget {
@@ -2530,7 +2549,8 @@ class BaseCampTacticalScheduleRow extends StatelessWidget {
               overflow: TextOverflow.visible,
               style: TextStyle(
                 color: ink,
-                fontFamily: baseCampJapaneseFontFallback,
+                fontFamily: 'IBMPlexMono',
+                fontFamilyFallback: const ['MPlus1Code'],
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
                 height: 1,
@@ -2709,6 +2729,7 @@ class BaseCampProgressStatusLine extends StatelessWidget {
                 final base = DefaultTextStyle.of(context).style.merge(
                   const TextStyle(
                     fontFamily: baseCampPixelFontFamily,
+                    fontFamilyFallback: [baseCampJapaneseFontFallback],
                     fontSize: maximumFontSize,
                     height: 1.25,
                     fontWeight: FontWeight.w700,
@@ -2883,7 +2904,7 @@ class BaseCampResponsiveReadout extends StatelessWidget {
       builder: (context, constraints) {
         final base = DefaultTextStyle.of(context).style.merge(
           const TextStyle(
-            fontFamily: baseCampPixelFontFamily,
+            fontFamily: 'IBMPlexMono',
             fontSize: statusDataFontSize,
             height: 1.25,
             fontWeight: FontWeight.w700,

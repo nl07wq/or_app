@@ -299,7 +299,7 @@ ui.Picture _recordInstrument() {
   ]) {
     canvas.drawCircle(point, 2, Paint()..color = const Color(0xff9ba482));
   }
-  instrumentText(
+  _progressPixelText(
     canvas,
     'OPERATION PROGRESS',
     25,
@@ -324,9 +324,9 @@ ui.Picture _recordInstrument() {
     const Color(0xff657251),
     2,
   );
-  instrumentText(canvas, 'FORMAL RECORD STATE', 34, 128, 10, _sectionInk);
-  instrumentText(canvas, 'DAILY RECORD PROGRESS', 34, 282, 10, _sectionInk);
-  instrumentText(canvas, 'OPTIONAL RECORD', 34, 542, 9, _sectionInk);
+  _progressPixelText(canvas, 'FORMAL RECORD STATE', 34, 128, 10, _sectionInk);
+  _progressPixelText(canvas, 'DAILY RECORD PROGRESS', 34, 282, 10, _sectionInk);
+  _progressPixelText(canvas, 'OPTIONAL RECORD', 34, 542, 9, _sectionInk);
   final divider = instrumentStroke(const Color(0xff536047), 1);
   for (final y in const [294.0, 526.0]) {
     canvas.drawLine(Offset(34, y), Offset(326, y), divider);
@@ -355,7 +355,7 @@ ui.Picture _recordInstrument() {
     // exposes line/selection metrics, not these ink bounds.
     final leftBearing = j == 5 ? 1.25 : 0.0;
     final right = text.length * 10 - 1.25;
-    instrumentText(
+    _progressPixelText(
       canvas,
       text,
       mark.label.dx - (leftBearing + right) / 2,
@@ -392,7 +392,7 @@ class _TerminalPainter extends CustomPainter {
           strokeWidth: 2,
         );
       }
-      instrumentText(
+      _progressPixelText(
         canvas,
         i == 5 ? 'TRAINING' : _required[i],
         34,
@@ -401,7 +401,7 @@ class _TerminalPainter extends CustomPainter {
         p.ink,
         fit: 114,
       );
-      instrumentText(
+      _progressPixelText(
         canvas,
         _label(states[i]),
         224,
@@ -541,7 +541,7 @@ class BaseCampMeterPainter extends CustomPainter {
     canvas.restore();
     canvas.save();
     canvas.clipRRect(instrumentRounded(_percentageLcd.deflate(.5), 2));
-    instrumentText(
+    _progressPixelText(
       canvas,
       'PROGRESS',
       165,
@@ -549,7 +549,7 @@ class BaseCampMeterPainter extends CustomPainter {
       8,
       color.withValues(alpha: .75),
     );
-    instrumentText(
+    _progressPixelText(
       canvas,
       '$count/5',
       311,
@@ -558,7 +558,7 @@ class BaseCampMeterPainter extends CustomPainter {
       color,
       align: TextAlign.right,
     );
-    instrumentText(canvas, '%', 276, 254, 19, color);
+    _progressPixelText(canvas, '%', 276, 254, 19, color);
     final digits = value.percentage.toString();
     final base = _digitOrigins[digits.length - 1];
     final glow = Paint()
@@ -594,3 +594,26 @@ class BaseCampMeterPainter extends CustomPainter {
       from != oldDelegate.from ||
       target != oldDelegate.target;
 }
+
+void _progressPixelText(
+  Canvas canvas,
+  String text,
+  double x,
+  double baseline,
+  double size,
+  Color color, {
+  TextAlign align = TextAlign.left,
+  double? fit,
+  double verticalScale = 1,
+}) => instrumentText(
+  canvas,
+  text,
+  x,
+  baseline,
+  size,
+  color,
+  align: align,
+  fit: fit,
+  verticalScale: verticalScale,
+  fontFamily: 'PressStart2P',
+);

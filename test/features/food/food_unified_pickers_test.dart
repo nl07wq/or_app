@@ -173,10 +173,15 @@ void main() {
     }
 
     await open();
+    expect(find.text('SELECT DATE'), findsOneWidget);
+    expect(find.text('DATE NAVIGATOR'), findsNothing);
+    for (final legend in ['SELECTED', 'SUN', 'HOLIDAY']) {
+      expect(find.text(legend), findsOneWidget);
+    }
     await tester.tap(find.text('›'));
     await tester.pumpAndSettle();
     expect(find.text('JANUARY 2027'), findsOneWidget);
-    await tester.tap(find.text('TODAY'));
+    await tester.tap(find.widgetWithText(TextButton, 'TODAY'));
     await tester.pumpAndSettle();
     expect(find.text('FEBRUARY 2027'), findsOneWidget);
     expect(committed, isNull);
@@ -186,7 +191,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(committed, isNull);
     await open();
-    await tester.tap(find.text('TODAY'));
+    await tester.tap(find.widgetWithText(TextButton, 'TODAY'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('OK'));
     await tester.pumpAndSettle();

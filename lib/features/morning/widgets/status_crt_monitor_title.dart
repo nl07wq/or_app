@@ -443,7 +443,7 @@ TextSpan _settledTerminalText(String title) => TextSpan(
 abstract final class _TerminalStyles {
   static const prompt = TextStyle(
     color: Color(0xFF6EBAAD),
-    fontFamily: 'ShareTechMono',
+    fontFamily: 'IBMPlexMono',
     fontWeight: FontWeight.w400,
     height: 1,
     fontSize: 12,
@@ -451,7 +451,7 @@ abstract final class _TerminalStyles {
   );
   static const status = TextStyle(
     color: Color(0xFF91E3D1),
-    fontFamily: 'ShareTechMono',
+    fontFamily: 'IBMPlexMono',
     fontWeight: FontWeight.w400,
     height: 1,
     fontSize: 22,
@@ -460,7 +460,7 @@ abstract final class _TerminalStyles {
   );
   static const cursor = TextStyle(
     color: Color(0xFF72C6B8),
-    fontFamily: 'ShareTechMono',
+    fontFamily: 'IBMPlexMono',
     fontWeight: FontWeight.w400,
     height: 1,
     fontSize: 12,

@@ -336,7 +336,7 @@ class _SleepDurationOrbitalInputState
                   widget.controller.text,
                   style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                     fontWeight: FontWeight.w800,
-                    fontFamily: 'ShareTechMono',
+                    fontFamily: 'IBMPlexMono',
                   ),
                 ),
               const SizedBox(width: 10),
@@ -524,7 +524,7 @@ class _SleepScoreGaugeState extends State<_SleepScoreGauge> {
         final theme = Theme.of(context);
         final numericStyle =
             (theme.textTheme.headlineLarge ?? const TextStyle()).copyWith(
-              fontFamily: 'ShareTechMono',
+              fontFamily: 'IBMPlexMono',
             );
         final numericReadout = Text.rich(
           key: const ValueKey('status-sleep-score-lcd-readout'),
@@ -726,7 +726,7 @@ class _CollapsedRecoveryValue extends StatelessWidget {
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(
                     color: color,
                     fontWeight: FontWeight.w700,
-                    fontFamily: 'ShareTechMono',
+                    fontFamily: 'IBMPlexMono',
                   ),
                 ),
               Icon(Icons.edit_outlined, size: 18, color: color),

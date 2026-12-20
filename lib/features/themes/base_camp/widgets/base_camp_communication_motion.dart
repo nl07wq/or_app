@@ -441,7 +441,7 @@ class _BaseCampCommunicationMotionState
                                       textAlign: TextAlign.center,
                                       style: TextStyle(
                                         color: phosphor,
-                                        fontFamily: 'PressStart2P',
+                                        fontFamily: 'IBMPlexMono',
                                         fontSize: 12,
                                         height: 1.35,
                                         letterSpacing: -.4,
@@ -692,7 +692,7 @@ class _CommunicationStatusStrip extends StatelessWidget {
                         : crt
                         ? BaseCampCrt.phosphor
                         : const Color(0xffb8cf72),
-                    fontFamily: 'PressStart2P',
+                    fontFamily: 'IBMPlexMono',
                     fontSize: 10,
                     height: 1.2,
                     letterSpacing: -.4,

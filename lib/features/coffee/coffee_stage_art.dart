@@ -144,7 +144,8 @@ Widget _dialLabels(CoffeeBrew brew, int elapsedMs, double width) {
             Text(
               coffeeTime(math.max(0, (stage.end - seconds).ceil())),
               style: TextStyle(
-                fontFamily: 'MPlus1Code',
+                fontFamily: 'IBMPlexMono',
+                fontFamilyFallback: const ['MPlus1Code'],
                 fontSize: 64 * scale,
                 height: 1,
                 fontWeight: FontWeight.bold,
@@ -162,7 +163,8 @@ Widget _dialLabels(CoffeeBrew brew, int elapsedMs, double width) {
             Text(
               '${coffeeTime(seconds.floor())} / ${coffeeTime(brew.recipe.finish)}',
               style: TextStyle(
-                fontFamily: 'MPlus1Code',
+                fontFamily: 'IBMPlexMono',
+                fontFamilyFallback: const ['MPlus1Code'],
                 fontSize: 16 * scale,
                 color: const Color(0xffc5a586),
               ),

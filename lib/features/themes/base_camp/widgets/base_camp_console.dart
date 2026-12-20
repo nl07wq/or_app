@@ -16,7 +16,7 @@ const consoleAmber = Color(0xffd4b65d);
 const consoleError = Color(0xffff554d);
 
 TextStyle consoleLabel(double size, [Color color = consoleGreen]) => TextStyle(
-  fontFamily: 'PressStart2P',
+  fontFamily: 'IBMPlexMono',
   fontFamilyFallback: const ['MPlus1Code'],
   fontSize: size,
   height: 1.4,
@@ -24,9 +24,9 @@ TextStyle consoleLabel(double size, [Color color = consoleGreen]) => TextStyle(
 );
 
 const consoleBody = TextStyle(
-  fontFamily: 'MPlus1Code',
+  fontFamily: 'IBMPlexMono',
+  fontFamilyFallback: ['MPlus1Code'],
   fontWeight: FontWeight.w700,
-  fontVariations: [FontVariation('wght', 700)],
   height: 1.5,
   color: consolePeak,
 );
@@ -75,12 +75,8 @@ class BaseCampConsole extends StatelessWidget {
       colorScheme: colors,
       cardColor: consolePanel,
       textTheme: theme.textTheme.apply(
-        fontFamily: commandConsole
-            ? CommandConsoleTypography.family
-            : 'MPlus1Code',
-        fontFamilyFallback: commandConsole
-            ? CommandConsoleTypography.fallback
-            : null,
+        fontFamily: CommandConsoleTypography.family,
+        fontFamilyFallback: CommandConsoleTypography.fallback,
         bodyColor: consolePeak,
         displayColor: consoleGreen,
       ),

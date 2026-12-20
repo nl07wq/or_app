@@ -11,7 +11,7 @@ import 'base_camp_expanded_terminal.dart';
 const _label = Color(0xffb5c39b);
 const _green = Color(0xffb6d578);
 const _waterLight = Color(0xff90c8b8);
-const _font = TextStyle(fontFamily: baseCampPixelFontFamily, color: _label);
+const _font = TextStyle(fontFamily: 'IBMPlexMono', color: _label);
 
 class BaseCampHydrationUnit extends StatelessWidget {
   const BaseCampHydrationUnit({

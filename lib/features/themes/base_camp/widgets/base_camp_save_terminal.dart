@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../base_camp_presentation.dart';
-import '../base_camp_retro_theme.dart';
 import 'base_camp_crt.dart';
 import '../../../../core/services/device_settings_controller.dart';
 
@@ -434,7 +433,7 @@ class BaseCampSavePainter extends CustomPainter {
         text: TextSpan(
           text: value,
           style: TextStyle(
-            fontFamily: baseCampPixelFontFamily,
+            fontFamily: 'IBMPlexMono',
             color: ink,
             fontSize: size,
           ),

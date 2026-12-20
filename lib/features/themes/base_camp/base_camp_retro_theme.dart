@@ -3,11 +3,23 @@ import 'package:flutter/material.dart';
 const baseCampPixelFontFamily = 'PressStart2P';
 const baseCampJapaneseFontFallback = 'DotGothic16';
 
+class BaseCampTypographyMarker
+    extends ThemeExtension<BaseCampTypographyMarker> {
+  const BaseCampTypographyMarker();
+  @override
+  BaseCampTypographyMarker copyWith() => this;
+  @override
+  BaseCampTypographyMarker lerp(
+    covariant BaseCampTypographyMarker? other,
+    double t,
+  ) => this;
+}
+
 /// BASE CAMP-only typography. Colors and component geometry remain inherited
 /// from the current application theme; only the type system changes.
 abstract final class BaseCampRetroTheme {
   static bool isApplied(ThemeData theme) =>
-      theme.textTheme.bodyMedium?.fontFamily == baseCampPixelFontFamily;
+      theme.extension<BaseCampTypographyMarker>() != null;
 
   static ThemeData apply(ThemeData base) {
     if (isApplied(base)) {
@@ -16,6 +28,7 @@ abstract final class BaseCampRetroTheme {
     return base.copyWith(
       textTheme: _textTheme(base.textTheme),
       primaryTextTheme: _textTheme(base.primaryTextTheme),
+      extensions: [...base.extensions.values, const BaseCampTypographyMarker()],
     );
   }
 
@@ -23,8 +36,8 @@ abstract final class BaseCampRetroTheme {
   /// measurement must not begin with a platform fallback face.
   static TextStyle japaneseControl(TextStyle? source) =>
       (source ?? const TextStyle()).copyWith(
-        fontFamily: baseCampJapaneseFontFallback,
-        fontFamilyFallback: const <String>[baseCampPixelFontFamily],
+        fontFamily: 'IBMPlexMono',
+        fontFamilyFallback: const <String>['MPlus1Code'],
         fontWeight: FontWeight.w700,
         height: 1.2,
       );
@@ -41,8 +54,7 @@ abstract final class BaseCampRetroTheme {
     titleSmall: _pixel(source.titleSmall, size: 10, height: 1.45),
     bodyLarge: _pixel(source.bodyLarge, size: 12, height: 1.55),
     bodyMedium: _pixel(source.bodyMedium, size: 10, height: 1.55),
-    // Small copy keeps the same Latin/Japanese pixel pairing. DotGothic16 is
-    // the explicit Japanese fallback rather than a smooth system font.
+    // Small copy uses the same bundled Latin and Japanese font hierarchy.
     bodySmall: _small(source.bodySmall, size: 10, height: 1.5),
     labelLarge: _pixel(source.labelLarge, size: 10, height: 1.45),
     labelMedium: _pixel(source.labelMedium, size: 8, height: 1.5),
@@ -54,8 +66,8 @@ abstract final class BaseCampRetroTheme {
     required double size,
     required double height,
   }) => source?.copyWith(
-    fontFamily: baseCampPixelFontFamily,
-    fontFamilyFallback: const <String>[baseCampJapaneseFontFallback],
+    fontFamily: 'IBMPlexMono',
+    fontFamilyFallback: const <String>['MPlus1Code'],
     fontSize: size,
     fontWeight: FontWeight.w700,
     height: height,
@@ -67,8 +79,8 @@ abstract final class BaseCampRetroTheme {
     required double size,
     required double height,
   }) => source?.copyWith(
-    fontFamily: baseCampPixelFontFamily,
-    fontFamilyFallback: const <String>[baseCampJapaneseFontFallback],
+    fontFamily: 'IBMPlexMono',
+    fontFamilyFallback: const <String>['MPlus1Code'],
     fontSize: size,
     fontWeight: FontWeight.w700,
     height: height,

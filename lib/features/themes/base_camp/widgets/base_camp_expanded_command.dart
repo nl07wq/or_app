@@ -9,7 +9,6 @@ import '../../../operation_date/services/japanese_holiday_reference_service.dart
 import '../../../reminders/repository/reminder_repository.dart';
 import '../../../schedule/models/schedule_plan_revision.dart';
 import '../../../schedule/repository/schedule_repository.dart';
-import '../base_camp_retro_theme.dart';
 import 'base_camp_command_events.dart';
 import 'base_camp_access_key.dart';
 import 'base_camp_expanded_terminal.dart';
@@ -458,8 +457,8 @@ TextStyle _textStyle(
   Color color, {
   double? height,
 }) => TextStyle(
-  fontFamily: baseCampPixelFontFamily,
-  fontFamilyFallback: const [baseCampJapaneseFontFallback, 'sans-serif'],
+  fontFamily: 'IBMPlexMono',
+  fontFamilyFallback: const ['MPlus1Code', 'sans-serif'],
   fontSize: size * scale,
   color: color,
   height: height,
@@ -985,7 +984,7 @@ class _Intent extends StatelessWidget {
   TextSpan _body(Color color) {
     const japanese = TextStyle(
       fontFamily: 'MPlus1Code',
-      fontFamilyFallback: [baseCampJapaneseFontFallback, 'sans-serif'],
+      fontFamilyFallback: ['IBMPlexMono', 'sans-serif'],
       fontWeight: FontWeight.w700,
       fontVariations: [FontVariation('wght', 700)],
       locale: Locale('ja'),

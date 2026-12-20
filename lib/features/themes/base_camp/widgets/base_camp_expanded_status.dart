@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../dashboard/models/dynamic_daily_target.dart';
-import '../base_camp_retro_theme.dart';
 import 'base_camp_access_key.dart';
 import 'base_camp_expanded_terminal.dart';
 
@@ -636,10 +635,7 @@ class _EnergyLegend {
       final painter = TextPainter(
         text: TextSpan(
           text: item.label,
-          style: const TextStyle(
-            fontFamily: baseCampPixelFontFamily,
-            fontSize: nominal,
-          ),
+          style: const TextStyle(fontFamily: 'IBMPlexMono', fontSize: nominal),
         ),
         textDirection: TextDirection.ltr,
         maxLines: 1,
@@ -753,7 +749,7 @@ abstract final class BaseCampStatusReadout {
         text: TextSpan(
           text: value,
           style: TextStyle(
-            fontFamily: baseCampPixelFontFamily,
+            fontFamily: 'IBMPlexMono',
             fontSize: size,
             color: ink,
           ),

@@ -272,7 +272,7 @@ class _DataVaultImpulseSelector extends StatelessWidget {
             'DATA VAULT / IMPULSE MODE',
             style: TextStyle(
               color: Color(0xff89dceb),
-              fontFamily: 'ShareTechMono',
+              fontFamily: 'IBMPlexMono',
               fontSize: 11,
               letterSpacing: .8,
             ),
@@ -337,7 +337,7 @@ class _DataVaultImpulseSelector extends StatelessWidget {
                             ).withValues(alpha: active ? .92 : .30),
                           ),
                           textStyle: const TextStyle(
-                            fontFamily: 'ShareTechMono',
+                            fontFamily: 'IBMPlexMono',
                             fontSize: 10,
                           ),
                         ),
@@ -405,7 +405,7 @@ class HistoryMemoryModuleTitle extends StatelessWidget {
         color: variant == HistoryTitleVariant.archivePlate
             ? const Color(0xffdcebf2)
             : const Color(0xffd8faff),
-        fontFamily: 'ShareTechMono',
+        fontFamily: 'IBMPlexMono',
         fontSize: variant == HistoryTitleVariant.memoryModule ? 17 : 19,
         fontWeight: FontWeight.w400,
         letterSpacing: variant == HistoryTitleVariant.memoryModule

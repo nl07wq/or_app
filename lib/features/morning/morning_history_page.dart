@@ -369,9 +369,9 @@ class _PlateValue extends StatelessWidget {
           MixedScriptText(
             value,
             style: Theme.of(context).textTheme.titleSmall?.copyWith(
-              fontFamily: baseCamp ? 'PressStart2P' : null,
+              fontFamily: baseCamp ? 'IBMPlexMono' : null,
               fontFamilyFallback: baseCamp
-                  ? const <String>['DotGothic16']
+                  ? const <String>['MPlus1Code']
                   : null,
               fontWeight: baseCamp ? FontWeight.w700 : null,
             ),

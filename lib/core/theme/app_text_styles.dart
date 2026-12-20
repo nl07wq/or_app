@@ -5,11 +5,11 @@ import 'app_colors.dart';
 class AppTextStyles {
   AppTextStyles._();
 
-  /// The bundled narrow terminal face used by the Boot presentation.
-  static const bootTechnicalFontFamily = 'ShareTechMono';
+  static const bootTechnicalFontFamily = 'IBMPlexMono';
 
   static const bootTechnical = TextStyle(
     fontFamily: bootTechnicalFontFamily,
+    fontFamilyFallback: ['MPlus1Code'],
     fontWeight: FontWeight.w400,
   );
 

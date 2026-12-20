@@ -120,12 +120,16 @@ void instrumentText(
   TextAlign align = TextAlign.left,
   double? fit,
   double verticalScale = 1,
+  String fontFamily = 'IBMPlexMono',
 }) {
   final painter = TextPainter(
     text: TextSpan(
       text: text,
       style: TextStyle(
-        fontFamily: baseCampPixelFontFamily,
+        fontFamily: fontFamily,
+        fontFamilyFallback: fontFamily == baseCampPixelFontFamily
+            ? const [baseCampJapaneseFontFallback]
+            : const ['MPlus1Code'],
         fontSize: size,
         color: color,
       ),

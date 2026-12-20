@@ -4,8 +4,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-import '../base_camp_retro_theme.dart';
-
 const _black = Color(0xff020c04);
 const _ambient = Color(0xff163d1c);
 const _green = Color(0xff80ef70);
@@ -690,9 +688,9 @@ class _BootArtwork extends ChangeNotifier {
             color: color,
             fontSize: size,
             height: 1.6,
-            fontFamily: pixel ? baseCampPixelFontFamily : 'MPlus1Code',
-            fontFamilyFallback: const ['monospace'],
-            fontVariations: const [ui.FontVariation('wght', 550)],
+            fontFamily: 'IBMPlexMono',
+            fontFamilyFallback: const ['MPlus1Code'],
+            fontWeight: FontWeight.w500,
           ),
         ),
         textDirection: TextDirection.ltr,

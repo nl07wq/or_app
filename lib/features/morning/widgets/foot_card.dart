@@ -182,7 +182,7 @@ class _FootCardState extends State<FootCard> {
       fontSize: 20,
       fontWeight: weight,
       color: color,
-      fontFamily: 'ShareTechMono',
+      fontFamily: 'IBMPlexMono',
     );
     const key = Key('foot-pain-current-value');
     if (baseCamp || !_hasSelectedValue) {
@@ -443,7 +443,7 @@ class _FootPainScalePainter extends CustomPainter {
     final textStyle = TextStyle(
       color: colors.onSurfaceVariant.withValues(alpha: .76),
       fontSize: 11,
-      fontFamily: 'ShareTechMono',
+      fontFamily: 'IBMPlexMono',
     );
     for (var index = 0; index < 10; index++) {
       final position = Offset.lerp(start, end, index / 9)!;
@@ -494,7 +494,7 @@ class _FootPainScalePainter extends CustomPainter {
           style: const TextStyle(
             color: Color(0xffa4c9e6),
             fontSize: 11,
-            fontFamily: 'ShareTechMono',
+            fontFamily: 'IBMPlexMono',
           ),
         ),
         textDirection: TextDirection.ltr,

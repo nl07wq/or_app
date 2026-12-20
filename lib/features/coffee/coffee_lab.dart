@@ -107,7 +107,8 @@ ThemeData _coffeeTheme() {
     colorScheme: scheme,
     scaffoldBackgroundColor: _background,
     textTheme: ThemeData.dark().textTheme.apply(
-      fontFamily: 'MPlus1Code',
+      fontFamily: 'IBMPlexMono',
+      fontFamilyFallback: ['MPlus1Code'],
       bodyColor: _text,
       displayColor: _text,
     ),
@@ -2626,7 +2627,8 @@ Widget _lcd(String label, String value) => Container(
         value,
         textAlign: TextAlign.center,
         style: const TextStyle(
-          fontFamily: 'MPlus1Code',
+          fontFamily: 'IBMPlexMono',
+          fontFamilyFallback: ['MPlus1Code'],
           fontWeight: FontWeight.w700,
           color: _lcdInk,
           fontSize: 17,
@@ -2680,7 +2682,8 @@ class CoffeeMiniTimer extends StatelessWidget {
                         fit: BoxFit.scaleDown,
                         child: DefaultTextStyle(
                           style: const TextStyle(
-                            fontFamily: 'MPlus1Code',
+                            fontFamily: 'IBMPlexMono',
+                            fontFamilyFallback: ['MPlus1Code'],
                             color: _text,
                             fontSize: 11,
                           ),

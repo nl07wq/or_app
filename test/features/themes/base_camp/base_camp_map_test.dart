@@ -1103,6 +1103,94 @@ void main() {
     );
   });
 
+  for (final width in [320.0, 390.0]) {
+    testWidgets(
+      'facility artwork and plates stay aligned after zoom at $width',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: width,
+                  child: BaseCampMap(onFacilityPressed: _ignoreFacility),
+                ),
+              ),
+            ),
+          ),
+        );
+        await _pumpUntilFacilityLayer(tester);
+        final viewer = tester.widget<InteractiveViewer>(
+          find.byKey(const ValueKey('base-camp-map')),
+        );
+        final matrix = Matrix4.identity()
+          ..setEntry(0, 0, 1.1)
+          ..setEntry(1, 1, 1.1)
+          ..setEntry(0, 3, -8)
+          ..setEntry(1, 3, -8);
+        viewer.transformationController!.value = matrix;
+        await tester.pump();
+        viewer.transformationController!.value = matrix;
+        await tester.pump();
+        expect(viewer.transformationController!.value, matrix);
+        final rect = tester.getRect(
+          find.byKey(const ValueKey('base-camp-map')),
+        );
+        final geometry = BaseCampMapGeometry.contain(rect.size);
+        final configuration = baseCampMapConfigurationController.value;
+        for (final facility in baseCampFacilities) {
+          final object = configuration.objects.values.singleWhere(
+            (object) => object.assetId == facility.id,
+          );
+          final slot = baseCampFacilities.singleWhere((f) => f.id == object.id);
+          final outline = baseCampFacilityOutlineForConfiguration(
+            slot,
+            configuration,
+          );
+          final center =
+              outline.reduce((a, b) => a + b) / outline.length.toDouble();
+          final local = geometry.normalizedToViewport(center);
+          await tester.tapAt(
+            rect.topLeft +
+                MatrixUtils.transformPoint(
+                  viewer.transformationController!.value,
+                  local,
+                ),
+          );
+          await tester.pump();
+          expect(
+            tester
+                .widget<BaseCampFacilityLabelLayer>(
+                  find.byType(BaseCampFacilityLabelLayer),
+                )
+                .highlightedId,
+            facility.id,
+            reason: 'Plate for ${facility.id} at width $width',
+          );
+          final label = configuration.labels[facility.id]!;
+          final plate = baseCampFacilityLabelRect(label, geometry).center;
+          await tester.tapAt(
+            rect.topLeft +
+                MatrixUtils.transformPoint(
+                  viewer.transformationController!.value,
+                  plate,
+                ),
+          );
+          await tester.pump();
+          expect(
+            tester
+                .widget<BaseCampFacilityLabelLayer>(
+                  find.byType(BaseCampFacilityLabelLayer),
+                )
+                .highlightedId,
+            facility.id,
+            reason: 'Plate ${facility.id} at $plate on $rect',
+          );
+        }
+      },
+    );
+  }
+
   testWidgets('facility label taps use the same confirmation flow', (
     tester,
   ) async {
@@ -2129,10 +2217,12 @@ Future<void> _tapOpaqueFacility(WidgetTester tester, String facilityId) async {
   final rect = tester.getRect(finder);
   final facility = baseCampFacilities.singleWhere((f) => f.id == facilityId);
   final geometry = BaseCampMapGeometry.contain(rect.size);
-  final source = baseCampFacilityOutlineForConfiguration(
-    facility,
-    baseCampMapConfigurationController.value,
+  final configuration = baseCampMapConfigurationController.value;
+  final object = configuration.objects.values.singleWhere(
+    (object) => object.visible && object.assetId == facilityId,
   );
+  final slot = baseCampFacilities.singleWhere((f) => f.id == object.id);
+  final source = baseCampFacilityOutlineForConfiguration(slot, configuration);
   final center = source.reduce((a, b) => a + b) / source.length.toDouble();
   final point = geometry.sourceToViewport(
     Offset(

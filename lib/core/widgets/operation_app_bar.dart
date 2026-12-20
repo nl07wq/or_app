@@ -72,7 +72,8 @@ AppBar operationAppBar(
                         softWrap: false,
                         style: const TextStyle(
                           inherit: false,
-                          fontFamily: 'MPlus1Code',
+                          fontFamily: 'IBMPlexMono',
+                          fontFamilyFallback: ['MPlus1Code'],
                           color: Colors.white,
                           fontSize: 20,
                           fontWeight: FontWeight.bold,

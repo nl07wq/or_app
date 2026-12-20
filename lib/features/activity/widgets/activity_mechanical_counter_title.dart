@@ -499,7 +499,7 @@ class _MechanicalCounterCell extends StatelessWidget {
   Widget build(BuildContext context) {
     const textStyle = TextStyle(
       color: Color(0xFFF0EEE4),
-      fontFamily: 'ShareTechMono',
+      fontFamily: 'IBMPlexMono',
       fontSize: 19,
       fontWeight: FontWeight.w700,
       height: 1,

@@ -506,15 +506,16 @@ List<Offset> baseCampFacilityOutlineForConfiguration(
   );
   final object = configuration.objects[facility.id] ?? fallback;
   final center = fallback.position;
-  final cosine = math.cos(object.rotation);
-  final sine = math.sin(object.rotation);
+  final rotation = object.rotation - fallback.rotation;
+  final cosine = math.cos(rotation);
+  final sine = math.sin(rotation);
   return (configuration.facilityOutlines[facility.id] ?? facility.outline())
       .map((normalized) {
         final source = Offset(
           normalized.dx * baseCampMapSourceSize.width,
           normalized.dy * baseCampMapSourceSize.height,
         );
-        final relative = (source - center) * object.scale;
+        final relative = (source - center) * (object.scale / fallback.scale);
         final rotated = Offset(
           relative.dx * cosine - relative.dy * sine,
           relative.dx * sine + relative.dy * cosine,
@@ -537,6 +538,31 @@ bool baseCampFacilityOutlineContains(
   List<Offset> normalizedOutline,
   Offset normalizedPosition,
 ) => (Path()..addPolygon(normalizedOutline, true)).contains(normalizedPosition);
+
+/// Artwork identity can differ from the calibrated placement slot identity.
+BaseCampFacility baseCampFacilityForObject(BaseCampMapObject object) =>
+    baseCampFacilities.firstWhere(
+      (facility) => facility.id == object.assetId,
+      orElse: () =>
+          baseCampFacilities.firstWhere((facility) => facility.id == object.id),
+    );
+
+String? baseCampFacilityObjectIdForSelection(
+  String facilityId,
+  BaseCampMapConfiguration configuration,
+) {
+  for (final object in configuration.objects.values) {
+    if (object.visible && object.assetId == facilityId) return object.id;
+  }
+  for (final object in configuration.objects.values) {
+    if (object.visible &&
+        object.id == facilityId &&
+        !baseCampFacilities.any((facility) => facility.id == object.assetId)) {
+      return object.id;
+    }
+  }
+  return null;
+}
 
 class BaseCampMap extends StatefulWidget {
   const BaseCampMap({
@@ -1573,7 +1599,12 @@ class _BaseCampMapState extends State<BaseCampMap>
                                     assetResolver: _assetResolver,
                                     onObjectResolved:
                                         _recordFacilityObjectResolved,
-                                    highlightedObjectId: glowingFacility?.id,
+                                    highlightedObjectId: glowingFacility == null
+                                        ? null
+                                        : baseCampFacilityObjectIdForSelection(
+                                            glowingFacility.id,
+                                            configuration,
+                                          ),
                                     highlightOpacity:
                                         _selectionVisibility.value * pulse,
                                   );
@@ -1641,53 +1672,58 @@ class _BaseCampMapState extends State<BaseCampMap>
               // surfaces above it and mirror its matrix so facility taps stay
               // aligned without competing with its full-screen recognizer.
               Positioned.fill(
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final geometry = BaseCampMapGeometry.contain(
-                      constraints.biggest,
-                    );
-                    return Transform(
-                      alignment: Alignment.topLeft,
-                      transform: _transform.value,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          for (final facility in baseCampFacilities)
-                            if (configuration.labels[facility.id]
-                                case final label? when label.visible)
-                              for (final rect in baseCampLabelTapRects(
-                                label,
-                                geometry,
-                                configuration.objects.values
-                                    .map(
-                                      (object) => baseCampObjectViewportRect(
-                                        object,
-                                        geometry,
-                                      ),
-                                    )
-                                    .toList(growable: false),
-                              ))
-                                _BaseCampFacilityLabelTarget(
-                                  facility: facility,
-                                  rect: rect,
-                                  onPressed: () => _openFacility(facility),
+                child: AnimatedBuilder(
+                  animation: _transform,
+                  builder: (context, _) => LayoutBuilder(
+                    builder: (context, constraints) {
+                      final geometry = BaseCampMapGeometry.contain(
+                        constraints.biggest,
+                      );
+                      return Transform(
+                        alignment: Alignment.topLeft,
+                        transform: _transform.value,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            for (final facility in baseCampFacilities)
+                              if (configuration.objects[facility.id]
+                                  case final object? when object.visible)
+                                _BaseCampAlphaFacilityTarget(
+                                  facility: baseCampFacilityForObject(object),
+                                  object: object,
+                                  geometry: geometry,
+                                  configuration: configuration,
+                                  assetResolver: _assetResolver,
+                                  enabled: _facilityLayerRevealed,
+                                  onPressed: () => _openFacility(
+                                    baseCampFacilityForObject(object),
+                                  ),
                                 ),
-                          for (final facility in baseCampFacilities)
-                            if (configuration.objects[facility.id]
-                                case final object?)
-                              _BaseCampAlphaFacilityTarget(
-                                facility: facility,
-                                object: object,
-                                geometry: geometry,
-                                configuration: configuration,
-                                assetResolver: _assetResolver,
-                                enabled: _facilityLayerRevealed,
-                                onPressed: () => _openFacility(facility),
-                              ),
-                        ],
-                      ),
-                    );
-                  },
+                            for (final facility in baseCampFacilities)
+                              if (configuration.labels[facility.id]
+                                  case final label? when label.visible)
+                                for (final rect in baseCampLabelTapRects(
+                                  label,
+                                  geometry,
+                                  configuration.objects.values
+                                      .map(
+                                        (object) => baseCampObjectViewportRect(
+                                          object,
+                                          geometry,
+                                        ),
+                                      )
+                                      .toList(growable: false),
+                                ))
+                                  _BaseCampFacilityLabelTarget(
+                                    facility: facility,
+                                    rect: rect,
+                                    onPressed: () => _openFacility(facility),
+                                  ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
                 ),
               ),
               Positioned(
@@ -1727,7 +1763,6 @@ class _FacilityConfirmation extends StatelessWidget {
     required this.onYes,
     required this.enabled,
   });
-
   final BaseCampFacility facility;
   final VoidCallback onNo;
   final VoidCallback onYes;
@@ -1743,66 +1778,76 @@ class _FacilityConfirmation extends StatelessWidget {
       child: Semantics(
         container: true,
         label: 'Facility navigation confirmation',
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: const Color(0xE9142026),
-            border: Border.all(
-              color: const Color(0xFF68E8F2).withValues(alpha: .65),
-            ),
-            borderRadius: BorderRadius.circular(8),
-            boxShadow: const <BoxShadow>[
-              BoxShadow(
-                color: Color(0x5540C9DC),
-                blurRadius: 12,
-                spreadRadius: 1,
-              ),
-            ],
-          ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
-            child: Row(
-              children: [
-                Expanded(
-                  child: DefaultTextStyle(
-                    style: Theme.of(context).textTheme.labelSmall!.copyWith(
-                      color: const Color(0xFFDDFBFF),
-                      height: 1.25,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: const Color(0xE9142026),
+                    border: Border.all(
+                      color: const Color(0xFF68E8F2).withValues(alpha: .65),
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Text('BASE CAMP / FACILITY SELECT'),
-                        const SizedBox(height: 2),
-                        Text(
-                          facility.label,
-                          style: Theme.of(context).textTheme.titleSmall!
-                              .copyWith(
-                                color: const Color(0xFF68E8F2),
-                                fontWeight: FontWeight.w700,
-                              ),
-                        ),
-                        const Text('この施設へ移動しますか？'),
-                      ],
-                    ),
+                    borderRadius: BorderRadius.circular(8),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x5540C9DC),
+                        blurRadius: 12,
+                        spreadRadius: 1,
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(width: 8),
-                _ConfirmationButton(
-                  key: const ValueKey('base-camp-confirm-no'),
-                  label: 'NO',
-                  onPressed: enabled ? onNo : null,
-                ),
-                const SizedBox(width: 6),
-                _ConfirmationButton(
-                  key: const ValueKey('base-camp-confirm-yes'),
-                  label: 'YES',
-                  highlighted: true,
-                  onPressed: enabled ? onYes : null,
-                ),
-              ],
+              ),
             ),
-          ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: IgnorePointer(
+                      child: DefaultTextStyle(
+                        style: Theme.of(context).textTheme.labelSmall!.copyWith(
+                          color: const Color(0xFFDDFBFF),
+                          height: 1.25,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text('BASE CAMP / FACILITY SELECT'),
+                            const SizedBox(height: 2),
+                            Text(
+                              facility.label,
+                              style: Theme.of(context).textTheme.titleSmall!
+                                  .copyWith(
+                                    color: const Color(0xFF68E8F2),
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                            ),
+                            const Text('この施設へ移動しますか？'),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _ConfirmationButton(
+                    key: const ValueKey('base-camp-confirm-no'),
+                    label: 'NO',
+                    onPressed: enabled ? onNo : null,
+                  ),
+                  const SizedBox(width: 6),
+                  _ConfirmationButton(
+                    key: const ValueKey('base-camp-confirm-yes'),
+                    label: 'YES',
+                    highlighted: true,
+                    onPressed: enabled ? onYes : null,
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     ),
@@ -2414,7 +2459,7 @@ void _paintLabelText(Canvas canvas, String text, Rect rect, double fontSize) {
       text: text,
       style: TextStyle(
         color: const Color(0xFFF0E8D4),
-        fontFamily: 'ShareTechMono',
+        fontFamily: 'IBMPlexMono',
         fontSize: fontSize,
         fontWeight: FontWeight.w700,
       ),
@@ -2618,7 +2663,10 @@ class _BaseCampAlphaFacilityTarget extends StatelessWidget {
   Widget build(BuildContext context) {
     final path = Path()
       ..addPolygon(
-        baseCampFacilityOutlineForConfiguration(facility, configuration)
+        baseCampFacilityOutlineForConfiguration(
+              baseCampFacilities.firstWhere((slot) => slot.id == object.id),
+              configuration,
+            )
             .map(
               (point) => geometry.sourceToViewport(
                 Offset(

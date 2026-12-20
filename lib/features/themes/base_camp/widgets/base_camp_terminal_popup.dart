@@ -115,11 +115,9 @@ class BaseCampTerminalPopup extends StatelessWidget {
                                           ),
                                           style: TextStyle(
                                             color: palette.primaryText,
-                                            fontFamily: MixedScriptTypography
-                                                .latinFamily,
+                                            fontFamily: 'IBMPlexMono',
                                             fontFamilyFallback: const <String>[
-                                              MixedScriptTypography
-                                                  .japaneseFamily,
+                                              'MPlus1Code',
                                             ],
                                             fontSize: 12,
                                             height: 1.65,
@@ -259,9 +257,9 @@ class BaseCampTerminalNotice extends StatelessWidget {
                               ),
                               style: TextStyle(
                                 color: palette.primaryText,
-                                fontFamily: MixedScriptTypography.latinFamily,
+                                fontFamily: 'IBMPlexMono',
                                 fontFamilyFallback: const <String>[
-                                  MixedScriptTypography.japaneseFamily,
+                                  'MPlus1Code',
                                 ],
                                 fontSize: 10,
                                 height: 1.45,
@@ -340,8 +338,8 @@ class BaseCampTerminalPopupButton extends StatelessWidget {
           side: BorderSide(color: palette.auxiliaryText),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(3)),
           textStyle: const TextStyle(
-            fontFamily: MixedScriptTypography.latinFamily,
-            fontFamilyFallback: <String>[MixedScriptTypography.japaneseFamily],
+            fontFamily: 'IBMPlexMono',
+            fontFamilyFallback: <String>['MPlus1Code'],
             fontSize: 10,
             letterSpacing: -.2,
           ),
@@ -382,7 +380,7 @@ class _TerminalPopupHeader extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 color: BaseCampTerminalPalette.housingForeground,
-                fontFamily: MixedScriptTypography.latinFamily,
+                fontFamily: 'IBMPlexMono',
                 fontSize: 11,
                 letterSpacing: -.25,
               ),
@@ -402,7 +400,7 @@ class _TerminalPopupHeader extends StatelessWidget {
               maxLines: 1,
               style: TextStyle(
                 color: palette.primaryText,
-                fontFamily: MixedScriptTypography.latinFamily,
+                fontFamily: 'IBMPlexMono',
                 fontSize: 8,
                 letterSpacing: -.2,
               ),

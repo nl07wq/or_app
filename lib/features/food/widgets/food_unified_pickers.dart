@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../themes/base_camp/base_camp_retro_theme.dart';
 import '../../operation_date/services/japanese_holiday_reference_service.dart';
 import '../models/food_catalog_models.dart';
 import 'food_thumbnail.dart';
@@ -23,8 +22,8 @@ Widget _label(String text, double size, Color color, {bool bold = false}) =>
         textAlign: TextAlign.center,
         maxLines: 1,
         style: TextStyle(
-          fontFamily: baseCampPixelFontFamily,
-          fontFamilyFallback: const [baseCampJapaneseFontFallback],
+          fontFamily: 'IBMPlexMono',
+          fontFamilyFallback: const ['MPlus1Code'],
           fontSize: size,
           color: color,
           fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
@@ -348,9 +347,6 @@ class _FoodRecordDatePickerState extends State<FoodRecordDatePicker> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _label('DATE NAVIGATOR', 15, _ink, bold: true),
-                  _label('FOOD RECORD', 10, _muted),
-                  const SizedBox(height: 8),
                   box(
                     Padding(
                       padding: const EdgeInsets.all(10),
@@ -488,41 +484,58 @@ class _FoodRecordDatePickerState extends State<FoodRecordDatePicker> {
                                                     : Colors.transparent,
                                                 borderRadius:
                                                     BorderRadius.circular(7),
-                                                border: isToday
-                                                    ? Border.all(
-                                                        color: const Color(
-                                                          0xffad7130,
-                                                        ),
-                                                        width: 2.5,
-                                                      )
-                                                    : active
+                                                border: active
                                                     ? Border.all(color: _line)
                                                     : null,
                                               ),
                                               alignment: Alignment.center,
-                                              child: FittedBox(
-                                                fit: BoxFit.scaleDown,
-                                                child: _label(
-                                                  '$day',
-                                                  15,
-                                                  active
-                                                      ? (_holiday(date) ||
-                                                                col == 0
-                                                            ? const Color(
-                                                                0xffffa19a,
-                                                              )
-                                                            : col == 6
-                                                            ? const Color(
-                                                                0xff98caff,
-                                                              )
-                                                            : const Color(
-                                                                0xfff2ebd6,
-                                                              ))
-                                                      : allowed(date)
-                                                      ? dayColor
-                                                      : _muted,
-                                                  bold: active,
-                                                ),
+                                              child: Stack(
+                                                alignment: Alignment.center,
+                                                children: [
+                                                  FittedBox(
+                                                    fit: BoxFit.scaleDown,
+                                                    child: _label(
+                                                      '$day',
+                                                      15,
+                                                      active
+                                                          ? (_holiday(date) ||
+                                                                    col == 0
+                                                                ? const Color(
+                                                                    0xffffa19a,
+                                                                  )
+                                                                : col == 6
+                                                                ? const Color(
+                                                                    0xff98caff,
+                                                                  )
+                                                                : const Color(
+                                                                    0xfff2ebd6,
+                                                                  ))
+                                                          : allowed(date)
+                                                          ? dayColor
+                                                          : _muted,
+                                                      bold: active,
+                                                    ),
+                                                  ),
+                                                  if (isToday)
+                                                    Positioned(
+                                                      bottom: 2,
+                                                      child: Container(
+                                                        width: 5,
+                                                        height: 5,
+                                                        decoration: BoxDecoration(
+                                                          color: active
+                                                              ? const Color(
+                                                                  0xfff2ebd6,
+                                                                )
+                                                              : const Color(
+                                                                  0xffad7130,
+                                                                ),
+                                                          shape:
+                                                              BoxShape.circle,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                ],
                                               ),
                                             ),
                                           ),
@@ -537,7 +550,35 @@ class _FoodRecordDatePickerState extends State<FoodRecordDatePicker> {
                     ),
                   ),
                   const SizedBox(height: 6),
-                  _label('TAP A DATE TO SELECT', 10, _muted),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 10,
+                    runSpacing: 4,
+                    children: [
+                      for (final (symbol, label, color) in const [
+                        ('●', 'TODAY', Color(0xffad7130)),
+                        ('■', 'SELECTED', _dark),
+                        ('●', 'SUN', Color(0xffa52d28)),
+                        ('●', 'HOLIDAY', Color(0xffa52d28)),
+                      ])
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              symbol,
+                              style: TextStyle(
+                                fontFamily: 'IBMPlexMono',
+                                fontFamilyFallback: const ['MPlus1Code'],
+                                color: color,
+                                fontSize: 10,
+                              ),
+                            ),
+                            const SizedBox(width: 3),
+                            _label(label, 9, _muted),
+                          ],
+                        ),
+                    ],
+                  ),
                   const SizedBox(height: 8),
                   Row(
                     children: [
