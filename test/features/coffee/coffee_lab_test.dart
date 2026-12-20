@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -434,7 +433,12 @@ void main() {
       tester.view.physicalSize = const Size(390, 768);
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      await tester.pumpWidget(MaterialApp(home: CoffeeLabPage(controller: c)));
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: const ValueKey('coffee-evidence'),
+          child: MaterialApp(home: CoffeeLabPage(controller: c)),
+        ),
+      );
       final log = find.text('BREW LOG').hitTestable();
       await tester.scrollUntilVisible(log, 250);
       await tester.tap(log);
@@ -447,6 +451,28 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('BREW RECORD'), findsOneWidget);
       expect(find.text('酸味'), findsWidgets);
+      await captureCoffeeView(tester, 'record-390');
+      final actions = find.text('この抽出条件で淹れる').hitTestable();
+      await tester.scrollUntilVisible(
+        actions,
+        180,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await captureCoffeeView(tester, 'record-actions-390');
+      await tester.tap(actions);
+      await tester.pumpAndSettle();
+      expect(find.text('BREW SETTINGS'), findsOneWidget);
+      await captureCoffeeView(tester, 'settings-390');
+      final editRecipe = find.text('レシピ編集').hitTestable();
+      await tester.scrollUntilVisible(
+        editRecipe,
+        180,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.tap(editRecipe);
+      await tester.pumpAndSettle();
+      expect(find.text('BREW RECIPE EDITOR'), findsOneWidget);
+      await captureCoffeeView(tester, 'recipe-390');
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       c.dispose();
@@ -1054,6 +1080,11 @@ void main() {
     await tester.tap(stop);
     await tester.pumpAndSettle();
     await captureCoffeeView(tester, 'review-320');
+    await tester.scrollUntilVisible(
+      find.text('酸味').hitTestable(),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('酸味'), findsOneWidget);
     final acidity = find
         .ancestor(of: find.text('酸味'), matching: find.byType(Semantics))
@@ -1063,8 +1094,17 @@ void main() {
     await tester.pump();
     await tester.tap(five);
     await tester.pump();
+    expect(
+      find.descendant(of: acidity, matching: find.text('5')),
+      findsWidgets,
+    );
     await tester.tap(five);
     await tester.pump();
+    expect(
+      find.descendant(of: acidity, matching: find.text('—')),
+      findsOneWidget,
+    );
+    await captureCoffeeView(tester, 'ratings-320');
     final save = find.text('抽出記録を保存').hitTestable();
     expect(save, findsOneWidget);
     await tester.tap(save);

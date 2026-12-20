@@ -67,16 +67,80 @@ class _CoffeeStageArtState extends State<CoffeeStageArt>
           height: widget.equipmentOnly
               ? 112
               : math.min(330.0, constraints.maxWidth * 330 / 390),
-          child: CustomPaint(
-            painter: _CoffeeStagePainter(
-              brew: widget.brew,
-              elapsedMs: widget.elapsedMs,
-              motionMs: (_motion.value * 9600).round(),
-              reducedMotion: widget.reducedMotion,
-              equipmentOnly: widget.equipmentOnly,
-            ),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              CustomPaint(
+                painter: _CoffeeStagePainter(
+                  brew: widget.brew,
+                  elapsedMs: widget.elapsedMs,
+                  motionMs: (_motion.value * 9600).round(),
+                  reducedMotion: widget.reducedMotion,
+                  equipmentOnly: widget.equipmentOnly,
+                ),
+              ),
+              if (!widget.equipmentOnly)
+                _dialLabels(
+                  widget.brew,
+                  widget.elapsedMs,
+                  constraints.maxWidth,
+                ),
+            ],
           ),
         ),
+      ),
+    ),
+  );
+}
+
+Widget _dialLabels(CoffeeBrew brew, int elapsedMs, double width) {
+  final scale = math.min(width / 390, 1.0);
+  final seconds = elapsedMs / 1000;
+  final stage = brew.stage(seconds.floor());
+  return Center(
+    child: SizedBox(
+      width: 200 * scale,
+      height: 135 * scale,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(
+            coffeeTime(math.max(0, (stage.end - seconds).ceil())),
+            style: TextStyle(
+              fontFamily: 'MPlus1Code',
+              fontSize: 38 * scale,
+              fontWeight: FontWeight.bold,
+              color: const Color(0xffffd49b),
+            ),
+          ),
+          Flexible(
+            child: Text(
+              stage.name,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 14 * scale,
+                color: const Color(0xfff2dfc5),
+              ),
+            ),
+          ),
+          Text(
+            '${stage.index} / ${brew.recipe.stages.length + 1}',
+            style: TextStyle(
+              fontSize: 11 * scale,
+              color: const Color(0xffc5a586),
+            ),
+          ),
+          Text(
+            '${coffeeTime(seconds.floor())} / ${coffeeTime(brew.recipe.finish)}',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 11 * scale,
+              color: const Color(0xffc5a586),
+            ),
+          ),
+        ],
       ),
     ),
   );
@@ -180,31 +244,6 @@ class _CoffeeStagePainter extends CustomPainter {
       2 * math.pi * progress,
       false,
       arc,
-    );
-    final remaining = math.max(0, (stage.end - seconds).ceil());
-    _text(
-      canvas,
-      coffeeTime(remaining),
-      const Offset(195, 159),
-      38,
-      _gold,
-      mono: true,
-    );
-    _text(canvas, stage.name, const Offset(195, 198), 14, _primary, bold: true);
-    _text(
-      canvas,
-      '${stage.index} / ${brew.recipe.stages.length + 1}',
-      const Offset(195, 218),
-      11,
-      _secondary,
-    );
-    _text(
-      canvas,
-      'TOTAL ${coffeeTime(seconds.floor())} / ${coffeeTime(brew.recipe.finish)}',
-      const Offset(195, 240),
-      11,
-      _secondary,
-      mono: true,
     );
   }
 
@@ -484,30 +523,6 @@ class _CoffeeStagePainter extends CustomPainter {
       );
     }
     canvas.restore();
-  }
-
-  void _text(
-    Canvas canvas,
-    String value,
-    Offset center,
-    double size,
-    Color color, {
-    bool bold = false,
-    bool mono = false,
-  }) {
-    final p = TextPainter(
-      text: TextSpan(
-        text: value,
-        style: TextStyle(
-          color: color,
-          fontSize: size,
-          fontWeight: bold ? FontWeight.bold : FontWeight.normal,
-          fontFamily: 'MPlus1Code',
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout(maxWidth: 190);
-    p.paint(canvas, Offset(center.dx - p.width / 2, center.dy - p.height / 2));
   }
 
   @override

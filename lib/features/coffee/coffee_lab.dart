@@ -1200,7 +1200,7 @@ class _BeanEditorState extends State<_BeanEditor> {
                       final ok = await widget.c.deleteBean(
                         draft['id'] as String,
                       );
-                      if (!mounted) return;
+                      if (!context.mounted) return;
                       if (ok) {
                         Navigator.pop(context);
                         ScaffoldMessenger.of(context).showSnackBar(
@@ -1460,7 +1460,10 @@ Widget _coffeeAction(
     child: Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Icon(icon, size: 20),
+        if (label.contains('\n'))
+          Icon(icon, size: 22, color: const Color(0xff9abbc3))
+        else
+          Icon(icon, size: 20),
         const SizedBox(width: 6),
         Flexible(child: Text(label, textAlign: TextAlign.center)),
       ],
@@ -1572,10 +1575,10 @@ class _BrewSettingsState extends State<_BrewSettings> {
       _housing(
         _stack([
           _choice(
-            'BEAN',
+            'コーヒー豆',
             bean?['id'] as String? ?? '',
             {
-              '': 'NEW BEAN',
+              '': '新しい豆',
               for (final value in c.beans.where(
                 (v) => v['archived'] != true || v['id'] == bean?['id'],
               ))
@@ -1587,8 +1590,7 @@ class _BrewSettingsState extends State<_BrewSettings> {
               ratio = _preset();
             }),
           ),
-          if (bean == null)
-            _field('NEW BEAN NAME', newName, (v) => newName = v),
+          if (bean == null) _field('新しい豆の名前', newName, (v) => newName = v),
           if (bean != null)
             Wrap(
               spacing: 8,
@@ -1702,12 +1704,12 @@ class _BrewSettingsState extends State<_BrewSettings> {
               }),
               if (ice)
                 _field(
-                  'ICE FRACTION (0–1)',
+                  '氷の割合（0–1）',
                   fraction,
                   (v) => _update(() => fraction = v),
                   number: true,
                 ),
-              _choice('RECIPE', recipe.id, {
+              _choice('レシピ', recipe.id, {
                 for (final r in menu.values) r.id: r.name,
               }, (id) => _update(() => _select(menu[id]!))),
             ]),
@@ -1753,10 +1755,7 @@ class _BrewSettingsState extends State<_BrewSettings> {
               ),
             ),
           ],
-          if (ice)
-            const Text(
-              'Place ice in the server, then tare the scale before pouring.',
-            ),
+          if (ice) const Text('氷をサーバーに入れてから、スケールをゼロにしてください。'),
           _button('アラーム・画面設定', () => _open(context, _CoffeeOptions(c))),
           _button('抽出タイマーを開く', () async {
             try {
@@ -1873,7 +1872,7 @@ class _RecipeEditorState extends State<_RecipeEditor> {
                       ),
                     ),
                     IconButton(
-                      tooltip: 'Move stage up',
+                      tooltip: '工程を上へ移動',
                       onPressed: i == 0
                           ? null
                           : () => setState(
@@ -1882,7 +1881,7 @@ class _RecipeEditorState extends State<_RecipeEditor> {
                       icon: const Icon(Symbols.arrow_upward),
                     ),
                     IconButton(
-                      tooltip: 'Move stage down',
+                      tooltip: '工程を下へ移動',
                       onPressed: i == stages.length - 1
                           ? null
                           : () => setState(
@@ -1891,7 +1890,7 @@ class _RecipeEditorState extends State<_RecipeEditor> {
                       icon: const Icon(Symbols.arrow_downward),
                     ),
                     IconButton(
-                      tooltip: 'Delete stage',
+                      tooltip: '工程を削除',
                       onPressed: () => setState(() => stages.removeAt(i)),
                       icon: const Icon(Symbols.delete_outline),
                     ),
@@ -2152,6 +2151,15 @@ class _CoffeeTimerPageState extends State<CoffeeTimerPage> {
               builder: (context, elapsed, _) {
                 final ms = session == null ? 0 : c.elapsed;
                 final stage = brew.stage(ms ~/ 1000);
+                final instruction = stage.add > 0
+                    ? (stage.index == 1
+                          ? (ms - stage.start * 1000 < 10000
+                                ? '蒸らし・投湯'
+                                : '蒸らし・待機')
+                          : '${stage.add}gのお湯を注ぐ')
+                    : (ms ~/ 1000 >= brew.recipe.draw
+                          ? '抽出が終わるまで待つ'
+                          : '次の投湯まで待つ');
                 return _stack([
                   Row(
                     children: [
@@ -2180,13 +2188,16 @@ class _CoffeeTimerPageState extends State<CoffeeTimerPage> {
                           Text(
                             '工程 ${stage.index} / ${brew.recipe.stages.length + 1}',
                           ),
+                          Text(
+                            instruction,
+                            style: const TextStyle(color: _warm),
+                          ),
                           _lcd('今回の投湯量', '${stage.add} g'),
                           _lcd('累計投湯量', '${stage.scale} g'),
                         ]),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
                   const SizedBox(height: 8),
                   Row(
                     children: [
@@ -2204,16 +2215,16 @@ class _CoffeeTimerPageState extends State<CoffeeTimerPage> {
             Text(brew.recipe.name, style: const TextStyle(color: _warm)),
             if (brew.recipe.ice)
               Text(
-                'ICE ${brew.ice} g · tare after placing ice in the server.',
+                'ICE ${brew.ice} g · 氷をサーバーに入れてからスケールをゼロにしてください。',
                 style: const TextStyle(color: _ice),
               ),
             if (session?.clockWarning == true)
               const Text(
-                'CLOCK CHANGED · Elapsed time may be unreliable.',
+                '端末時刻が変更されたため、経過時間が不正確な可能性があります。',
                 style: TextStyle(color: Color(0xffffb495)),
               ),
             if (session?.phase == CoffeePhase.paused)
-              const Text('PAUSED', style: TextStyle(color: _warm)),
+              const Text('一時停止中', style: TextStyle(color: _warm)),
             if (c.soundUnavailable && c.settings['alarm'] != false) ...[
               const Text('バックグラウンド中はアラームが鳴らない場合があります。'),
               _button(
@@ -2390,6 +2401,10 @@ class _ReviewState extends State<_Review> {
         _housing(_reviewDetails(s)),
         _housing(
           _stack([
+            const Text(
+              '抽出実測値',
+              style: TextStyle(color: _warm, fontWeight: FontWeight.bold),
+            ),
             for (final entry in const {
               'water': '実際の湯量（g）',
               'ice': '実際の氷量（g）',
@@ -2404,6 +2419,14 @@ class _ReviewState extends State<_Review> {
                   number: true,
                 ),
             _reviewWaterTotal(review, raw, s.brew.recipe.ice),
+          ]),
+        ),
+        _housing(
+          _stack([
+            const Text(
+              '味覚評価',
+              style: TextStyle(color: _warm, fontWeight: FontWeight.bold),
+            ),
             for (final metric in coffeeTaste)
               _editableTasteRating(
                 const {
@@ -2426,6 +2449,7 @@ class _ReviewState extends State<_Review> {
               '雑味は数値が高いほど強い',
               style: TextStyle(color: _secondary, fontSize: 11),
             ),
+            const Divider(color: _border),
             Align(
               alignment: Alignment.centerRight,
               child: TextButton(
@@ -2688,19 +2712,22 @@ Widget _latestTaste(
   );
 }
 
-Widget _tasteRating(String label, int? value, {required bool offFlavor}) =>
-    Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
+Widget _tasteRating(
+  String label,
+  int? value, {
+  required bool offFlavor,
+}) => Padding(
+  padding: const EdgeInsets.symmetric(vertical: 2),
+  child: LayoutBuilder(
+    builder: (context, constraints) {
+      final stacked =
+          label.length > 4 || MediaQuery.textScalerOf(context).scale(14) > 19;
+      final bars = Row(
         children: [
-          SizedBox(
-            width: 52,
-            child: Text(label, style: const TextStyle(fontSize: 11)),
-          ),
           for (var i = 1; i <= 5; i++) ...[
             Expanded(
               child: Container(
-                height: 14,
+                constraints: const BoxConstraints(minHeight: 18),
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: value != null && i <= value
@@ -2725,8 +2752,22 @@ Widget _tasteRating(String label, int? value, {required bool offFlavor}) =>
             child: Text(value?.toString() ?? '--', textAlign: TextAlign.right),
           ),
         ],
-      ),
-    );
+      );
+      final name = Text(label, style: const TextStyle(fontSize: 11));
+      return stacked
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [name, bars],
+            )
+          : Row(
+              children: [
+                SizedBox(width: 52, child: name),
+                Expanded(child: bars),
+              ],
+            );
+    },
+  ),
+);
 
 Widget _editableTasteRating(
   String label,
@@ -2905,7 +2946,7 @@ class _BrewDetail extends StatelessWidget {
             Symbols.bar_chart,
             () => _open(
               context,
-              _page('SAME BEAN COMPARISON', [
+              _page('同じ豆の記録を比較', [
                 for (final r in c.logs)
                   if (CoffeeSession.read(
                         coffeeMap(r['session']),
@@ -2916,10 +2957,21 @@ class _BrewDetail extends StatelessWidget {
                       child: _housing(
                         _stack([
                           _details(CoffeeSession.read(coffeeMap(r['session']))),
-                          if (coffeeMap(r['review'])['Overall satisfaction'] !=
-                              null)
-                            Text(
-                              'Satisfaction ${coffeeMap(r['review'])['Overall satisfaction']}/5',
+                          for (final (i, label) in const [
+                            '酸味',
+                            '苦味',
+                            '甘味',
+                            'コク',
+                            '香り',
+                            '余韻',
+                            '雑味',
+                            '全体のバランス',
+                            '総合満足度',
+                          ].indexed)
+                            _tasteRating(
+                              label,
+                              coffeeMap(r['review'])[coffeeTaste[i]] as int?,
+                              offFlavor: i == 6,
                             ),
                         ]),
                       ),
@@ -2980,10 +3032,7 @@ class _BrewDetail extends StatelessWidget {
             () => _open(context, _Review(c, s, record: record)),
           ),
           _coffeeAction('記録を削除', Symbols.delete_outline, () async {
-            if (!await _confirm(
-              context,
-              'Delete this brew record? Stock and WATER history will stay as recorded.',
-            )) {
+            if (!await _confirm(context, 'この抽出記録を削除しますか？ 豆の在庫と水分記録は変更されません。')) {
               return;
             }
             final done = await c.change(
