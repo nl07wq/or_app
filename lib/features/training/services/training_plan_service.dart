@@ -99,7 +99,6 @@ class TrainingPlanService {
       (record) => record.strengthTrainingPerformed,
     );
     final reference = switch (selection.referenceMode) {
-      TrainingReferenceMode.auto => strength.firstOrNull,
       TrainingReferenceMode.specificSession =>
         strength.where((record) => record.id == selection.recordId).firstOrNull,
       _ => null,
@@ -109,7 +108,6 @@ class TrainingPlanService {
       throw const FormatException('Selected Strength session is unavailable.');
     }
     final sources = <String, TrainingRecordReadModel>{};
-    if (reference != null) sources[reference.id] = reference;
     final references = <Map<String, Object?>>[];
     for (final exercise in exercises) {
       final average =
@@ -120,8 +118,11 @@ class TrainingPlanService {
           ? data.best(exercise.identity, selection.bestType)
           : null;
       final samples = switch (selection.referenceMode) {
-        TrainingReferenceMode.auto || TrainingReferenceMode.specificSession =>
-          data.fromSession(exercise.identity, reference?.id),
+        TrainingReferenceMode.auto => data.latest(exercise.identity),
+        TrainingReferenceMode.specificSession => data.fromSession(
+          exercise.identity,
+          reference?.id,
+        ),
         TrainingReferenceMode.personalBest =>
           best == null ? <TrainingReferenceOccurrence>[] : [best],
         TrainingReferenceMode.recentAverage => average!.samples,
@@ -137,6 +138,14 @@ class TrainingPlanService {
         ...exercise.toJson(),
         'requested': average?.requested ?? 1,
         'available': samples.length,
+        'referenceMode': selection.referenceMode.name,
+        'referenceDates': [
+          for (final sample in samples) sample.record.localDate,
+        ],
+        'sourceRecordIds': [for (final sample in samples) sample.record.id],
+        'recordFormats': [
+          for (final sample in samples) sample.record.recordVersion,
+        ],
         if (best != null)
           'derivedBestScore': switch (selection.bestType) {
             TrainingBestType.maxWeight => best.statistics.topSet!.weightKg,

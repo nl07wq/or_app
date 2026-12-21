@@ -9,6 +9,7 @@ import 'equipment_catalog.dart';
 import 'exercise_equipment_mapping.dart';
 import 'exercise_name_localization.dart';
 import 'training_exercise_identity.dart';
+import 'training_history_domain_service.dart';
 import 'training_master_identity.dart';
 import 'training_v2_statistics_service.dart';
 
@@ -17,6 +18,17 @@ enum TrainingBestType { maxWeight, estimatedOneRepMax, maxVolume }
 enum TrainingMethod { fullBody, twoSplit, custom }
 
 enum TrainingSplitSession { a, b }
+
+enum TrainingPlanCategory { chest, shoulders, back, legs }
+
+extension TrainingPlanCategoryLabel on TrainingPlanCategory {
+  String get label => switch (this) {
+    TrainingPlanCategory.chest => '胸',
+    TrainingPlanCategory.shoulders => '肩',
+    TrainingPlanCategory.back => '背中',
+    TrainingPlanCategory.legs => '脚',
+  };
+}
 
 enum TrainingReferenceMode {
   auto,
@@ -34,7 +46,9 @@ class TrainingPlanSelection {
     this.recordId,
     this.bestType = TrainingBestType.maxWeight,
     this.referenceCount = 3,
-  }) : exerciseOrder = List.unmodifiable(exerciseOrder) {
+    Map<String, TrainingPlanCategory> categories = const {},
+  }) : exerciseOrder = List.unmodifiable(exerciseOrder),
+       categories = Map.unmodifiable(categories) {
     if (!const [3, 5, 10].contains(referenceCount) ||
         this.exerciseOrder.isEmpty ||
         this.exerciseOrder.any((id) => id.isEmpty) ||
@@ -52,6 +66,7 @@ class TrainingPlanSelection {
   final String? recordId;
   final TrainingBestType bestType;
   final int referenceCount;
+  final Map<String, TrainingPlanCategory> categories;
 
   Map<String, Object?> toJson() => {
     'trainingMethod': method.name,
@@ -61,6 +76,8 @@ class TrainingPlanSelection {
     'referenceRecordId': recordId,
     'bestType': bestType.name,
     'referenceCount': referenceCount,
+    if (categories.isNotEmpty)
+      'categories': categories.map((key, value) => MapEntry(key, value.name)),
   };
 
   factory TrainingPlanSelection.fromJson(Map<String, Object?> json) =>
@@ -76,6 +93,12 @@ class TrainingPlanSelection {
         recordId: json['referenceRecordId'] as String?,
         bestType: TrainingBestType.values.byName(json['bestType']! as String),
         referenceCount: json['referenceCount']! as int,
+        categories: {
+          for (final entry in (json['categories'] as Map? ?? const {}).entries)
+            entry.key as String: TrainingPlanCategory.values.byName(
+              entry.value as String,
+            ),
+        },
       );
 }
 
@@ -121,6 +144,7 @@ class TrainingReferenceOccurrence {
   final TrainingV2Statistics statistics;
 
   ({TrainingSetV2 set, double kg})? get estimatedOneRepMax {
+    if (record.recordVersion == 1) return null;
     ({TrainingSetV2 set, double kg})? best;
     for (final set in exercise.sets) {
       final weight = set.weightKg;
@@ -145,6 +169,8 @@ class TrainingReferenceOccurrence {
   Map<String, Object?> toSourceFacts() => {
     'recordId': record.id,
     'operationDate': record.localDate,
+    'recordVersion': record.recordVersion,
+    'setBasis': record.recordVersion == 1 ? 'legacyUnknown' : 'main',
     'exercise': exercise.toJson(),
   };
 }
@@ -159,19 +185,39 @@ class TrainingReferenceAverage {
 
   Map<String, Object?>? get derivedStatistics {
     if (samples.isEmpty) return null;
+    final main = samples
+        .where((sample) => sample.record.recordVersion == 2)
+        .toList();
+    final legacy = samples
+        .where((sample) => sample.record.recordVersion == 1)
+        .toList();
     final estimates = [
       for (final sample in samples)
         if (sample.estimatedOneRepMax case final estimate?)
           (recordId: sample.record.id, kg: estimate.kg),
     ];
-    double mean(num Function(TrainingV2Statistics) metric) =>
-        samples.fold<num>(0, (sum, sample) => sum + metric(sample.statistics)) /
-        available;
+    double? mean(
+      List<TrainingReferenceOccurrence> group,
+      num Function(TrainingV2Statistics) metric,
+    ) => group.isEmpty
+        ? null
+        : group.fold<num>(0, (sum, sample) => sum + metric(sample.statistics)) /
+              group.length;
     return {
-      'averageMainSetTopWeightKg': mean((value) => value.topSet!.weightKg),
-      'averageMainSetTotalReps': mean((value) => value.totalReps),
-      'averageMainSetCount': mean((value) => value.mainSetCount),
-      'averageMainSetVolumeKg': mean((value) => value.totalVolume),
+      'averageMainSetTopWeightKg': mean(
+        main,
+        (value) => value.topSet!.weightKg,
+      ),
+      'averageMainSetTotalReps': mean(main, (value) => value.totalReps),
+      'averageMainSetCount': mean(main, (value) => value.mainSetCount),
+      'averageMainSetVolumeKg': mean(main, (value) => value.totalVolume),
+      if (legacy.isNotEmpty)
+        'legacyUnknownStatistics': {
+          'sampleCount': legacy.length,
+          'averageTopWeightKg': mean(legacy, (value) => value.topSet!.weightKg),
+          'averageTotalReps': mean(legacy, (value) => value.totalReps),
+          'averageVolumeKg': mean(legacy, (value) => value.totalVolume),
+        },
       'estimatedOneRepMaxKg': estimates.isEmpty
           ? null
           : estimates.fold<double>(0, (sum, estimate) => sum + estimate.kg) /
@@ -204,6 +250,17 @@ class TrainingPlanReferenceData {
         byName[key] = master;
       }
     }
+    for (final master in exerciseMasters) {
+      if (!master.archived && !isBuiltInTrainingExercise(master.name)) {
+        _customChoices.add(
+          TrainingPlanExerciseChoice(
+            master.name,
+            null,
+            masterExerciseId: master.id,
+          ),
+        );
+      }
+    }
     final byEquipmentId = _catalog.customById;
     final byOccurrence = <String, CustomTrainingEquipment>{};
     for (final master in equipmentMasters) {
@@ -228,17 +285,51 @@ class TrainingPlanReferenceData {
           if (exercise.sets.isEmpty) continue;
           final id = exercise.equipmentId;
           final master = byName[exerciseIdentityKey(exercise.exerciseName)];
-          _addChoice(
-            TrainingPlanExerciseChoice(
-              master?.name ?? exercise.exerciseName,
-              id == null
-                  ? null
-                  : TrainingEquipmentSnapshot(
-                      catalogId: id,
-                      name: equipmentById(id)?.displayName ?? id,
-                    ),
-              masterExerciseId: master?.id,
+          final equipment = id == null
+              ? null
+              : TrainingEquipmentSnapshot(
+                  catalogId: id,
+                  name: equipmentById(id)?.displayName ?? id,
+                );
+          final choice = TrainingPlanExerciseChoice(
+            master?.name ?? exercise.exerciseName,
+            equipment,
+            masterExerciseId: master?.id,
+          );
+          _addChoice(choice);
+          // V1 has no set type. Keep that uncertainty in the read projection.
+          final projected = TrainingExerciseV2.forMigration(
+            exerciseName: exercise.exerciseName,
+            order: exercise.order,
+            equipment: equipment,
+            sets: [
+              for (final set in exercise.sets)
+                TrainingSetV2.forMigration(
+                  setNo: set.setNo,
+                  setType: TrainingSetType.legacyUnknown,
+                  weightKg: set.weight,
+                  reps: set.reps,
+                ),
+            ],
+          );
+          final sets = projected.sets;
+          final top = sets.reduce(
+            (a, b) => TrainingV2StatisticsService.isHigherSet(a, b) ? a : b,
+          );
+          final stats = TrainingV2Statistics(
+            mainSetCount: 0,
+            totalReps: sets.fold(0, (sum, set) => sum + set.reps),
+            totalVolume: sets.fold(
+              0.0,
+              (sum, set) => sum + set.weightKg * set.reps,
             ),
+            averageWeight:
+                sets.fold(0.0, (sum, set) => sum + set.weightKg) / sets.length,
+            heaviestSet: top,
+            topSet: top,
+          );
+          (_byIdentity[choice.identity] ??= []).add(
+            TrainingReferenceOccurrence(record, projected, stats),
           );
         }
         continue;
@@ -288,6 +379,7 @@ class TrainingPlanReferenceData {
   final TrainingEquipmentCatalog _catalog;
   late final List<TrainingRecordReadModel> eligibleRecords;
   final _historicalChoices = <String, TrainingPlanExerciseChoice>{};
+  final _customChoices = <TrainingPlanExerciseChoice>[];
   final _byIdentity =
       <TrainingExerciseIdentity, List<TrainingReferenceOccurrence>>{};
 
@@ -299,10 +391,19 @@ class TrainingPlanReferenceData {
 
   List<List<TrainingPlanExerciseChoice>> choices(
     TrainingMethod method,
-    TrainingSplitSession session,
-  ) {
+    TrainingSplitSession session, {
+    Map<String, TrainingPlanCategory> categories = const {},
+  }) {
     if (method == TrainingMethod.custom) {
       return [_historicalChoices.values.toList(growable: false)];
+    }
+    if (method == TrainingMethod.twoSplit) {
+      final wanted = session == TrainingSplitSession.a
+          ? [TrainingPlanCategory.chest, TrainingPlanCategory.shoulders]
+          : [TrainingPlanCategory.back, TrainingPlanCategory.legs];
+      return [
+        for (final category in wanted) _categoryChoices(category, categories),
+      ];
     }
     final groups = switch (method) {
       TrainingMethod.fullBody =>
@@ -310,17 +411,74 @@ class TrainingPlanReferenceData {
             .singleWhere((template) => template.name == 'Upper Body')
             .exercises
             .map((name) => [name]),
-      TrainingMethod.twoSplit when session == TrainingSplitSession.a => const [
-        ['ベンチプレス'],
-        ['ショルダープレス'],
-      ],
-      TrainingMethod.twoSplit => const [
-        ['ラットプルダウン'],
-        ['スクワット', 'ハックスクワット'],
-      ],
+      TrainingMethod.twoSplit => throw StateError('Use split categories.'),
       TrainingMethod.custom => throw StateError('CUSTOM requires history.'),
     };
     return [for (final group in groups) _groupChoices(group)];
+  }
+
+  static TrainingPlanCategory? categoryFor(TrainingPlanExerciseChoice choice) {
+    final targets = ExerciseMuscleRegistry.resolveExerciseKey(
+      exerciseIdentityKey(choice.name),
+    )?.targetMuscles;
+    if (targets == null) return null;
+    if (targets.contains(MuscleGroup.chest)) return TrainingPlanCategory.chest;
+    if (targets.contains(MuscleGroup.shoulders)) {
+      return TrainingPlanCategory.shoulders;
+    }
+    if (targets.any(
+      {MuscleGroup.lats, MuscleGroup.trapezius, MuscleGroup.back}.contains,
+    )) {
+      return TrainingPlanCategory.back;
+    }
+    if (targets.any(
+      {
+        MuscleGroup.quadriceps,
+        MuscleGroup.hamstrings,
+        MuscleGroup.glutes,
+        MuscleGroup.calves,
+      }.contains,
+    )) {
+      return TrainingPlanCategory.legs;
+    }
+    return null;
+  }
+
+  List<TrainingPlanExerciseChoice> get unclassifiedChoices => {
+    for (final choice in [..._historicalChoices.values, ..._customChoices])
+      if (_canAssignCategory(choice)) choice.key: choice,
+  }.values.toList(growable: false);
+
+  static bool _canAssignCategory(TrainingPlanExerciseChoice choice) =>
+      ExerciseMuscleRegistry.resolveExerciseKey(
+        exerciseIdentityKey(choice.name),
+      ) ==
+      null;
+
+  List<TrainingPlanExerciseChoice> _categoryChoices(
+    TrainingPlanCategory category,
+    Map<String, TrainingPlanCategory> categories,
+  ) {
+    final result = <String, TrainingPlanExerciseChoice>{};
+    for (final name in builtInTrainingExerciseNames) {
+      final base = TrainingPlanExerciseChoice(name, null);
+      if (categoryFor(base) != category) continue;
+      for (final choice in [
+        base,
+        for (final equipment in _catalog.selectable(compatibleEquipment(name)))
+          TrainingPlanExerciseChoice(name, equipment),
+      ]) {
+        result[choice.key] = choice;
+      }
+    }
+    for (final choice in [..._historicalChoices.values, ..._customChoices]) {
+      if ((categoryFor(choice) ??
+              (_canAssignCategory(choice) ? categories[choice.key] : null)) ==
+          category) {
+        result[choice.key] = choice;
+      }
+    }
+    return result.values.toList(growable: false);
   }
 
   List<TrainingPlanExerciseChoice> _groupChoices(List<String> group) {
@@ -343,7 +501,11 @@ class TrainingPlanReferenceData {
   }
 
   List<TrainingPlanExerciseChoice> resolve(TrainingPlanSelection selection) {
-    final groups = choices(selection.method, selection.session);
+    final groups = choices(
+      selection.method,
+      selection.session,
+      categories: selection.categories,
+    );
     final custom = selection.method == TrainingMethod.custom;
     if (!custom && selection.exerciseOrder.length != groups.length) {
       throw const FormatException('Select each required exercise.');
@@ -358,6 +520,9 @@ class TrainingPlanReferenceData {
         ),
     ];
   }
+
+  List<TrainingReferenceOccurrence> latest(TrainingExerciseIdentity identity) =>
+      (_byIdentity[identity] ?? const []).take(1).toList(growable: false);
 
   List<TrainingReferenceOccurrence> fromSession(
     TrainingExerciseIdentity identity,

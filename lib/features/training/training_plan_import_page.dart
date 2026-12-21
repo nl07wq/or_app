@@ -42,6 +42,7 @@ class _TrainingPlanImportPageState extends State<TrainingPlanImportPage> {
   TrainingBestType _best = TrainingBestType.maxWeight;
   int _count = 3;
   final _order = <String>[];
+  final _categories = <String, TrainingPlanCategory>{};
   TrainingPlanPreview? _preview;
   bool _busy = false;
   bool _selectionChanged = false;
@@ -99,6 +100,7 @@ class _TrainingPlanImportPageState extends State<TrainingPlanImportPage> {
       bestType: _best,
       referenceCount: _count,
       exerciseOrder: _order,
+      categories: _method == TrainingMethod.twoSplit ? _categories : const {},
     );
   }
 
@@ -213,7 +215,7 @@ class _TrainingPlanImportPageState extends State<TrainingPlanImportPage> {
   );
 
   List<Widget> _selectionControls(TrainingPlanReferenceData data) {
-    final groups = data.choices(_method, _session);
+    final groups = data.choices(_method, _session, categories: _categories);
     final sessions = data.eligibleRecords
         .where((r) => r.strengthTrainingPerformed)
         .toList();
@@ -233,7 +235,7 @@ class _TrainingPlanImportPageState extends State<TrainingPlanImportPage> {
           'SESSION',
           _session,
           TrainingSplitSession.values,
-          (v) => v == TrainingSplitSession.a ? 'SESSION A' : 'SESSION B',
+          (v) => v == TrainingSplitSession.a ? '胸・肩' : '背中・脚',
           (v) => _change(data, () {
             _session = v;
             _order.clear();
@@ -273,7 +275,19 @@ class _TrainingPlanImportPageState extends State<TrainingPlanImportPage> {
                   : () => _change(data, () => _order.removeAt(i)),
             ),
           ),
-      ] else
+      ] else ...[
+        if (_method == TrainingMethod.twoSplit)
+          for (final choice in data.unclassifiedChoices)
+            _dropdown<TrainingPlanCategory>(
+              '部位を指定 — ${choice.label}',
+              _categories[choice.key],
+              TrainingPlanCategory.values,
+              (value) => value.label,
+              (value) => _change(data, () {
+                _categories[choice.key] = value;
+                _order.clear();
+              }),
+            ),
         for (final (i, group) in groups.indexed)
           _dropdown<String>(
             'EXERCISE ${i + 1}',
@@ -287,6 +301,7 @@ class _TrainingPlanImportPageState extends State<TrainingPlanImportPage> {
               _order[i] = v;
             }),
           ),
+      ],
       _dropdown(
         'REFERENCE DATA',
         _mode,
@@ -456,16 +471,16 @@ class _TrainingPlanImportPageState extends State<TrainingPlanImportPage> {
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            if (facts['referenceOperationDate'] != null)
-                              Text(
-                                'REFERENCE  ${facts['referenceOperationDate']}',
-                              ),
                             for (final entry
                                 in facts['exerciseReferences']! as List)
                               Text(
-                                '${entry['exerciseName']} — '
+                                '${entry['exerciseName']} — ${(entry['equipment'] as Map?)?['name'] ?? 'なし'}\n'
+                                '${entry['referenceMode']} · ${(entry['referenceDates'] as List).join(' / ')}\n'
+                                'ID ${(entry['sourceRecordIds'] as List).join(' / ')} · '
+                                'v${(entry['recordFormats'] as List).join(' / ')} · '
                                 'REQUESTED ${entry['requested']} / AVAILABLE ${entry['available']}'
                                 '${entry['available'] == 0 ? ' · UNAVAILABLE' : ''}'
+                                '${(entry['recordFormats'] as List).contains(1) ? ' · 旧形式の実施記録（セット種別不明）' : ''}'
                                 '${_estimateSummary(Map<String, Object?>.from(entry as Map))}',
                               ),
                           ],

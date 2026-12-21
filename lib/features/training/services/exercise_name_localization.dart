@@ -13,6 +13,9 @@ const _builtInExerciseNames = <String, String>{
   'hacksquat': 'ハックスクワット',
 };
 
+Iterable<String> get builtInTrainingExerciseNames =>
+    _builtInExerciseNames.values;
+
 String exerciseDisplayName(String name) {
   final trimmedName = name.trim();
   return _builtInExerciseNames[_normalizeExerciseName(trimmedName)] ??

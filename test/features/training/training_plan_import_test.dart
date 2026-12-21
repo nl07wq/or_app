@@ -13,6 +13,10 @@ import 'package:or_app/core/widgets/presentation_capabilities.dart';
 import 'package:or_app/core/models/cardio_entry.dart';
 import 'package:or_app/core/models/cardio_entry_v2.dart';
 import 'package:or_app/core/models/training_exercise_v2.dart';
+import 'package:or_app/core/models/training_exercise.dart';
+import 'package:or_app/core/models/training_session.dart';
+import 'package:or_app/core/models/training_set.dart';
+import 'package:or_app/features/training/models/training_record_read_model.dart';
 import 'package:or_app/core/models/training_equipment_snapshot.dart';
 import 'package:or_app/core/models/training_session_v2.dart';
 import 'package:or_app/core/models/training_set_v2.dart';
@@ -37,6 +41,175 @@ import 'package:or_app/features/training_analysis/services/training_analysis_ser
 import '../../repositories/indexed_db/fake_indexed_db_database.dart';
 
 void main() {
+  test(
+    'split prompt and import retain the other reference when one is absent',
+    () async {
+      final fixture = await _fixture();
+      final data = await fixture.service.referenceData();
+      final shoulder = trainingPlanIdentity('Shoulder Press', null);
+      final selection = TrainingPlanSelection(
+        method: TrainingMethod.twoSplit,
+        session: TrainingSplitSession.a,
+        referenceMode: TrainingReferenceMode.auto,
+        exerciseOrder: [
+          fixture.identity,
+          '${shoulder.exerciseKey}|${shoulder.equipmentKey}',
+        ],
+      );
+      final facts = await fixture.service.describe(selection);
+      final refs = facts['exerciseReferences'] as List;
+      expect(refs[0]['available'], 1);
+      expect(refs[1]['available'], 0);
+      expect(refs[0]['referenceDates'], ['2026-08-24']);
+      expect(refs[1]['referenceDates'], isEmpty);
+      expect(facts['sourceRecordIds'], [fixture.targetId]);
+      await fixture.service.prepareSelection(selection);
+      final request = (await fixture.container.reportSyncHistory.list()).single;
+      final exercise = (facts['availableExercises'] as List).last as Map;
+      final firstPlan =
+          _response(
+                fixture,
+                sourceDigest: '',
+                identity: fixture.identity,
+              ).payload['plan']
+              as Map;
+      final firstExercise = (firstPlan['exercises'] as List).single as Map;
+      final response = fixture.container.reportSyncCodec.create(
+        direction: ReportSyncDirection.response,
+        exchangeType: ReportSyncExchangeType.trainingPlan,
+        exchangeId: 'split-independent-response',
+        operationDate: data.operationDate,
+        createdAt: request.startedAt,
+        requestId: request.requestId,
+        requestDigest: request.requestDigest,
+        schemaVersion: ReportSyncEnvelope.importSchemaVersion2,
+        confirmationDigest: null,
+        payload: {
+          'planContractVersion': 2,
+          'operationDate': data.operationDate,
+          'requestId': request.requestId,
+          'requestDigest': request.requestDigest,
+          'sourceDigest': request.trainingPlanRequest!['sourceDigest'],
+          'plan': {
+            'planType': 'training',
+            'note': 'Plan',
+            'exercises': [
+              firstExercise,
+              {
+                ...firstExercise,
+                'exerciseIdentity': exercise['exerciseIdentity'],
+                'exerciseName': exercise['exerciseName'],
+              },
+            ],
+          },
+        },
+      );
+      final preview = await fixture.service.preview(
+        fixture.container.reportSyncCodec.encode(response),
+        expectedSelection: selection,
+      );
+      expect(
+        preview.plan.exercises.map((e) => e.identity),
+        selection.exerciseOrder,
+      );
+      await fixture.service.apply(preview);
+    },
+  );
+
+  test(
+    'split categories and independent identity references preserve formats',
+    () {
+      TrainingRecordReadModel record(
+        String id,
+        int day,
+        List<TrainingExerciseV2> exercises,
+      ) {
+        final date = DateTime(2026, 8, day);
+        return TrainingRecordReadModel.v2(
+          id: id,
+          localDate: '2026-08-${day.toString().padLeft(2, '0')}',
+          createdAt: date,
+          updatedAt: date,
+          data: TrainingSessionV2(
+            date: date.toIso8601String(),
+            exercises: exercises,
+          ),
+        );
+      }
+
+      TrainingExerciseV2 exercise(
+        String name,
+        double weight, {
+        String? equipment,
+        bool warm = false,
+      }) => TrainingExerciseV2(
+        exerciseName: name,
+        order: 1,
+        equipment: equipment == null
+            ? null
+            : TrainingEquipmentSnapshot(catalogId: equipment, name: equipment),
+        sets: [
+          TrainingSetV2(
+            setNo: 1,
+            setType: warm ? TrainingSetType.warmUp : TrainingSetType.main,
+            weightKg: weight,
+            reps: 8,
+          ),
+        ],
+      );
+      final date = DateTime(2026, 8, 15);
+      final legacy = TrainingRecordReadModel.v1(
+        id: 'legacy',
+        localDate: '2026-08-15',
+        createdAt: date,
+        updatedAt: date,
+        data: TrainingSession(
+          date: date.toIso8601String(),
+          memo: '',
+          exercises: [
+            TrainingExercise(
+              exerciseName: 'Leg Press',
+              order: 1,
+              sets: [const TrainingSet(setNo: 1, weight: 80, reps: 8)],
+            ),
+          ],
+        ),
+      );
+      final data = TrainingPlanReferenceData([
+        record('chest', 20, [exercise('Bench Press', 90)]),
+        record('shoulder', 21, [exercise('Shoulder Press', 40)]),
+        record('other-machine', 22, [
+          exercise('Bench Press', 150, equipment: 'smith_machine'),
+        ]),
+        record('warm-only', 23, [exercise('Bench Press', 200, warm: true)]),
+        record('future', 26, [exercise('Shoulder Press', 100)]),
+        legacy,
+      ], '2026-08-25');
+      final a = data.choices(TrainingMethod.twoSplit, TrainingSplitSession.a);
+      final b = data.choices(TrainingMethod.twoSplit, TrainingSplitSession.b);
+      expect(a[0].any((c) => c.identity.exerciseKey == 'benchpress'), isTrue);
+      expect(a[1].any((c) => c.identity.exerciseKey == 'benchpress'), isFalse);
+      expect(
+        a[1].any((c) => c.identity.exerciseKey == 'shoulderpress'),
+        isTrue,
+      );
+      expect(b[1].any((c) => c.identity.exerciseKey == 'legpress'), isTrue);
+      final bench = trainingPlanIdentity('Bench Press', null);
+      final shoulder = trainingPlanIdentity('Shoulder Press', null);
+      expect(data.latest(bench).single.record.id, 'chest');
+      expect(data.latest(shoulder).single.record.id, 'shoulder');
+      expect(data.best(bench, TrainingBestType.maxWeight)!.record.id, 'chest');
+      expect(
+        data.best(shoulder, TrainingBestType.maxWeight)!.record.id,
+        'shoulder',
+      );
+      final old = data.latest(trainingPlanIdentity('Leg Press', null)).single;
+      expect(old.record.id, 'legacy');
+      expect(old.toSourceFacts()['setBasis'], 'legacyUnknown');
+      expect(old.estimatedOneRepMax, isNull);
+      expect(data.latest(trainingPlanIdentity('Squat', null)), isEmpty);
+    },
+  );
   test(
     'Epley uses eligible actual sets, distinct identities and exact scores',
     () async {
