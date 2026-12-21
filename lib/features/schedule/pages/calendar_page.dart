@@ -5371,8 +5371,8 @@ class _TimelineEntryState extends State<_TimelineEntry> {
     final textColor = record.completed
         ? completedColor
         : widget.overdue
-        ? colorScheme.error
-        : null;
+        ? MonthlyCommandDay.sunday
+        : colorScheme.onSurface;
     final decoration = record.completed ? TextDecoration.lineThrough : null;
     return GestureDetector(
       onTap: widget.onTap,
@@ -5466,10 +5466,8 @@ class _TimelineEntryState extends State<_TimelineEntry> {
                                 color: record.completed
                                     ? completedColor
                                     : widget.overdue
-                                    ? colorScheme.error
-                                    : colorScheme.primary.withValues(
-                                        alpha: .72,
-                                      ),
+                                    ? MonthlyCommandDay.sunday
+                                    : colorScheme.onSurfaceVariant,
                                 decoration: decoration,
                               ),
                         ),
@@ -5851,7 +5849,6 @@ class _MonthGridState extends State<_MonthGrid> {
     final first = DateTime(widget.month.year, widget.month.month);
     final days = DateTime(widget.month.year, widget.month.month + 1, 0).day;
     final offset = first.weekday % 7;
-    final colorScheme = Theme.of(context).colorScheme;
     return GestureDetector(
       // feedback-guard: drag-only; calendar cells own their discrete taps.
       onHorizontalDragEnd: (details) {
@@ -5879,15 +5876,15 @@ class _MonthGridState extends State<_MonthGrid> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('SELECTED DATE',
-                            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                                  color: MonthlyCommandDay.muted,
-                                )),
+                        Text(
+                          'SELECTED DATE',
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(color: MonthlyCommandDay.muted),
+                        ),
                         Text(
                           '${_monthName(widget.selected.month).substring(0, 3)} ${widget.selected.day}  ${widget.selected.year}',
-                          style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.w800,
-                              ),
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w800),
                         ),
                       ],
                     ),
@@ -5920,8 +5917,8 @@ class _MonthGridState extends State<_MonthGrid> {
                       '${_monthName(widget.month.month)} ${widget.month.year}',
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w800,
-                          ),
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                   ),
                   IconButton(
@@ -5953,7 +5950,8 @@ class _MonthGridState extends State<_MonthGrid> {
                       child: Text(
                         entry.$1,
                         textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        style: Theme.of(context).textTheme.labelMedium
+                            ?.copyWith(
                               color: entry.$2,
                               fontWeight: FontWeight.w700,
                             ),

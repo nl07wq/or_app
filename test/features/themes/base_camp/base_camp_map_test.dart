@@ -1784,12 +1784,21 @@ void main() {
     );
   });
 
-  test('facility selection follows its labelled slot when artwork IDs differ', () {
+  test('building selection follows visible artwork and its matching plate', () {
     final configuration = BaseCampMapConfiguration.defaults();
-    for (final id in ['food', 'command-center']) {
-      final object = configuration.objects[id]!;
-      expect(baseCampFacilityForObject(object).id, id);
-      expect(baseCampFacilityObjectIdForSelection(id, configuration), id);
+    for (final (slot, facility) in [
+      ('food', 'command-center'),
+      ('command-center', 'food'),
+      ('status', 'status'),
+      ('training', 'training'),
+      ('activity', 'activity'),
+    ]) {
+      final object = configuration.objects[slot]!;
+      expect(baseCampFacilityForObject(object).id, facility);
+      expect(
+        baseCampFacilityObjectIdForSelection(facility, configuration),
+        slot,
+      );
     }
   });
 
@@ -2228,7 +2237,10 @@ Future<void> _tapOpaqueFacility(WidgetTester tester, String facilityId) async {
   final geometry = BaseCampMapGeometry.contain(rect.size);
   final configuration = baseCampMapConfigurationController.value;
   final object = configuration.objects.values.singleWhere(
-    (object) => object.visible && object.id == facilityId,
+    (object) =>
+        object.visible &&
+        baseCampFacilities.any((f) => f.id == object.id) &&
+        baseCampFacilityForObject(object).id == facilityId,
   );
   final slot = baseCampFacilities.singleWhere((f) => f.id == object.id);
   final source = baseCampFacilityOutlineForConfiguration(slot, configuration);

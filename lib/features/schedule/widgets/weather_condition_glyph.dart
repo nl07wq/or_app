@@ -14,6 +14,7 @@ ThemeData monthlyWeatherTheme(ThemeData base) => base.copyWith(
     onSurfaceVariant: const Color(0xff526b59),
     secondary: const Color(0xff526b59),
     outline: const Color(0xffa9b99e),
+    error: MonthlyCommandDay.sunday,
   ),
   textTheme: monthlyCommandInkTextTheme(base.textTheme),
 );

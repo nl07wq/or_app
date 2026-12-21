@@ -149,12 +149,19 @@ class MonthlyCommandSurface extends StatelessWidget {
         onSurface: MonthlyCommandDay.ink,
         onSurfaceVariant: MonthlyCommandDay.muted,
         outline: MonthlyCommandDay.outline,
+        error: MonthlyCommandDay.sunday,
       ),
       textTheme: monthlyCommandInkTextTheme(Theme.of(context).textTheme),
     ),
     child: Padding(
       padding: margin,
-      child: ColoredBox(color: const Color(0xffd8dfcb), child: child),
+      child: ColoredBox(
+        color: const Color(0xffd8dfcb),
+        child: DefaultTextStyle.merge(
+          style: const TextStyle(color: MonthlyCommandDay.ink),
+          child: child,
+        ),
+      ),
     ),
   );
 }

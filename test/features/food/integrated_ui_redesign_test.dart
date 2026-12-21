@@ -70,6 +70,13 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  test('energy pointer clamps its position without changing the ratio', () {
+    expect(nutritionGaugeProgress(.5), .5);
+    expect(nutritionGaugeProgress(1), 1);
+    expect(nutritionGaugeProgress(1.62), 1);
+    expect(nutritionGaugeProgress(0), 0);
+  });
+
   testWidgets('gauge shows true over-target percentage and unknown target', (
     tester,
   ) async {

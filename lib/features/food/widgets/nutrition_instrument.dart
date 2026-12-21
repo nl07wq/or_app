@@ -4,10 +4,11 @@ import '../food_nutrition_formatter.dart';
 import '../models/food_nutrition_aggregate.dart';
 
 abstract final class NutritionInstrumentColors {
-  static const background = Color(0xffe1e8db),
-      card = Color(0xfff9faf5),
-      ink = Color(0xff304a39),
-      muted = Color(0xff6d816e),
+  static const background = Color(0xffb7ab8d),
+      card = Color(0xffe4dcc1),
+      ink = Color(0xff3e4834),
+      muted = Color(0xff746b53),
+      border = Color(0xff94876c),
       protein = Color(0xffc27d99),
       fat = Color(0xffd5a065),
       carbs = Color(0xff70a9bd);
@@ -20,7 +21,11 @@ abstract final class NutritionInstrumentColors {
       onSurface: ink,
       primary: ink,
       secondary: muted,
-      outline: muted,
+      outline: border,
+      onSurfaceVariant: muted,
+      onPrimary: card,
+      surfaceContainer: const Color(0xffcec5a8),
+      surfaceContainerHighest: const Color(0xffded3b7),
     ),
     textTheme: base.textTheme.apply(bodyColor: ink, displayColor: ink),
   );
@@ -40,9 +45,7 @@ class NutritionInstrumentCard extends StatelessWidget {
     decoration: BoxDecoration(
       color: NutritionInstrumentColors.card,
       borderRadius: BorderRadius.circular(12),
-      border: Border.all(
-        color: NutritionInstrumentColors.muted.withValues(alpha: .22),
-      ),
+      border: Border.all(color: NutritionInstrumentColors.border),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -122,6 +125,8 @@ class NutritionGauge extends StatelessWidget {
   }
 }
 
+double nutritionGaugeProgress(double ratio) => ratio.clamp(0.0, 1.0);
+
 class _GaugePainter extends CustomPainter {
   const _GaugePainter(this.ratio, this.color, this.semicircle);
   final double? ratio;
@@ -146,9 +151,23 @@ class _GaugePainter extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..color = NutritionInstrumentColors.background;
     canvas.drawArc(rect, start, sweep, false, paint);
-    if (ratio != null && ratio! > 0) {
+    if (ratio != null && ratio! >= 0) {
       paint.color = color;
-      canvas.drawArc(rect, start, sweep * ratio!.clamp(0.0, 1.0), false, paint);
+      final progress = nutritionGaugeProgress(ratio!);
+      canvas.drawArc(rect, start, sweep * progress, false, paint);
+      if (semicircle) {
+        final angle = start + sweep * progress;
+        final direction = Offset(math.cos(angle), math.sin(angle));
+        final pointer = Paint()
+          ..color = color
+          ..strokeWidth = 2
+          ..strokeCap = StrokeCap.round;
+        canvas.drawLine(
+          center + direction * (radius - 12),
+          center + direction * (radius + 4),
+          pointer,
+        );
+      }
     }
   }
 
@@ -228,7 +247,10 @@ class NutritionAnalysisSurface extends StatelessWidget {
     data: NutritionInstrumentColors.theme(Theme.of(context)),
     child: ColoredBox(
       color: NutritionInstrumentColors.background,
-      child: child,
+      child: DefaultTextStyle.merge(
+        style: const TextStyle(color: NutritionInstrumentColors.ink),
+        child: child,
+      ),
     ),
   );
 }

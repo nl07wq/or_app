@@ -539,25 +539,26 @@ bool baseCampFacilityOutlineContains(
   Offset normalizedPosition,
 ) => (Path()..addPolygon(normalizedOutline, true)).contains(normalizedPosition);
 
-/// The placement slot identifies the facility and its label. The artwork
-/// asset may be remapped independently and must not redirect a tap.
-BaseCampFacility baseCampFacilityForObject(BaseCampMapObject object) =>
-    baseCampFacilities.firstWhere(
-      (facility) => facility.id == object.id,
-      orElse: () => baseCampFacilities.firstWhere(
-        (facility) => facility.id == object.assetId,
-      ),
-    );
+/// The two legacy slots contain each other's artwork. Resolve their visible
+/// building identity from the asset, while keeping placement and plates intact.
+BaseCampFacility baseCampFacilityForObject(BaseCampMapObject object) {
+  final swapped =
+      (object.id == 'food' && object.assetId == 'command-center') ||
+      (object.id == 'command-center' && object.assetId == 'food');
+  final id = swapped ? object.assetId : object.id;
+  return baseCampFacilities.firstWhere((facility) => facility.id == id);
+}
 
 String? baseCampFacilityObjectIdForSelection(
   String facilityId,
   BaseCampMapConfiguration configuration,
 ) {
   for (final object in configuration.objects.values) {
-    if (object.visible && object.id == facilityId) return object.id;
-  }
-  for (final object in configuration.objects.values) {
-    if (object.visible && object.assetId == facilityId) return object.id;
+    if (object.visible &&
+        baseCampFacilities.any((facility) => facility.id == object.id) &&
+        baseCampFacilityForObject(object).id == facilityId) {
+      return object.id;
+    }
   }
   return null;
 }
