@@ -265,45 +265,6 @@ class _TrainingFacilityMenuState extends State<TrainingFacilityMenu>
   bool _navigating = false;
   bool _reduced = false;
   Timer? _clearTimer;
-  static final List<Path> _paths = [
-    Path()..addOval(const Rect.fromLTWH(116, 116, 158, 158)),
-    _sector(
-      const Offset(135.67, 131.37),
-      const Offset(94.06, 86.76),
-      const Offset(295.94, 86.76),
-      const Offset(254.33, 131.37),
-    ),
-    _sector(
-      const Offset(258.63, 135.67),
-      const Offset(303.24, 94.06),
-      const Offset(303.24, 295.94),
-      const Offset(258.63, 254.33),
-    ),
-    _sector(
-      const Offset(254.33, 258.63),
-      const Offset(295.94, 303.24),
-      const Offset(94.06, 303.24),
-      const Offset(135.67, 258.63),
-    ),
-    _sector(
-      const Offset(131.37, 254.33),
-      const Offset(86.76, 295.94),
-      const Offset(86.76, 94.06),
-      const Offset(131.37, 135.67),
-    ),
-  ];
-  static Path _sector(
-    Offset start,
-    Offset outerStart,
-    Offset outerEnd,
-    Offset innerEnd,
-  ) => Path()
-    ..moveTo(start.dx, start.dy)
-    ..lineTo(outerStart.dx, outerStart.dy)
-    ..arcToPoint(outerEnd, radius: const Radius.circular(148), clockwise: true)
-    ..lineTo(innerEnd.dx, innerEnd.dy)
-    ..arcToPoint(start, radius: const Radius.circular(87), clockwise: false)
-    ..close();
 
   @override
   void initState() {
@@ -401,39 +362,25 @@ class _TrainingFacilityMenuState extends State<TrainingFacilityMenu>
     super.dispose();
   }
 
-  static Rect _scaledRect(Rect r, double scale) => Rect.fromLTRB(
-    r.left * scale,
-    r.top * scale,
-    r.right * scale,
-    r.bottom * scale,
-  );
+  static const muted = Color(0xffb9bea9);
+  static const accent = Color(0xffd6ad60);
   static const labels = [
-    'ENTRY',
-    'PLAN',
-    'RECORD',
-    'ANALYSIS',
-    'EDIT',
-    'SYNC TRAINING',
+    'TRAINING ENTRY', 'PLAN', 'RECORD', 'ANALYSIS REPORT',
+    'TRAINING EDIT', 'SYNC TRAINING',
   ];
-  static const colors = [
-    Color(0xffd8c588),
-    Color(0xffd8c588),
-    Color(0xffa8d7b1),
-    Color(0xffd8c588),
-    Color(0xffa8d7b1),
-  ];
-  static const fills = [
-    Color(0xffb29a69),
-    Color(0xff263d31),
-    Color(0xff344b3e),
-    Color(0xff263d31),
-    Color(0xff344b3e),
-  ];
+
+  Widget caption(String text, {double size = 9, Color color = muted}) => Text(
+    text,
+    style: TextStyle(color: color, fontSize: size,
+      fontWeight: FontWeight.w600, letterSpacing: 1),
+  );
 
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
+      _divider('BASE CAMP / FACILITY 03', 'OPERATION REBOOT'),
+      const SizedBox(height: 6),
       Container(
         padding: const EdgeInsets.all(4),
         decoration: BoxDecoration(
@@ -445,261 +392,148 @@ class _TrainingFacilityMenuState extends State<TrainingFacilityMenu>
           borderRadius: BorderRadius.circular(9),
           child: AspectRatio(
             aspectRatio: 348 / 193,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                widget.facilityImage,
-                const DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.center,
-                      end: Alignment.bottomCenter,
-                      colors: [Colors.transparent, Color(0xeb15211b)],
-                    ),
-                  ),
-                ),
-                const Positioned(
-                  left: 12,
-                  bottom: 20,
-                  child: Text(
-                    'TRAINING FACILITY',
-                    style: TextStyle(color: Color(0xffe8d49c), fontSize: 10),
-                  ),
-                ),
-                const Positioned(
-                  right: 12,
-                  bottom: 5,
-                  child: Text(
-                    'READY / 01',
-                    style: TextStyle(color: Color(0xffb9bea9), fontSize: 8),
-                  ),
-                ),
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: CustomPaint(painter: _FacilityCorners()),
-                  ),
-                ),
-              ],
-            ),
+            child: Stack(fit: StackFit.expand, children: [
+              widget.facilityImage,
+              const DecoratedBox(decoration: BoxDecoration(
+                gradient: LinearGradient(begin: Alignment.center,
+                  end: Alignment.bottomCenter,
+                  colors: [Colors.transparent, Color(0xeb15211b)]),
+              )),
+              Positioned(left: 12, bottom: 20, child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                decoration: BoxDecoration(color: const Color(0xdb17241d),
+                  border: Border.all(color: const Color(0xffc1a568), width: .7),
+                  borderRadius: BorderRadius.circular(2)),
+                child: caption('TRAINING FACILITY', color: const Color(0xffe8d49c)),
+              )),
+              Positioned(right: 12, bottom: 5,
+                child: caption('READY / 01', size: 8)),
+              Positioned.fill(child: IgnorePointer(
+                child: CustomPaint(painter: _FacilityCorners()))),
+            ]),
           ),
         ),
       ),
-      const SizedBox(height: 12),
-      AspectRatio(
-        aspectRatio: 1,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final scale = constraints.maxWidth / 390;
-            return GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTapDown: (event) {
-                final point = event.localPosition / scale;
-                for (var i = 0; i < _paths.length; i++) {
-                  if (_paths[i].contains(point)) {
-                    _down(i);
-                    return;
-                  }
-                }
-              },
-              onTapUp: (event) {
-                final point = event.localPosition / scale;
-                final index = _active;
-                if (index != null && _paths[index].contains(point)) {
-                  _up(index);
-                } else {
-                  _cancel();
-                }
-              },
-              onTapCancel: _cancel,
-              child: AnimatedBuilder(
-                animation: _light,
-                builder: (context, _) => CustomPaint(
-                  key: const ValueKey('training-radial-paint'),
-                  painter: _RadialPainter(
-                    _paths,
-                    colors,
-                    fills,
-                    labels,
-                    _active,
-                    _light.value,
-                    _reduced,
-                  ),
-                  child: Stack(
-                    children: [
-                      for (var i = 0; i < 5; i++)
-                        Positioned.fromRect(
-                          rect: _scaledRect(_paths[i].getBounds(), scale),
-                          child: Semantics(
-                            label: labels[i],
-                            button: true,
-                            onTap: () {
-                              _down(i);
-                              _up(i);
-                            },
-                            child: const SizedBox.expand(),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
-        ),
-      ),
+      const SizedBox(height: 14),
+      _divider('SELECT OPERATION', '01 — 06'),
       const SizedBox(height: 8),
-      AnimatedBuilder(
-        animation: _light,
-        builder: (context, _) => GestureDetector(
-          onTapDown: (_) => _down(5),
-          onTapUp: (_) => _up(5),
+      _button(0, '01 / PRIMARY ACTION', '記録を開始・再開', primary: true),
+      const SizedBox(height: 14),
+      _divider('MODULES', 'PLAN / LOG / REVIEW'),
+      const SizedBox(height: 8),
+      for (var row = 0; row < 2; row++) ...[
+        IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: _button(row * 2 + 1,
+              row == 0 ? '02 / PREPARE' : '04 / INSIGHT',
+              row == 0 ? 'OPEN PLANNING' : 'VIEW REPORT')),
+            const SizedBox(width: 10),
+            Expanded(child: _button(row * 2 + 2,
+              row == 0 ? '03 / HISTORY' : '05 / CONTROL',
+              row == 0 ? 'VIEW HISTORY' : 'MANAGE DATA')),
+          ])),
+        const SizedBox(height: 10),
+      ],
+      _button(5, '06 / DATA EXCHANGE', '', sync: true),
+    ],
+  );
+
+  Widget _divider(String left, String right) => Container(
+    padding: const EdgeInsets.only(top: 8),
+    decoration: const BoxDecoration(
+      border: Border(top: BorderSide(color: Color(0xff6b725f)))),
+    child: Row(children: [
+      Expanded(child: caption(left)), caption(right, size: 8),
+    ]),
+  );
+
+  Widget _button(int index, String heading, String sub,
+      {bool primary = false, bool sync = false}) {
+    final radius = BorderRadius.circular(primary ? 12 : sync ? 7 : 9);
+    final base = primary ? const Color(0xff4a503f)
+        : sync ? const Color(0xff353c32) : const Color(0xff282f29);
+    return AnimatedBuilder(
+      animation: _light,
+      builder: (context, _) {
+        final lit = _active == index;
+        final strength = lit ? _light.value : 0.0;
+        final glow = primary ? const Color(0xffd8c588)
+            : const Color(0xffa8d7b1);
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (_) => _down(index),
+          onTapUp: (_) => _up(index),
           onTapCancel: _cancel,
           child: Semantics(
             button: true,
-            label: labels[5],
-            onTap: () {
-              _down(5);
-              _up(5);
-            },
+            label: labels[index],
+            onTap: () { _down(index); _up(index); },
             child: Container(
-              height: 48,
-              alignment: Alignment.center,
+              key: ValueKey('training-facility-button-$index'),
               decoration: BoxDecoration(
-                color: const Color(0xff344b3e),
-                border: Border.all(
-                  color: _active == 5
-                      ? Color.lerp(
-                          const Color(0xffa8d7b1),
-                          Colors.white,
-                          _light.value * .4,
-                        )!
-                      : const Color(0xffa8d7b1),
-                ),
-                borderRadius: BorderRadius.circular(7),
+                borderRadius: radius,
+                boxShadow: lit && !_reduced ? [
+                  BoxShadow(color: glow.withValues(alpha: .7 * strength),
+                    blurRadius: 9, spreadRadius: 1),
+                ] : null,
               ),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (_active == 5)
-                    Positioned(
-                      left: 8,
-                      top: 5,
-                      bottom: 5,
-                      child: Container(
-                        width: 3,
-                        decoration: BoxDecoration(
-                          color: const Color(
-                            0xffa8d7b1,
-                          ).withValues(alpha: _light.value),
-                          boxShadow: _reduced
-                              ? null
-                              : [
-                                  BoxShadow(
-                                    color: const Color(
-                                      0xffa8d7b1,
-                                    ).withValues(alpha: _light.value * .7),
-                                    blurRadius: 8,
-                                  ),
-                                ],
-                        ),
-                      ),
-                    ),
-                  Center(
-                    child: Text(
-                      labels[5],
-                      style: const TextStyle(
-                        color: Color(0xffe9e6d9),
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
+              child: Material(
+                color: lit && _reduced
+                    ? Color.lerp(base, glow, .22)! : base,
+                shape: RoundedRectangleBorder(
+                  borderRadius: radius,
+                  side: BorderSide(
+                    color: lit ? Color.lerp(
+                      primary ? const Color(0xff867e62)
+                          : const Color(0xff777e69), glow,
+                      .85 * strength)!
+                      : primary ? const Color(0xff867e62)
+                          : const Color(0xff777e69),
+                    width: lit ? 1.2 + 1.2 * strength : 1.2,
                   ),
-                ],
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: primary ? 126 : sync ? 44 : 99),
+                  child: Padding(
+                    padding: EdgeInsets.all(primary ? 14 : sync ? 8 : 12),
+                    child: Row(children: [
+                      if (primary) Container(width: 3, height: 90,
+                        color: lit ? Color.lerp(accent, glow, strength) : accent),
+                      if (primary) const SizedBox(width: 12),
+                      Expanded(child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (!primary && !sync) ...[
+                            Container(width: 36, height: 2, color: accent),
+                            const SizedBox(height: 5),
+                          ],
+                          caption(heading, size: 8,
+                            color: primary ? const Color(0xffe5d4a8) : muted),
+                          const SizedBox(height: 5),
+                          Text(labels[index], style: TextStyle(
+                            color: const Color(0xffe9e6d9),
+                            fontSize: primary ? 26 : sync ? 13 : 17,
+                            fontWeight: FontWeight.w800)),
+                          if (sub.isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            caption(sub, size: primary ? 11 : 8),
+                          ],
+                        ])),
+                      if (primary || sync)
+                        const Icon(Icons.arrow_forward, color: accent, size: 20),
+                    ]),
+                  ),
+                ),
               ),
             ),
           ),
-        ),
-      ),
-    ],
-  );
-}
-
-class _RadialPainter extends CustomPainter {
-  const _RadialPainter(
-    this.paths,
-    this.colors,
-    this.fills,
-    this.labels,
-    this.active,
-    this.light,
-    this.reduced,
-  );
-  final List<Path> paths;
-  final List<Color> colors, fills;
-  final List<String> labels;
-  final int? active;
-  final double light;
-  final bool reduced;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.save();
-    canvas.scale(size.width / 390, size.height / 390);
-    for (var i = 0; i < paths.length; i++) {
-      final color = colors[i];
-      canvas.drawPath(paths[i], Paint()..color = fills[i]);
-      if (active == i && !reduced) {
-        canvas.drawPath(
-          paths[i],
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeJoin = StrokeJoin.round
-            ..strokeWidth = 7
-            ..color = color.withValues(alpha: .72 * light)
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
         );
-      }
-      canvas.drawPath(
-        paths[i],
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeJoin = StrokeJoin.round
-          ..strokeWidth = i == 0 ? 2 : 1.35
-          ..color = active == i
-              ? Color.lerp(color, Colors.white, .35 * light)!
-              : color,
-      );
-    }
-    const centers = [
-      Offset(195, 195),
-      Offset(195, 76),
-      Offset(315, 195),
-      Offset(195, 312),
-      Offset(75, 195),
-    ];
-    for (var i = 0; i < centers.length; i++) {
-      final text = TextPainter(
-        text: TextSpan(
-          text: labels[i],
-          style: TextStyle(
-            fontFamily: 'IBMPlexMono',
-            fontSize: i == 0 ? 16 : 14,
-            fontWeight: FontWeight.w700,
-            color: i == 0 ? const Color(0xff263d31) : const Color(0xffeee9da),
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout(maxWidth: 115);
-      text.paint(canvas, centers[i] - Offset(text.width / 2, text.height / 2));
-      text.dispose();
-    }
-    canvas.restore();
+      },
+    );
   }
-
-  @override
-  bool shouldRepaint(covariant _RadialPainter oldDelegate) =>
-      active != oldDelegate.active ||
-      light != oldDelegate.light ||
-      reduced != oldDelegate.reduced;
 }
 
 class _FacilityCorners extends CustomPainter {
