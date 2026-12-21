@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
 const trainingIndustrialBackground = Color(0xff222420);
 const trainingIndustrialHousing = Color(0xff353831);
@@ -243,90 +242,18 @@ class TrainingClassicMenuCard extends StatelessWidget {
   );
 }
 
-/// Approved TRAINING menu source with real semantic controls layered over the
-/// static SVG. The supplied SVG remains the visual authority.
-class TrainingSvgMenu extends StatelessWidget {
-  const TrainingSvgMenu({
+/// Responsive BASE CAMP facility entrance.
+class TrainingFacilityMenu extends StatelessWidget {
+  const TrainingFacilityMenu({
     super.key,
-    required this.onDisplayTap,
-    required this.onAction,
-    required this.showFacilityImage,
     required this.facilityImage,
+    required this.onAction,
   });
-
-  final VoidCallback onDisplayTap;
-  final List<VoidCallback> onAction;
-  final bool showFacilityImage;
   final Widget facilityImage;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final width = constraints.maxWidth;
-      final scale = width / 320;
-      final height = 440 * scale;
-      return SizedBox(
-        width: width,
-        height: height,
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: SvgPicture.asset(
-                'assets/design_reference/food_training_v1_1/training_base_menu.svg',
-                fit: BoxFit.fill,
-              ),
-            ),
-            Positioned(
-              left: 18 * scale,
-              top: 60 * scale,
-              width: 284 * scale,
-              height: 108 * scale,
-              child: Semantics(
-                button: true,
-                label: 'TRAINING facility presentation toggle',
-                child: GestureDetector(
-                  onTap: onDisplayTap,
-                  child: AnimatedOpacity(
-                    duration: MediaQuery.disableAnimationsOf(context)
-                        ? Duration.zero
-                        : const Duration(milliseconds: 180),
-                    opacity: showFacilityImage ? 1 : 0,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(4 * scale),
-                      child: facilityImage,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            for (var i = 0; i < 6; i++)
-              Positioned(
-                left: 18 * scale,
-                top:
-                    (182 + i * 40) * scale -
-                    ((44 - 34 * scale).clamp(0, 44).toDouble() / 2),
-                width: 284 * scale,
-                height: (34 * scale).clamp(44, double.infinity).toDouble(),
-                child: Semantics(
-                  button: true,
-                  label: _labels[i],
-                  child: Material(
-                    type: MaterialType.transparency,
-                    child: InkWell(
-                      onTap: onAction[i],
-                      splashColor: Colors.white10,
-                      highlightColor: Colors.white.withValues(alpha: .04),
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      );
-    },
-  );
-
-  static const _labels = <String>[
+  final List<VoidCallback> onAction;
+  static const muted = Color(0xffb9bea9);
+  static const accent = Color(0xffd6ad60);
+  static const labels = [
     'TRAINING ENTRY',
     'PLAN',
     'RECORD',
@@ -334,198 +261,250 @@ class TrainingSvgMenu extends StatelessWidget {
     'TRAINING EDIT',
     'SYNC TRAINING',
   ];
+
+  Widget caption(String text, {double size = 9, Color color = muted}) => Text(
+    text,
+    style: TextStyle(
+      color: color,
+      fontSize: size,
+      fontWeight: FontWeight.w600,
+      letterSpacing: 1,
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _divider('BASE CAMP / FACILITY 03', 'OPERATION REBOOT'),
+      const SizedBox(height: 6),
+      Container(
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: const Color(0xff353c32),
+          border: Border.all(color: const Color(0xff8b8973), width: 1.5),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(9),
+          child: AspectRatio(
+            aspectRatio: 348 / 193,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                facilityImage,
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.center,
+                      end: Alignment.bottomCenter,
+                      colors: [Colors.transparent, Color(0xeb15211b)],
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 12,
+                  bottom: 20,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xdb17241d),
+                      border: Border.all(
+                        color: const Color(0xffc1a568),
+                        width: .7,
+                      ),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                    child: caption(
+                      'TRAINING FACILITY',
+                      color: const Color(0xffe8d49c),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  right: 12,
+                  bottom: 5,
+                  child: caption('READY / 01', size: 8),
+                ),
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: CustomPaint(painter: _FacilityCorners()),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      const SizedBox(height: 14),
+      _divider('SELECT OPERATION', '01 — 06'),
+      const SizedBox(height: 8),
+      _button(0, '01 / PRIMARY ACTION', '記録を開始・再開', primary: true),
+      const SizedBox(height: 14),
+      _divider('MODULES', 'PLAN / LOG / REVIEW'),
+      const SizedBox(height: 8),
+      for (var row = 0; row < 2; row++) ...[
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: _button(
+                  row * 2 + 1,
+                  row == 0 ? '02 / PREPARE' : '04 / INSIGHT',
+                  row == 0 ? 'OPEN PLANNING' : 'VIEW REPORT',
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _button(
+                  row * 2 + 2,
+                  row == 0 ? '03 / HISTORY' : '05 / CONTROL',
+                  row == 0 ? 'VIEW HISTORY' : 'MANAGE DATA',
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+      ],
+      _button(5, '06 / DATA EXCHANGE', '', sync: true),
+    ],
+  );
+
+  Widget _divider(String left, String right) => Container(
+    padding: const EdgeInsets.only(top: 8),
+    decoration: const BoxDecoration(
+      border: Border(top: BorderSide(color: Color(0xff6b725f))),
+    ),
+    child: Row(
+      children: [
+        Expanded(child: caption(left)),
+        caption(right, size: 8),
+      ],
+    ),
+  );
+
+  Widget _button(
+    int index,
+    String heading,
+    String sub, {
+    bool primary = false,
+    bool sync = false,
+  }) => Material(
+    color: primary
+        ? const Color(0xff4a503f)
+        : sync
+        ? const Color(0xff353c32)
+        : const Color(0xff282f29),
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(
+        primary
+            ? 12
+            : sync
+            ? 7
+            : 9,
+      ),
+      side: BorderSide(
+        color: primary ? const Color(0xff867e62) : const Color(0xff777e69),
+        width: 1.2,
+      ),
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: InkWell(
+      onTap: onAction[index],
+      splashColor: const Color(0x33d6ad60),
+      highlightColor: const Color(0x22d6ad60),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          minHeight: primary
+              ? 126
+              : sync
+              ? 44
+              : 99,
+        ),
+        child: Padding(
+          padding: EdgeInsets.all(
+            primary
+                ? 14
+                : sync
+                ? 8
+                : 12,
+          ),
+          child: Row(
+            children: [
+              if (primary) Container(width: 3, height: 90, color: accent),
+              if (primary) const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (!primary && !sync) ...[
+                      Container(width: 36, height: 2, color: accent),
+                      const SizedBox(height: 5),
+                    ],
+                    caption(
+                      heading,
+                      size: 8,
+                      color: primary ? const Color(0xffe5d4a8) : muted,
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      labels[index],
+                      style: TextStyle(
+                        color: const Color(0xffe9e6d9),
+                        fontSize: primary
+                            ? 26
+                            : sync
+                            ? 13
+                            : 17,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    if (sub.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      caption(sub, size: primary ? 11 : 8),
+                    ],
+                  ],
+                ),
+              ),
+              if (primary || sync)
+                const Icon(Icons.arrow_forward, color: accent, size: 20),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
-class _TrainingSvgPainter extends CustomPainter {
+class _FacilityCorners extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
-    final scale = size.width / 526;
-    canvas.save();
-    canvas.scale(scale);
-    final p = Paint()..isAntiAlias = true;
-
-    p.color = const Color(0xff242622);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(0, 0, 526, 742),
-        const Radius.circular(24),
-      ),
-      p,
-    );
-    p
-      ..color = const Color(0xff77786e)
+    final paint = Paint()
+      ..color = const Color(0xffd5bb7a)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 3;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(15, 15, 495, 711),
-        const Radius.circular(16),
-      ),
-      p,
-    );
-
-    _drawText(
-      canvas,
-      'TRAINING',
-      const Offset(263, 68),
-      36,
-      const Color(0xffe0ded4),
-      weight: FontWeight.w700,
-      align: TextAlign.center,
-      letterSpacing: 1,
-    );
-
-    p
-      ..style = PaintingStyle.fill
-      ..color = const Color(0xff131613);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(37, 99, 452, 192),
-        const Radius.circular(10),
-      ),
-      p,
-    );
-    p
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3
-      ..color = const Color(0xff65685e);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(37, 99, 452, 192),
-        const Radius.circular(10),
-      ),
-      p,
-    );
-    p
-      ..style = PaintingStyle.fill
-      ..color = const Color(0xff333630);
-    canvas.drawCircle(const Offset(263, 189), 74, p);
-    p
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 6
-      ..color = const Color(0xff838779);
-    canvas.drawCircle(const Offset(263, 189), 74, p);
-    p
-      ..style = PaintingStyle.fill
-      ..color = const Color(0xff242622);
-    canvas.drawCircle(const Offset(263, 189), 56, p);
-    p
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 10
-      ..color = const Color(0xff51544a);
-    canvas.drawCircle(const Offset(263, 189), 56, p);
-    p
-      ..style = PaintingStyle.fill
-      ..color = const Color(0xff131613);
-    canvas.drawCircle(const Offset(263, 189), 16, p);
-    p
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3
-      ..color = const Color(0xff838779);
-    canvas.drawCircle(const Offset(263, 189), 16, p);
-    _drawText(
-      canvas,
-      '20 KG',
-      const Offset(263, 164),
-      21,
-      const Color(0xffc7c8be),
-      align: TextAlign.center,
-    );
-
-    p
-      ..style = PaintingStyle.fill
-      ..color = const Color(0xffbca16b);
-    for (var i = 0; i < 12; i++) {
-      final x = 47 + 37 * i;
-      final path = Path()
-        ..moveTo(x.toDouble(), 281)
-        ..lineTo(x + 12, 265)
-        ..lineTo(x + 28, 265)
-        ..lineTo(x + 16, 281)
-        ..close();
-      canvas.drawPath(path, p);
-    }
-
-    const titles = [
-      'TRAINING ENTRY',
-      'PLAN',
-      'RECORD',
-      'ANALYSIS REPORT',
-      'TRAINING EDIT',
-      'SYNC TRAINING',
-    ];
-    for (var i = 0; i < titles.length; i++) {
-      final y = 312 + i * 65.0;
-      p
-        ..color = i == 0 ? const Color(0xff504939) : const Color(0xff333630)
-        ..style = PaintingStyle.fill;
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(37, y, 452, 56),
-          const Radius.circular(6),
-        ),
-        p,
-      );
-      p
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3
-        ..color = i == 0 ? const Color(0xffbca16b) : const Color(0xff65685e);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(37, y, 452, 56),
-          const Radius.circular(6),
-        ),
-        p,
-      );
-      p
-        ..style = PaintingStyle.fill
-        ..color = i == 0 ? const Color(0xffe6b76a) : const Color(0xff838779);
-      canvas.drawRect(Rect.fromLTWH(55, y + 15, 10, 25), p);
-      _drawText(
-        canvas,
-        titles[i],
-        Offset(87, y + 37),
-        24,
-        const Color(0xffe0ded4),
-        weight: FontWeight.w700,
-        letterSpacing: .6,
+      ..strokeWidth = 1.5;
+    for (final (x, y, dx, dy) in [
+      (7.0, 7.0, 1.0, 1.0),
+      (size.width - 7, 7.0, -1.0, 1.0),
+      (7.0, size.height - 7, 1.0, -1.0),
+      (size.width - 7, size.height - 7, -1.0, -1.0),
+    ]) {
+      canvas.drawPath(
+        Path()
+          ..moveTo(x, y + dy * 12)
+          ..lineTo(x, y)
+          ..lineTo(x + dx * 12, y),
+        paint,
       );
     }
-    canvas.restore();
-  }
-
-  void _drawText(
-    Canvas canvas,
-    String value,
-    Offset centerOrBaseline,
-    double fontSize,
-    Color color, {
-    FontWeight weight = FontWeight.normal,
-    TextAlign align = TextAlign.left,
-    double letterSpacing = 0,
-  }) {
-    final tp = TextPainter(
-      text: TextSpan(
-        text: value,
-        style: TextStyle(
-          color: color,
-          fontSize: fontSize,
-          fontWeight: weight,
-          letterSpacing: letterSpacing,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-      textAlign: align,
-    )..layout();
-    final offset = align == TextAlign.center
-        ? Offset(
-            centerOrBaseline.dx - tp.width / 2,
-            centerOrBaseline.dy - tp.height,
-          )
-        : Offset(centerOrBaseline.dx, centerOrBaseline.dy - tp.height);
-    tp.paint(canvas, offset);
   }
 
   @override
-  bool shouldRepaint(covariant _TrainingSvgPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _FacilityCorners oldDelegate) => false;
 }

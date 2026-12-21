@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/widgets/presentation_capabilities.dart';
 
@@ -346,39 +345,8 @@ class _TrainingPageState extends State<TrainingPage> {
   );
 }
 
-class _TrainingBaseCampEntry extends StatefulWidget {
+class _TrainingBaseCampEntry extends StatelessWidget {
   const _TrainingBaseCampEntry();
-
-  @override
-  State<_TrainingBaseCampEntry> createState() => _TrainingBaseCampEntryState();
-}
-
-class _TrainingBaseCampEntryState extends State<_TrainingBaseCampEntry> {
-  static const _preferenceKey = 'trainingFacilityPresentation';
-  bool _showImage = false;
-  bool _loaded = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadPresentation();
-  }
-
-  Future<void> _loadPresentation() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (!mounted) return;
-    setState(() {
-      _showImage = prefs.getBool(_preferenceKey) ?? false;
-      _loaded = true;
-    });
-  }
-
-  Future<void> _togglePresentation() async {
-    final next = !_showImage;
-    setState(() => _showImage = next);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_preferenceKey, next);
-  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -391,9 +359,7 @@ class _TrainingBaseCampEntryState extends State<_TrainingBaseCampEntry> {
     body: SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(8, 8, 8, 16),
-        child: TrainingSvgMenu(
-          showFacilityImage: _showImage,
-          onDisplayTap: _loaded ? _togglePresentation : () {},
+        child: TrainingFacilityMenu(
           facilityImage: _facilityImage(),
           onAction: [
             () => Navigator.push<void>(
