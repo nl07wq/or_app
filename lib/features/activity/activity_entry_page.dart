@@ -840,10 +840,8 @@ class _ActivityEntryPageState extends State<ActivityEntryPage> {
             DecoratedBox(
               decoration: BaseCampPresentation.isActive(context)
                   ? BoxDecoration(
-                      color: Theme.of(context).colorScheme.surfaceContainer,
-                      border: Border.all(
-                        color: Theme.of(context).colorScheme.outline,
-                      ),
+                      color: const Color(0xffe1dfc5),
+                      border: Border.all(color: const Color(0xff879378)),
                       borderRadius: BorderRadius.circular(4),
                     )
                   : DashboardGlassCard.decoration(
@@ -852,8 +850,18 @@ class _ActivityEntryPageState extends State<ActivityEntryPage> {
               child: Material(
                 type: MaterialType.transparency,
                 child: ListTile(
-                  title: const Text('Date'),
-                  trailing: Text(_formatDate(_date)),
+                  title: baseCamp
+                      ? const Text(
+                          'Date',
+                          style: TextStyle(color: ActivityClipboard.ink),
+                        )
+                      : const Text('Date'),
+                  trailing: baseCamp
+                      ? Text(
+                          _formatDate(_date),
+                          style: const TextStyle(color: ActivityClipboard.ink),
+                        )
+                      : Text(_formatDate(_date)),
                   onTap: _isFormal ? null : _pickDate,
                 ).inputFeedback(),
               ),
@@ -976,7 +984,7 @@ class _ActivityEntryPageState extends State<ActivityEntryPage> {
                     onPressed: _isBusy ? null : _saveExisting,
                   ),
                   AppSpacing.gapSM,
-                  const OperationDescription(text: 'Activity記録を更新'),
+                  _saveDescription('Activity記録を更新', baseCamp),
                 ],
               )
             else ...[
@@ -990,7 +998,7 @@ class _ActivityEntryPageState extends State<ActivityEntryPage> {
                 ),
               ),
               AppSpacing.gapSM,
-              const OperationDescription(text: '入力途中の内容を一時保存'),
+              _saveDescription('入力途中の内容を一時保存', baseCamp),
               AppSpacing.gapMD,
               Semantics(
                 label: '${_formatDate(_date)}のActivity記録を確定',
@@ -1001,8 +1009,9 @@ class _ActivityEntryPageState extends State<ActivityEntryPage> {
                 ),
               ),
               AppSpacing.gapSM,
-              OperationDescription(
-                text: _isToday ? '本日のActivity記録を確定' : 'この日のActivity記録を確定',
+              _saveDescription(
+                _isToday ? '本日のActivity記録を確定' : 'この日のActivity記録を確定',
+                baseCamp,
               ),
             ],
           ],
@@ -1015,6 +1024,13 @@ class _ActivityEntryPageState extends State<ActivityEntryPage> {
       child: scrollView,
     );
   }
+
+  Widget _saveDescription(String text, bool baseCamp) => baseCamp
+      ? Text(
+          text,
+          style: const TextStyle(color: ActivityClipboard.ink, height: 1.6),
+        )
+      : OperationDescription(text: text);
 
   Widget _entrySurface(bool baseCamp, {required Widget child}) => baseCamp
       ? ActivityClipboard(
@@ -1394,6 +1410,29 @@ class _ReadOnlyStepDisplay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (BaseCampPresentation.isActive(context)) {
+      return Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: const Color(0xffe1dfc5),
+          border: Border.all(color: const Color(0xff879378)),
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: const TextStyle(color: ActivityClipboard.ink)),
+            Text(
+              '$prefix${_formatSteps(value)} steps',
+              style: const TextStyle(
+                color: ActivityClipboard.ink,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     if (BaseCampTerminalPaletteScope.maybeOf(context) != null) {
       return _ActivityNumericLcd(
         id: 'carry-over-deduction',

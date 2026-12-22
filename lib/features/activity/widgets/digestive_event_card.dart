@@ -192,6 +192,7 @@ class _ChoiceSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final paper = BaseCampPresentation.isActive(context);
     final baseCamp = BaseCampTerminalPaletteScope.maybeOf(context) != null;
     return Semantics(
       label: semanticsLabel,
@@ -201,7 +202,19 @@ class _ChoiceSection extends StatelessWidget {
         children: [
           Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
           AppSpacing.gapSM,
-          if (baseCamp)
+          if (paper)
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var index = 0; index < children.length; index++) ...[
+                    if (index > 0) const SizedBox(width: 4),
+                    Expanded(child: children[index]),
+                  ],
+                ],
+              ),
+            )
+          else if (baseCamp)
             SizedBox(
               height: 44,
               child: Row(
@@ -245,17 +258,30 @@ class _ReliefChoiceSection extends StatelessWidget {
         children: [
           Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
           AppSpacing.gapSM,
-          SizedBox(
-            height: baseCamp ? 44 : 46,
-            child: Row(
-              children: [
-                for (var index = 0; index < children.length; index++) ...[
-                  Expanded(child: children[index]),
-                  if (index != children.length - 1) const SizedBox(width: 4),
+          if (BaseCampPresentation.isActive(context))
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var index = 0; index < children.length; index++) ...[
+                    if (index > 0) const SizedBox(width: 4),
+                    Expanded(child: children[index]),
+                  ],
                 ],
-              ],
+              ),
+            )
+          else
+            SizedBox(
+              height: baseCamp ? 44 : 46,
+              child: Row(
+                children: [
+                  for (var index = 0; index < children.length; index++) ...[
+                    Expanded(child: children[index]),
+                    if (index != children.length - 1) const SizedBox(width: 4),
+                  ],
+                ],
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -281,20 +307,27 @@ class _EventChoiceChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (BaseCampPresentation.isActive(context)) {
-      return OutlinedButton(
-        onPressed: enabled ? onSelected : null,
-        style: OutlinedButton.styleFrom(
-          minimumSize: const Size(0, 44),
-          padding: const EdgeInsets.symmetric(horizontal: 3),
-          backgroundColor: selected
-              ? ActivityClipboard.green
-              : const Color(0xffe1dfc5),
-          foregroundColor: selected
-              ? const Color(0xfff1e8d0)
-              : ActivityClipboard.ink,
-          side: const BorderSide(color: Color(0xff879378)),
+      return Semantics(
+        selected: selected,
+        child: OutlinedButton(
+          onPressed: enabled ? onSelected : null,
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(0, 44),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            padding: const EdgeInsets.symmetric(horizontal: 3),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(4),
+            ),
+            backgroundColor: selected
+                ? ActivityClipboard.green
+                : const Color(0xffe1dfc5),
+            foregroundColor: selected
+                ? const Color(0xfff1e8d0)
+                : ActivityClipboard.ink,
+            side: const BorderSide(color: Color(0xff879378)),
+          ),
+          child: Text(label, textAlign: TextAlign.center),
         ),
-        child: Text(label, textAlign: TextAlign.center),
       );
     }
     if (BaseCampTerminalPaletteScope.maybeOf(context) != null) {
@@ -364,20 +397,27 @@ class _ReliefChoiceButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (BaseCampPresentation.isActive(context)) {
-      return OutlinedButton(
-        onPressed: enabled ? onSelected : null,
-        style: OutlinedButton.styleFrom(
-          minimumSize: const Size(0, 44),
-          padding: const EdgeInsets.symmetric(horizontal: 3),
-          backgroundColor: selected
-              ? ActivityClipboard.green
-              : const Color(0xffe1dfc5),
-          foregroundColor: selected
-              ? const Color(0xfff1e8d0)
-              : ActivityClipboard.ink,
-          side: const BorderSide(color: Color(0xff879378)),
+      return Semantics(
+        selected: selected,
+        child: OutlinedButton(
+          onPressed: enabled ? onSelected : null,
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(0, 44),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            padding: const EdgeInsets.symmetric(horizontal: 3),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(4),
+            ),
+            backgroundColor: selected
+                ? ActivityClipboard.green
+                : const Color(0xffe1dfc5),
+            foregroundColor: selected
+                ? const Color(0xfff1e8d0)
+                : ActivityClipboard.ink,
+            side: const BorderSide(color: Color(0xff879378)),
+          ),
+          child: Text(label, textAlign: TextAlign.center),
         ),
-        child: Text(label, textAlign: TextAlign.center),
       );
     }
     final scheme = Theme.of(context).colorScheme;
