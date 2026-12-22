@@ -27,6 +27,95 @@ class ActivityClipboard extends StatelessWidget {
   );
 }
 
+/// A folded paper action used on the clipboard.
+class ActivityPaperNote extends StatefulWidget {
+  const ActivityPaperNote({
+    super.key,
+    required this.label,
+    required this.color,
+    required this.onPressed,
+  });
+
+  final String label;
+  final Color color;
+  final VoidCallback? onPressed;
+
+  @override
+  State<ActivityPaperNote> createState() => _ActivityPaperNoteState();
+}
+
+class _ActivityPaperNoteState extends State<ActivityPaperNote> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.onPressed != null;
+    final pressed = enabled && _pressed;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 100),
+      transform: Matrix4.translationValues(0, pressed ? 2 : 0, 0),
+      constraints: const BoxConstraints(minHeight: 44, minWidth: 100),
+      decoration: BoxDecoration(
+        color: enabled ? widget.color : widget.color.withValues(alpha: .65),
+        borderRadius: BorderRadius.circular(3),
+        boxShadow: [
+          if (!pressed)
+            const BoxShadow(
+              color: Color(0x440e170e),
+              offset: Offset(0, 2),
+              blurRadius: 3,
+            ),
+        ],
+      ),
+      child: CustomPaint(
+        foregroundPainter: const _NoteFoldPainter(),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(3),
+            onHighlightChanged: (value) {
+              if (mounted) setState(() => _pressed = value);
+            },
+            onTap: widget.onPressed,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Center(
+                widthFactor: 1,
+                heightFactor: 1,
+                child: Text(
+                  widget.label,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: ActivityClipboard.ink,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NoteFoldPainter extends CustomPainter {
+  const _NoteFoldPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final fold = Path()
+      ..moveTo(size.width - 6, size.height)
+      ..lineTo(size.width - 6, size.height - 6)
+      ..lineTo(size.width, size.height - 6)
+      ..close();
+    canvas.drawPath(fold, Paint()..color = const Color(0x66715e3e));
+  }
+
+  @override
+  bool shouldRepaint(covariant _NoteFoldPainter oldDelegate) => false;
+}
+
 class _ClipboardPainter extends CustomPainter {
   const _ClipboardPainter();
 
@@ -147,18 +236,22 @@ class _ClipboardPainter extends CustomPainter {
       ),
       const Radius.circular(4),
     );
-    paint.shader = const LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: [
-        Color(0xffbcc2b6),
-        Color(0xff888f84),
-        Color(0xff656e65),
-        Color(0xff363e38),
-      ],
-    ).createShader(clip.outerRect);
-    canvas.drawRRect(clip, paint);
-    paint.shader = null;
+    canvas.drawRRect(
+      clip.shift(const Offset(0, 3)),
+      Paint()..color = const Color(0x77070b08),
+    );
+    final metal = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          Color(0xffe1e1d5),
+          Color(0xffaab2a6),
+          Color(0xff7d897e),
+          Color(0xff303c35),
+        ],
+      ).createShader(clip.outerRect);
+    canvas.drawRRect(clip, metal);
     canvas.drawRRect(
       clip,
       Paint()
@@ -166,22 +259,49 @@ class _ClipboardPainter extends CustomPainter {
         ..strokeWidth = 2
         ..color = const Color(0xff363e38),
     );
+    final clipRect = clip.outerRect;
+    final highlight = Paint()
+      ..color = const Color(0xffe1e1d5)
+      ..strokeWidth = 1;
+    canvas.drawLine(
+      Offset(clipRect.left + 4, clipRect.top + 2),
+      Offset(clipRect.right - 5, clipRect.top + 2),
+      highlight,
+    );
+    canvas.drawLine(
+      Offset(clipRect.left + 2, clipRect.top + 5),
+      Offset(clipRect.left + 2, clipRect.bottom - 5),
+      highlight,
+    );
+    canvas.drawLine(
+      Offset(clipRect.left + 5, clipRect.bottom - 2),
+      Offset(clipRect.right - 4, clipRect.bottom - 2),
+      Paint()..color = const Color(0xff303c35),
+    );
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         Rect.fromCenter(
           center: Offset(size.width / 2, 12),
-          width: 48,
+          width: 42,
           height: 10,
         ),
         const Radius.circular(3),
       ),
       Paint()..color = const Color(0xff656e65),
     );
+    canvas.drawLine(
+      Offset(size.width / 2 - 17, 8),
+      Offset(size.width / 2 + 17, 8),
+      highlight,
+    );
     for (final dx in [-42.0, 42.0]) {
-      canvas.drawCircle(
-        Offset(size.width / 2 + dx, 12),
-        2.5,
-        Paint()..color = const Color(0xff363e38),
+      final center = Offset(size.width / 2 + dx, 12);
+      canvas.drawCircle(center, 3.2, highlight);
+      canvas.drawCircle(center, 2.2, Paint()..color = const Color(0xff363e38));
+      canvas.drawLine(
+        center - const Offset(1.4, 0),
+        center + const Offset(1.4, 0),
+        highlight,
       );
     }
   }

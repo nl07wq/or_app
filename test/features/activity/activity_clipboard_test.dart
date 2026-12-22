@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:or_app/core/models/activity_data.dart';
 import 'package:or_app/core/models/digestive_event.dart';
+import 'package:or_app/core/navigation/app_routes.dart';
 import 'package:or_app/core/services/app_clock.dart';
 import 'package:or_app/core/state/app_initialization_state.dart';
 import 'package:or_app/features/activity/activity_entry_page.dart';
@@ -45,6 +46,50 @@ void main() {
   tearDown(() {
     AppClock.resetForTesting();
     AppRepositoryRegistry.resetForTesting();
+  });
+
+  testWidgets('Base Camp clipboard actions navigate and respect availability', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: const BaseCampScreenEntry(
+          screen: BaseCampScreen.activity,
+          child: ActivityPage(),
+        ),
+        routes: {
+          AppRoutes.dataCenterHistory: (_) =>
+              const Scaffold(body: Text('DATA CENTER DESTINATION')),
+        },
+      ),
+    );
+    Future<void> advance() async {
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await advance();
+    await tester.ensureVisible(find.text('ACTIVITY ENTRY'));
+    await advance();
+    await tester.tap(find.text('ACTIVITY ENTRY'));
+    await advance();
+    expect(find.byType(ActivityEntryPage), findsOneWidget);
+    await tester.pageBack();
+    await advance();
+    await tester.ensureVisible(find.text('ACTIVITY RECORD'));
+    await advance();
+    await tester.tap(find.text('ACTIVITY RECORD'));
+    await advance();
+    expect(find.byType(ActivityHistoryPage), findsOneWidget);
+    await tester.pageBack();
+    await advance();
+    await tester.ensureVisible(find.text('DATA CENTER'));
+    await advance();
+    await tester.tap(find.text('DATA CENTER'));
+    await advance();
+    expect(find.text('DATA CENTER DESTINATION'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   for (final width in [320.0, 390.0]) {

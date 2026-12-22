@@ -376,7 +376,6 @@ class _ActivityPageState extends State<ActivityPage> {
             ),
             const SizedBox(height: 12),
             ActivityClipboard(
-              minHeight: 510,
               child: Theme(
                 data: Theme.of(context).copyWith(
                   colorScheme: Theme.of(context).colorScheme.copyWith(
@@ -384,92 +383,90 @@ class _ActivityPageState extends State<ActivityPage> {
                     onPrimary: const Color(0xfff3ead4),
                   ),
                 ),
-                child: Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      FutureBuilder<({DateTime date, int? steps})>(
-                        future: _clipboardSummary,
-                        builder: (context, snapshot) {
-                          final date = snapshot.data?.date;
-                          if (date == null) {
-                            return Text(
-                              snapshot.hasError ? '記録を取得できませんでした' : '日付を取得中',
-                            );
-                          }
-                          final steps = snapshot.data?.steps;
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}',
-                                style: const TextStyle(
-                                  color: ActivityClipboard.ink,
-                                ),
-                              ),
-                              const Text(
-                                'TODAY / OFFICIAL STEPS',
-                                style: TextStyle(color: ActivityClipboard.ink),
-                              ),
-                              Text(
-                                steps == null ? '未確定' : '$steps 歩',
-                                style: const TextStyle(
-                                  color: ActivityClipboard.ink,
-                                  fontSize: 28,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ],
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    FutureBuilder<({DateTime date, int? steps})>(
+                      future: _clipboardSummary,
+                      builder: (context, snapshot) {
+                        final date = snapshot.data?.date;
+                        if (date == null) {
+                          return Text(
+                            snapshot.hasError ? '記録を取得できませんでした' : '日付を取得中',
                           );
-                        },
-                      ),
-                      const SizedBox(height: 12),
-                      const Text(
-                        '歩数・排便など、本日の活動を記録します。',
-                        style: TextStyle(color: ActivityClipboard.ink),
-                      ),
-                      FutureBuilder<bool>(
-                        future: _activityExists,
-                        builder: (context, snapshot) => FilledButton(
-                          key: const ValueKey('activity-entry-button'),
-                          onPressed:
-                              !appInitializationController.value.isReadOnly &&
-                                  snapshot.connectionState ==
-                                      ConnectionState.done &&
-                                  !snapshot.hasError &&
-                                  snapshot.data == false
-                              ? _openEntry
-                              : null,
-                          child: const Text('ACTIVITY ENTRY'),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      const Text(
-                        '保存済みの活動履歴を確認・編集します。',
-                        style: TextStyle(color: ActivityClipboard.ink),
-                      ),
-                      FilledButton(
-                        onPressed: () async {
-                          await Navigator.push<void>(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => const ActivityHistoryPage(),
+                        }
+                        final steps = snapshot.data?.steps;
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}',
+                              style: const TextStyle(
+                                color: ActivityClipboard.ink,
+                              ),
                             ),
-                          );
-                          if (mounted) _refreshActivityEntry();
-                        },
-                        child: const Text('ACTIVITY RECORD'),
+                            const Text(
+                              'TODAY / OFFICIAL STEPS',
+                              style: TextStyle(color: ActivityClipboard.ink),
+                            ),
+                            Text(
+                              steps == null ? '未確定' : '$steps 歩',
+                              style: const TextStyle(
+                                color: ActivityClipboard.ink,
+                                fontSize: 28,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    FutureBuilder<bool>(
+                      future: _activityExists,
+                      builder: (context, snapshot) => ActivityPaperNote(
+                        key: const ValueKey('activity-entry-button'),
+                        label: 'ACTIVITY ENTRY',
+                        color: const Color(0xffaebd91),
+                        onPressed:
+                            !appInitializationController.value.isReadOnly &&
+                                snapshot.connectionState ==
+                                    ConnectionState.done &&
+                                !snapshot.hasError &&
+                                snapshot.data == false
+                            ? _openEntry
+                            : null,
                       ),
-                      TextButton(
+                    ),
+                    const SizedBox(height: 10),
+                    ActivityPaperNote(
+                      label: 'ACTIVITY RECORD',
+                      color: const Color(0xffe3d5aa),
+                      onPressed: () async {
+                        await Navigator.push<void>(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const ActivityHistoryPage(),
+                          ),
+                        );
+                        if (mounted) _refreshActivityEntry();
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    const Divider(color: Color(0xff879378), height: 1),
+                    const SizedBox(height: 10),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: ActivityPaperNote(
+                        label: 'DATA CENTER',
+                        color: const Color(0xffb9c5b5),
                         onPressed: () => Navigator.pushNamed(
                           context,
                           AppRoutes.dataCenterHistory,
                         ),
-                        child: const Text('DATA CENTER'),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
