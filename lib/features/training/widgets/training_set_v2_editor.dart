@@ -103,6 +103,122 @@ class _SetEditor extends StatelessWidget {
         ).extension<OperationSurfaceTheme>()?.useClassicTerminal ??
         false;
     final board = TrainingEntryBoardScope.active(context);
+    if (board) {
+      return TrainingPlanChalkboard(
+        title: 'SET ${index + 1}',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            LayoutBuilder(
+              builder: (context, constraints) {
+                if (previous != null &&
+                    MediaQuery.textScalerOf(context).scale(14) > 19) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _setTypeField(context),
+                      Wrap(
+                        alignment: WrapAlignment.end,
+                        children: [
+                          _copyWeightSlot(),
+                          _copyRepsSlot(),
+                          _deleteSlot(context),
+                        ],
+                      ),
+                    ],
+                  );
+                }
+                final slot = constraints.maxWidth < 265 ? 32.0 : 40.0;
+                return Row(
+                  children: [
+                    Expanded(child: _setTypeField(context)),
+                    if (previous != null) ...[
+                      _copyWeightSlot(size: slot),
+                      _copyRepsSlot(size: slot),
+                    ],
+                    _deleteSlot(context, size: slot),
+                  ],
+                );
+              },
+            ),
+            AppSpacing.gapSM,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _numberField(
+                        key: Key('v2-set-$index-weight'),
+                        controller: set.weight,
+                        label: 'WEIGHT',
+                        suffix: 'kg',
+                        decimal: true,
+                        compact: true,
+                      ),
+                      if (set.plannedWeightKg != null)
+                        Text(
+                          'PLAN  ${_formatDouble(set.plannedWeightKg!)} kg',
+                          style: Theme.of(context).textTheme.labelLarge,
+                        ),
+                      AppSpacing.gapXS,
+                      _weightAdjustments(),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _numberField(
+                        key: Key('v2-set-$index-reps'),
+                        controller: set.reps,
+                        label: 'REPS',
+                        compact: true,
+                      ),
+                      if (set.targetMinReps != null)
+                        Text(
+                          'TARGET  ${_targetLabel(set)}',
+                          key: Key('v2-set-$index-target'),
+                          style: Theme.of(context).textTheme.labelLarge,
+                        ),
+                      AppSpacing.gapXS,
+                      _repsAdjustments(),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            AppSpacing.gapSM,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: _rpeField(context)),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _numberField(
+                        key: Key('v2-set-$index-rest'),
+                        controller: set.rest,
+                        label: 'REST',
+                        suffix: 'sec',
+                        compact: true,
+                      ),
+                      AppSpacing.gapXS,
+                      _restButtons(context, compact: true),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
     final content = DecoratedBox(
       decoration: BoxDecoration(
         color: board
@@ -125,24 +241,6 @@ class _SetEditor extends StatelessWidget {
                   style: Theme.of(context).textTheme.titleMedium,
                 );
                 final setType = _setTypeField(context);
-                if (TrainingEntryBoardScope.active(context)) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      setType,
-                      Wrap(
-                        alignment: WrapAlignment.end,
-                        children: [
-                          if (previous != null) ...[
-                            _copyWeightSlot(),
-                            _copyRepsSlot(),
-                          ],
-                          _deleteSlot(context),
-                        ],
-                      ),
-                    ],
-                  );
-                }
                 if (constraints.maxWidth < 304) {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -241,28 +339,8 @@ class _SetEditor extends StatelessWidget {
             AppSpacing.gapSM,
             LayoutBuilder(
               builder: (context, constraints) {
-                final weight = _AdjustmentGrid(
-                  key: Key('v2-set-$index-weight-adjustments'),
-                  values: const [-10, -5, -2.5, 2.5, 5, 10],
-                  onSelected: (value) {
-                    final current =
-                        double.tryParse(set.weight.text.trim()) ?? 0;
-                    set.weight.text = _formatDouble(
-                      (current + value).clamp(0, double.infinity),
-                    );
-                    onChanged();
-                  },
-                );
-                final reps = _AdjustmentGrid(
-                  key: Key('v2-set-$index-reps-adjustments'),
-                  values: const [-10, -5, -1, 1, 5, 10],
-                  onSelected: (value) {
-                    final current = int.tryParse(set.reps.text.trim()) ?? 0;
-                    set.reps.text =
-                        '${(current + value.toInt()).clamp(0, 1 << 31)}';
-                    onChanged();
-                  },
-                );
+                final weight = _weightAdjustments();
+                final reps = _repsAdjustments();
                 if (TrainingEntryBoardScope.active(context) &&
                     (constraints.maxWidth < 280 ||
                         MediaQuery.textScalerOf(context).scale(14) > 19)) {
@@ -281,30 +359,7 @@ class _SetEditor extends StatelessWidget {
             AppSpacing.gapSM,
             LayoutBuilder(
               builder: (context, constraints) {
-                final rpe = DropdownButtonFormField<int?>(
-                  key: Key('v2-set-$index-rpe'),
-                  initialValue: set.rpe,
-                  isExpanded: true,
-                  style: Theme.of(context).textTheme.bodyLarge,
-                  decoration: const InputDecoration(labelText: 'RPE'),
-                  items: [
-                    const DropdownMenuItem(value: null, child: Text('NO DATA')),
-                    for (var value = 1; value <= 10; value++)
-                      DropdownMenuItem(value: value, child: Text('$value')),
-                  ],
-                  selectedItemBuilder: (context) => [
-                    const Text('NO DATA', overflow: TextOverflow.ellipsis),
-                    for (var value = 1; value <= 10; value++) Text('$value'),
-                  ],
-                  onChanged: (value) {
-                    if (value == set.rpe) return;
-                    GlobalTouchRipple.previewFeedback(
-                      TouchFeedbackSound.cursor,
-                    );
-                    set.rpe = value;
-                    onChanged();
-                  },
-                ).inputFeedback();
+                final rpe = _rpeField(context);
                 final rest = _numberField(
                   key: Key('v2-set-$index-rest'),
                   controller: set.rest,
@@ -323,40 +378,12 @@ class _SetEditor extends StatelessWidget {
               },
             ),
             AppSpacing.gapXS,
-            Row(
-              children: [
-                for (final seconds in const [30, 45, 60, 90, 120])
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.xs / 2,
-                      ),
-                      child: OutlinedButton(
-                        style: _controlButtonStyle(
-                          context,
-                          selected: set.rest.text.trim() == '$seconds',
-                        ),
-                        onPressed: () {
-                          if (set.rest.text.trim() == '$seconds') return;
-                          GlobalTouchRipple.previewFeedback(
-                            TouchFeedbackSound.cursor,
-                          );
-                          set.rest.text = '$seconds';
-                          onChanged();
-                        },
-                        child: Text('$seconds'),
-                      ).actionableFeedback(role: ActionableFeedbackRole.silent),
-                    ),
-                  ),
-              ],
-            ),
+            _restButtons(context),
           ],
         ),
       ),
     );
-    return board
-        ? TrainingPlanChalkboard(title: 'SET ${index + 1}', child: content)
-        : content;
+    return content;
   }
 
   Widget _numberField({
@@ -365,14 +392,123 @@ class _SetEditor extends StatelessWidget {
     required String label,
     String? suffix,
     bool decimal = false,
+    bool compact = false,
   }) {
-    return TextField(
+    final field = TextField(
       key: key,
       controller: controller,
-      decoration: InputDecoration(labelText: label, suffixText: suffix),
+      decoration: InputDecoration(
+        labelText: compact ? null : label,
+        suffixText: suffix,
+        contentPadding: compact
+            ? const EdgeInsets.symmetric(horizontal: 6, vertical: 12)
+            : null,
+      ),
       keyboardType: TextInputType.numberWithOptions(decimal: decimal),
       onChanged: (_) => onChanged(),
     ).inputFeedback();
+    return compact
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [Text(label), const SizedBox(height: 4), field],
+          )
+        : field;
+  }
+
+  Widget _weightAdjustments() => _AdjustmentGrid(
+    key: Key('v2-set-$index-weight-adjustments'),
+    values: const [-10, -5, -2.5, 2.5, 5, 10],
+    onSelected: (value) {
+      final current = double.tryParse(set.weight.text.trim()) ?? 0;
+      set.weight.text = _formatDouble(
+        (current + value).clamp(0, double.infinity),
+      );
+      onChanged();
+    },
+  );
+
+  Widget _repsAdjustments() => _AdjustmentGrid(
+    key: Key('v2-set-$index-reps-adjustments'),
+    values: const [-10, -5, -1, 1, 5, 10],
+    onSelected: (value) {
+      final current = int.tryParse(set.reps.text.trim()) ?? 0;
+      set.reps.text = '${(current + value.toInt()).clamp(0, 1 << 31)}';
+      onChanged();
+    },
+  );
+
+  Widget _rpeField(BuildContext context) => DropdownButtonFormField<int?>(
+    key: Key('v2-set-$index-rpe'),
+    initialValue: set.rpe,
+    isExpanded: true,
+    style: Theme.of(context).textTheme.bodyLarge,
+    decoration: const InputDecoration(labelText: 'RPE'),
+    items: [
+      const DropdownMenuItem(value: null, child: Text('NO DATA')),
+      for (var value = 1; value <= 10; value++)
+        DropdownMenuItem(value: value, child: Text('$value')),
+    ],
+    selectedItemBuilder: (context) => [
+      const Text('NO DATA', overflow: TextOverflow.ellipsis),
+      for (var value = 1; value <= 10; value++) Text('$value'),
+    ],
+    onChanged: (value) {
+      if (value == set.rpe) return;
+      GlobalTouchRipple.previewFeedback(TouchFeedbackSound.cursor);
+      set.rpe = value;
+      onChanged();
+    },
+  ).inputFeedback();
+
+  Widget _restButtons(BuildContext context, {bool compact = false}) {
+    Widget button(int seconds) => OutlinedButton(
+      style: _controlButtonStyle(
+        context,
+        selected: set.rest.text.trim() == '$seconds',
+      ),
+      onPressed: () {
+        if (set.rest.text.trim() == '$seconds') return;
+        GlobalTouchRipple.previewFeedback(TouchFeedbackSound.cursor);
+        set.rest.text = '$seconds';
+        onChanged();
+      },
+      child: compact
+          ? FittedBox(fit: BoxFit.scaleDown, child: Text('$seconds'))
+          : Text('$seconds'),
+    ).actionableFeedback(role: ActionableFeedbackRole.silent);
+    if (compact) {
+      return Column(
+        children: [
+          for (final row in const [
+            [30, 45, 60],
+            [90, 120],
+          ]) ...[
+            if (row.first == 90) AppSpacing.gapXS,
+            Row(
+              children: [
+                for (final seconds in row) ...[
+                  if (seconds != row.first) const SizedBox(width: 2),
+                  Expanded(child: button(seconds)),
+                ],
+              ],
+            ),
+          ],
+        ],
+      );
+    }
+    return Row(
+      children: [
+        for (final seconds in const [30, 45, 60, 90, 120])
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.xs / 2,
+              ),
+              child: button(seconds),
+            ),
+          ),
+      ],
+    );
   }
 
   Widget _setTypeField(
@@ -401,9 +537,9 @@ class _SetEditor extends StatelessWidget {
     },
   ).inputFeedback();
 
-  Widget _copyWeightSlot() => SizedBox(
-    width: _headerActionSlotWidth,
-    height: _headerActionSlotWidth,
+  Widget _copyWeightSlot({double size = _headerActionSlotWidth}) => SizedBox(
+    width: size,
+    height: size,
     child: previous == null
         ? null
         : IconButton(
@@ -413,9 +549,9 @@ class _SetEditor extends StatelessWidget {
           ).actionableFeedback(),
   );
 
-  Widget _copyRepsSlot() => SizedBox(
-    width: _headerActionSlotWidth,
-    height: _headerActionSlotWidth,
+  Widget _copyRepsSlot({double size = _headerActionSlotWidth}) => SizedBox(
+    width: size,
+    height: size,
     child: previous == null
         ? null
         : IconButton(
@@ -425,9 +561,12 @@ class _SetEditor extends StatelessWidget {
           ).actionableFeedback(),
   );
 
-  Widget _deleteSlot(BuildContext context) => SizedBox(
-    width: _headerActionSlotWidth,
-    height: _headerActionSlotWidth,
+  Widget _deleteSlot(
+    BuildContext context, {
+    double size = _headerActionSlotWidth,
+  }) => SizedBox(
+    width: size,
+    height: size,
     child: IconButton(
       key: Key('v2-set-$index-delete'),
       color: Theme.of(context).colorScheme.error,
