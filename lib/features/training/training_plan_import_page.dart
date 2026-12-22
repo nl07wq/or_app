@@ -10,7 +10,6 @@ import '../../core/models/training_set_v2.dart';
 import '../../core/widgets/operation_button.dart';
 import '../../core/widgets/operation_card.dart';
 import '../../core/widgets/global_touch_ripple.dart';
-import '../../core/widgets/section_header.dart';
 import '../report_sync/widgets/report_sync_action_bar.dart';
 import 'models/training_plan_proposal.dart';
 import 'services/training_plan_service.dart';
@@ -20,6 +19,7 @@ import 'widgets/training_dot_matrix_title.dart';
 import 'widgets/training_led_back_button.dart';
 import 'widgets/training_kinetic_scaffold.dart';
 import '../themes/base_camp/widgets/base_camp_operation_panel.dart';
+import 'widgets/training_plan_chalkboard.dart';
 
 class TrainingPlanImportPage extends StatefulWidget {
   const TrainingPlanImportPage({super.key, this.sourceRecordId, this.service});
@@ -191,18 +191,36 @@ class _TrainingPlanImportPageState extends State<TrainingPlanImportPage> {
       key: ValueKey((label, value)),
       initialValue: items.contains(value) ? value : null,
       isExpanded: true,
+      itemHeight: null,
       decoration: InputDecoration(
         labelText: label,
-        border: const OutlineInputBorder(),
+        labelStyle: const TextStyle(color: TrainingPlanChalkboard.chalk),
+        floatingLabelStyle: const TextStyle(
+          color: TrainingPlanChalkboard.chalk,
+        ),
+        prefixIcon: const Icon(
+          Icons.horizontal_rule,
+          size: 16,
+          color: Color(0xffb9c9a3),
+        ),
+        enabledBorder: const UnderlineInputBorder(
+          borderSide: BorderSide(color: Color(0xff788971)),
+        ),
+        focusedBorder: const UnderlineInputBorder(
+          borderSide: BorderSide(color: Color(0xffd9e8bf), width: 2),
+        ),
+        disabledBorder: const UnderlineInputBorder(
+          borderSide: BorderSide(color: Color(0xff526052)),
+        ),
       ),
+      dropdownColor: TrainingPlanChalkboard.surface,
       items: [
         for (final item in items)
           DropdownMenuItem(
             value: item,
-            child: Text(
-              text(item),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(text(item)),
             ),
           ),
       ],
@@ -371,6 +389,18 @@ class _TrainingPlanImportPageState extends State<TrainingPlanImportPage> {
     appBar: operationAppBar(
       context,
       centerTitle: true,
+      backgroundColor: const Color(0xff303a31),
+      foregroundColor: TrainingPlanChalkboard.chalk,
+      forceMaterialTransparency: false,
+      elevation: 0,
+      flexibleSpace: const Align(
+        alignment: Alignment.bottomCenter,
+        child: SizedBox(
+          height: 5,
+          width: double.infinity,
+          child: ColoredBox(color: Color(0xff8e7451)),
+        ),
+      ),
       leading: Navigator.canPop(context)
           ? (PresentationCapabilities.staticAppBarOf(context)
                 ? const ClassicBackButton()
@@ -405,166 +435,203 @@ class _TrainingPlanImportPageState extends State<TrainingPlanImportPage> {
         }
         final data = snapshot.data!;
         final selection = _selection(data);
-        return ListView(
-          padding: AppSpacing.cardPadding,
-          children: [
-            OperationCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const SectionHeader(
-                    icon: Icons.event_note_outlined,
-                    title: 'PLAN PROMPT',
-                  ),
-                  AppSpacing.gapMD,
-                  ..._selectionControls(data),
-                  AppSpacing.gapSM,
-                  const Text('REFERENCE SUMMARY'),
-                  if (_mode == TrainingReferenceMode.specificSession &&
-                      _selectedReferenceId != null &&
-                      !data.eligibleRecords.any(
-                        (record) =>
-                            record.id == _selectedReferenceId &&
-                            record.strengthTrainingPerformed,
-                      ))
-                    OperationButton(
-                      icon: Icons.refresh_outlined,
-                      text: 'USE AUTO REFERENCE',
-                      onPressed: _busy
-                          ? null
-                          : () => _change(data, () {
-                              _mode = TrainingReferenceMode.auto;
-                              _selectedReferenceId = null;
-                            }),
-                    ),
-                  if (_order.isEmpty &&
-                      (_mode == TrainingReferenceMode.auto ||
-                          _mode == TrainingReferenceMode.specificSession))
-                    Builder(
-                      builder: (context) {
-                        final record = data.eligibleRecords
-                            .where(
-                              (r) =>
-                                  r.strengthTrainingPerformed &&
-                                  (_mode == TrainingReferenceMode.auto ||
-                                      r.id == _selectedReferenceId),
+        return ColoredBox(
+          color: TrainingPlanChalkboard.background,
+          child: Theme(
+            data: Theme.of(context).copyWith(
+              colorScheme: const ColorScheme.dark(
+                primary: Color(0xffc4d4ab),
+                onPrimary: TrainingPlanChalkboard.background,
+                surface: TrainingPlanChalkboard.surface,
+                onSurface: TrainingPlanChalkboard.chalk,
+                error: Color(0xffffb5a6),
+              ),
+              textTheme: Theme.of(context).textTheme.apply(
+                fontFamily: 'MPlus1Code',
+                bodyColor: TrainingPlanChalkboard.chalk,
+                displayColor: TrainingPlanChalkboard.chalk,
+              ),
+            ),
+            child: ListView(
+              padding: AppSpacing.cardPadding,
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TrainingPlanChalkboard(
+                      title: 'PLAN PROMPT',
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          ..._selectionControls(data),
+                          AppSpacing.gapSM,
+                          const Divider(color: Color(0xff788971)),
+                          Text(
+                            'REFERENCE SUMMARY',
+                            style: TrainingPlanChalkboard.heading,
+                          ),
+                          if (_mode == TrainingReferenceMode.specificSession &&
+                              _selectedReferenceId != null &&
+                              !data.eligibleRecords.any(
+                                (record) =>
+                                    record.id == _selectedReferenceId &&
+                                    record.strengthTrainingPerformed,
+                              ))
+                            OperationButton(
+                              icon: Icons.refresh_outlined,
+                              text: 'USE AUTO REFERENCE',
+                              onPressed: _busy
+                                  ? null
+                                  : () => _change(data, () {
+                                      _mode = TrainingReferenceMode.auto;
+                                      _selectedReferenceId = null;
+                                    }),
+                            ),
+                          if (_order.isEmpty &&
+                              (_mode == TrainingReferenceMode.auto ||
+                                  _mode ==
+                                      TrainingReferenceMode.specificSession))
+                            Builder(
+                              builder: (context) {
+                                final record = data.eligibleRecords
+                                    .where(
+                                      (r) =>
+                                          r.strengthTrainingPerformed &&
+                                          (_mode ==
+                                                  TrainingReferenceMode.auto ||
+                                              r.id == _selectedReferenceId),
+                                    )
+                                    .firstOrNull;
+                                return Text(
+                                  record == null
+                                      ? 'STRENGTH REFERENCE  UNAVAILABLE'
+                                      : 'REFERENCE  ${record.localDate}',
+                                );
+                              },
+                            ),
+                          if (selection == null)
+                            const Text(
+                              'Complete the exercise and reference selection.',
                             )
-                            .firstOrNull;
-                        return Text(
-                          record == null
-                              ? 'STRENGTH REFERENCE  UNAVAILABLE'
-                              : 'REFERENCE  ${record.localDate}',
-                        );
-                      },
+                          else
+                            FutureBuilder<Map<String, Object?>>(
+                              future: _summary,
+                              builder: (context, summary) {
+                                if (summary.hasError) {
+                                  return Text('${summary.error}');
+                                }
+                                final facts = summary.data;
+                                if (facts == null) {
+                                  return const Text('Loading references…');
+                                }
+                                return Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    for (final entry
+                                        in facts['exerciseReferences']! as List)
+                                      Text(
+                                        '${entry['exerciseName']} — ${(entry['equipment'] as Map?)?['name'] ?? 'なし'}\n'
+                                        '${entry['referenceMode']} · ${(entry['referenceDates'] as List).join(' / ')}\n'
+                                        'ID ${(entry['sourceRecordIds'] as List).join(' / ')} · '
+                                        'v${(entry['recordFormats'] as List).join(' / ')} · '
+                                        'REQUESTED ${entry['requested']} / AVAILABLE ${entry['available']}'
+                                        '${entry['available'] == 0 ? ' · UNAVAILABLE' : ''}'
+                                        '${(entry['recordFormats'] as List).contains(1) ? ' · 旧形式の実施記録（セット種別不明）' : ''}'
+                                        '${_estimateSummary(Map<String, Object?>.from(entry as Map))}',
+                                      ),
+                                  ],
+                                );
+                              },
+                            ),
+                          AppSpacing.gapMD,
+                          Text('OPERATION DATE  ${data.operationDate}'),
+                          AppSpacing.gapMD,
+                        ],
+                      ),
                     ),
-                  if (selection == null)
-                    const Text('Complete the exercise and reference selection.')
-                  else
-                    FutureBuilder<Map<String, Object?>>(
-                      future: _summary,
-                      builder: (context, summary) {
-                        if (summary.hasError) return Text('${summary.error}');
-                        final facts = summary.data;
-                        if (facts == null) {
-                          return const Text('Loading references…');
-                        }
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            for (final entry
-                                in facts['exerciseReferences']! as List)
-                              Text(
-                                '${entry['exerciseName']} — ${(entry['equipment'] as Map?)?['name'] ?? 'なし'}\n'
-                                '${entry['referenceMode']} · ${(entry['referenceDates'] as List).join(' / ')}\n'
-                                'ID ${(entry['sourceRecordIds'] as List).join(' / ')} · '
-                                'v${(entry['recordFormats'] as List).join(' / ')} · '
-                                'REQUESTED ${entry['requested']} / AVAILABLE ${entry['available']}'
-                                '${entry['available'] == 0 ? ' · UNAVAILABLE' : ''}'
-                                '${(entry['recordFormats'] as List).contains(1) ? ' · 旧形式の実施記録（セット種別不明）' : ''}'
-                                '${_estimateSummary(Map<String, Object?>.from(entry as Map))}',
-                              ),
-                          ],
-                        );
-                      },
+                    AppSpacing.gapMD,
+                    OperationButton(
+                      icon: Icons.content_copy_outlined,
+                      text: 'COPY CHATGPT PROMPT',
+                      onPressed: _busy || selection == null
+                          ? null
+                          : () => _copy(selection),
                     ),
-                  AppSpacing.gapMD,
-                  Text('OPERATION DATE  ${data.operationDate}'),
-                  AppSpacing.gapMD,
-                  OperationButton(
-                    icon: Icons.content_copy_outlined,
-                    text: 'COPY CHATGPT PROMPT',
-                    onPressed: _busy || selection == null
-                        ? null
-                        : () => _copy(selection),
-                  ),
-                ],
-              ),
-            ),
-            AppSpacing.gapMD,
-            OperationCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const SectionHeader(
-                    icon: Icons.download_outlined,
-                    title: 'IMPORT PLAN',
-                  ),
-                  AppSpacing.gapMD,
-                  TextField(
-                    controller: _response,
-                    minLines: 8,
-                    maxLines: 16,
-                    decoration: const InputDecoration(
-                      labelText: 'RESPONSE JSON',
-                      border: OutlineInputBorder(),
+                    AppSpacing.gapMD,
+                    TrainingPlanChalkboard(
+                      title: 'IMPORT PLAN',
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          TextField(
+                            controller: _response,
+                            style: const TextStyle(
+                              fontFamily: 'IBMPlexMono',
+                              fontFamilyFallback: ['MPlus1Code'],
+                              color: TrainingPlanChalkboard.chalk,
+                            ),
+                            minLines: 8,
+                            maxLines: 16,
+                            decoration: const InputDecoration(
+                              labelText: 'RESPONSE JSON',
+                              border: OutlineInputBorder(),
+                            ),
+                          ).inputFeedback(),
+                          AppSpacing.gapMD,
+                          ReportSyncActionBar(
+                            enabled: !_busy,
+                            onPaste: _paste,
+                            onClear: _clear,
+                            onValidate: () => _validate(selection),
+                          ),
+                        ],
+                      ),
                     ),
-                  ).inputFeedback(),
-                  AppSpacing.gapMD,
-                  ReportSyncActionBar(
-                    enabled: !_busy,
-                    onPaste: _paste,
-                    onClear: _clear,
-                    onValidate: () => _validate(selection),
-                  ),
-                ],
-              ),
-            ),
-            if (_preview != null) ...[
-              AppSpacing.gapXL,
-              if (_preview!.plan.planType == TrainingPlanType.rest) ...[
-                const SectionHeader(
-                  icon: Icons.bedtime_outlined,
-                  title: 'REST PLAN',
-                ),
-                AppSpacing.gapMD,
-                _RestPlanCard(preview: _preview!),
-              ] else ...[
-                const SectionHeader(
-                  icon: Icons.preview_outlined,
-                  title: 'TRAINING PLAN',
-                ),
-                AppSpacing.gapMD,
-                for (final exercise in _preview!.plan.exercises) ...[
-                  _PlanExerciseCard(exercise: exercise),
-                  AppSpacing.gapMD,
-                ],
-                OperationCard(
-                  child: OperationButton(
-                    icon: Icons.playlist_add_check_outlined,
-                    text: 'APPLY PLAN',
-                    onPressed: _busy ? null : _apply,
-                  ),
+                    if (_preview != null) ...[
+                      AppSpacing.gapXL,
+                      if (_preview!.plan.planType == TrainingPlanType.rest) ...[
+                        Text(
+                          'PLAN READY',
+                          style: TrainingPlanChalkboard.heading,
+                        ),
+                        AppSpacing.gapMD,
+                        _RestPlanCard(preview: _preview!),
+                      ] else ...[
+                        TrainingPlanChalkboard(
+                          title: 'PLAN READY',
+                          child: Text(
+                            'TRAINING PLAN',
+                            style: TrainingPlanChalkboard.heading,
+                          ),
+                        ),
+                        AppSpacing.gapMD,
+                        for (final exercise in _preview!.plan.exercises) ...[
+                          _PlanExerciseCard(exercise: exercise),
+                          AppSpacing.gapMD,
+                        ],
+                        OperationCard(
+                          child: OperationButton(
+                            icon: Icons.playlist_add_check_outlined,
+                            text: 'APPLY PLAN',
+                            onPressed: _busy ? null : _apply,
+                          ),
+                        ),
+                      ],
+                    ],
+                    if (_error != null) ...[
+                      AppSpacing.gapMD,
+                      Text(
+                        _error!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ],
-            ],
-            if (_error != null) ...[
-              AppSpacing.gapMD,
-              Text(
-                _error!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            ],
-          ],
+            ),
+          ),
         );
       },
     ),
@@ -593,14 +660,13 @@ class _PlanExerciseCard extends StatelessWidget {
   final TrainingPlanExercise exercise;
 
   @override
-  Widget build(BuildContext context) => OperationCard(
+  Widget build(BuildContext context) => TrainingPlanChalkboard(
+    title: exercise.name,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          exercise.name.toUpperCase(),
-          style: Theme.of(context).textTheme.titleMedium,
-        ),
+        if (exercise.equipment != null)
+          Text('EQUIPMENT  ${exercise.equipment!.name}'),
         for (final type in const [TrainingSetType.warmUp, TrainingSetType.main])
           if (exercise.sets.any((set) => set.setType == type)) ...[
             AppSpacing.gapMD,
@@ -617,6 +683,10 @@ class _PlanExerciseCard extends StatelessWidget {
                 '${_number(set.plannedWeightKg)}kg × '
                 '${set.targetMinReps == set.targetMaxReps ? set.targetMinReps : '${set.targetMinReps}–${set.targetMaxReps}'}',
               ),
+            for (final set in exercise.sets.where(
+              (set) => set.setType == type && set.restAfterSeconds != null,
+            ))
+              Text('SET ${set.order} · REST ${set.restAfterSeconds}s'),
           ],
       ],
     ),
@@ -629,7 +699,8 @@ class _RestPlanCard extends StatelessWidget {
   final TrainingPlanPreview preview;
 
   @override
-  Widget build(BuildContext context) => OperationCard(
+  Widget build(BuildContext context) => TrainingPlanChalkboard(
+    title: 'REST PLAN',
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

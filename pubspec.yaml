@@ -64,6 +64,8 @@ flutter:
   uses-material-design: true
 
   assets:
+    - assets/fonts/licenses/OFL-Caveat.txt
+    - assets/fonts/licenses/OFL-KleeOne.txt
     - assets/fonts/licenses/OFL-IBMPlexMono.txt
     - assets/audio/boot/ORLO_Boot_v17.wav
     - assets/audio/touch/Water_Drop02-1(Low-Reverb).mp3
@@ -126,6 +128,15 @@ flutter:
     - assets/animations/activity/reference_motion/activity_reference_motion_v1_frame.png
 
   fonts:
+    - family: Caveat
+      fonts:
+        - asset: assets/fonts/Caveat-wght.ttf
+    - family: KleeOne
+      fonts:
+        - asset: assets/fonts/KleeOne-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/KleeOne-SemiBold.ttf
+          weight: 600
     - family: ClassicBackSymbol
       fonts:
         - asset: assets/fonts/ClassicBackSymbol.ttf

@@ -17,7 +17,6 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/widgets/confirmed_log_message.dart';
 import '../../core/widgets/operation_button.dart';
-import '../../core/widgets/operation_card.dart';
 import '../../core/widgets/operation_menu_button.dart';
 import '../../core/widgets/section_header.dart';
 import '../../data/indexed_db/indexed_db_database.dart';
@@ -41,6 +40,7 @@ import 'widgets/training_cardio_v2_editor.dart';
 import 'widgets/training_dot_matrix_title.dart';
 import 'widgets/training_led_back_button.dart';
 import 'widgets/training_kinetic_scaffold.dart';
+import 'widgets/training_plan_chalkboard.dart';
 import 'widgets/training_exercise_v2_editor.dart';
 import 'widgets/training_session_v2_form.dart';
 import 'training_design.dart';
@@ -699,14 +699,11 @@ class _TrainingEntryPageState extends State<TrainingEntryPage> {
                     if (_form.hasPlan) ...[
                       Theme(
                         data: Theme.of(context),
-                        child: OperationCard(
+                        child: TrainingPlanChalkboard(
+                          title: 'PLAN READY',
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const SectionHeader(
-                                icon: Icons.event_note_outlined,
-                                title: 'PLAN READY',
-                              ),
                               if (_form.planSourceOperationDate != null) ...[
                                 AppSpacing.gapSM,
                                 Text(
