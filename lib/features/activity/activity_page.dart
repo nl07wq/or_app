@@ -346,6 +346,7 @@ class _ActivityPageState extends State<ActivityPage> {
   Widget _buildBaseCampEntry(BuildContext context) => Scaffold(
     backgroundColor: const Color(0xff171d17),
     appBar: AppBar(
+      centerTitle: true,
       title: const Text('ACTIVITY'),
       backgroundColor: const Color(0xff242e25),
       foregroundColor: const Color(0xffe9dfc5),
@@ -400,14 +401,10 @@ class _ActivityPageState extends State<ActivityPage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}',
+                              '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}  /  TODAY',
                               style: const TextStyle(
                                 color: ActivityClipboard.ink,
                               ),
-                            ),
-                            const Text(
-                              'TODAY / OFFICIAL STEPS',
-                              style: TextStyle(color: ActivityClipboard.ink),
                             ),
                             Text(
                               steps == null ? '未確定' : '$steps 歩',
@@ -415,6 +412,13 @@ class _ActivityPageState extends State<ActivityPage> {
                                 color: ActivityClipboard.ink,
                                 fontSize: 28,
                                 fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            const Text(
+                              'OFFICIAL STEPS',
+                              style: TextStyle(
+                                color: ActivityClipboard.ink,
+                                fontSize: 12,
                               ),
                             ),
                           ],
@@ -440,7 +444,7 @@ class _ActivityPageState extends State<ActivityPage> {
                             : null,
                       ),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 13),
                     ActivityPaperNote(
                       label: 'ACTIVITY RECORD',
                       caption: '02 / ARCHIVE',
@@ -461,14 +465,20 @@ class _ActivityPageState extends State<ActivityPage> {
                     const SizedBox(height: 10),
                     Align(
                       alignment: Alignment.centerRight,
-                      child: ActivityPaperNote(
-                        label: 'DATA CENTER',
-                        caption: 'EXTERNAL / 03',
-                        external: true,
-                        color: const Color(0xffb9c5b5),
-                        onPressed: () => Navigator.pushNamed(
-                          context,
-                          AppRoutes.dataCenterHistory,
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 3),
+                        child: SizedBox(
+                          width: 222,
+                          child: ActivityPaperNote(
+                            label: 'DATA CENTER',
+                            caption: 'EXTERNAL / 03',
+                            external: true,
+                            color: const Color(0xffb9c5b5),
+                            onPressed: () => Navigator.pushNamed(
+                              context,
+                              AppRoutes.dataCenterHistory,
+                            ),
+                          ),
                         ),
                       ),
                     ),

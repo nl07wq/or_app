@@ -17,7 +17,7 @@ class ActivityClipboard extends StatelessWidget {
     child: ConstrainedBox(
       constraints: BoxConstraints(minHeight: minHeight),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(28, 32, 28, 20),
+        padding: const EdgeInsets.fromLTRB(27, 32, 27, 20),
         child: DefaultTextStyle.merge(
           style: const TextStyle(color: ink),
           child: child,
@@ -60,21 +60,21 @@ class _ActivityPaperNoteState extends State<ActivityPaperNote> {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 100),
       transform: Matrix4.translationValues(0, pressed ? 2 : 0, 0),
-      constraints: const BoxConstraints(minHeight: 44, minWidth: 100),
+      constraints: BoxConstraints(minHeight: widget.external ? 62 : 80),
       decoration: BoxDecoration(
         color: enabled ? widget.color : widget.color.withValues(alpha: .65),
         borderRadius: BorderRadius.circular(3),
         boxShadow: [
           if (!pressed)
             const BoxShadow(
-              color: Color(0x440e170e),
-              offset: Offset(0, 2),
-              blurRadius: 3,
+              color: Color(0x550e170e),
+              offset: Offset(1, 5),
+              blurRadius: 6,
             ),
         ],
       ),
       child: CustomPaint(
-        foregroundPainter: const _NoteFoldPainter(),
+        foregroundPainter: _NoteFoldPainter(widget.color),
         child: Material(
           color: Colors.transparent,
           child: InkWell(
@@ -84,18 +84,15 @@ class _ActivityPaperNoteState extends State<ActivityPaperNote> {
             },
             onTap: widget.onPressed,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 3, 10, 4),
+              padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
               child: Row(
-                mainAxisSize: widget.external
-                    ? MainAxisSize.min
-                    : MainAxisSize.max,
+                mainAxisSize: MainAxisSize.max,
                 children: [
-                  if (widget.external)
-                    _NoteText(widget: widget)
-                  else
-                    Expanded(child: _NoteText(widget: widget)),
-                  const SizedBox(width: 6),
-                  ActivityNoteArrow(external: widget.external),
+                  Expanded(child: _NoteText(widget: widget)),
+                  if (!widget.external) ...[
+                    const SizedBox(width: 6),
+                    const ActivityNoteArrow(external: false),
+                  ],
                 ],
               ),
             ),
@@ -138,11 +135,9 @@ class _NoteArrowPainter extends CustomPainter {
             ..lineTo(14, 5)
             ..lineTo(14, 12))
         : (Path()
-            ..moveTo(3, 9.5)
-            ..lineTo(15, 9.5)
-            ..moveTo(10, 4)
-            ..lineTo(15, 9.5)
-            ..lineTo(10, 15));
+            ..moveTo(7, 4)
+            ..lineTo(12, 9.5)
+            ..lineTo(7, 15));
     canvas.drawPath(path, line);
   }
 
@@ -164,25 +159,37 @@ class _NoteText extends StatelessWidget {
         widget.caption,
         style: const TextStyle(
           color: ActivityClipboard.ink,
-          fontSize: 10,
+          fontSize: 9,
           height: 1.1,
         ),
       ),
-      Text(
-        widget.label,
-        style: const TextStyle(
-          color: ActivityClipboard.ink,
-          fontSize: 16,
-          height: 1.15,
-          fontWeight: FontWeight.w700,
-        ),
+      Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: Text(
+              widget.label,
+              style: TextStyle(
+                color: ActivityClipboard.ink,
+                fontFamily: 'MPlus1Code',
+                fontSize: widget.external ? 15 : 18,
+                height: 1.15,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          if (widget.external) ...[
+            const SizedBox(width: 5),
+            const ActivityNoteArrow(external: true),
+          ],
+        ],
       ),
       if (widget.description != null)
         Text(
           widget.description!,
           style: const TextStyle(
             color: ActivityClipboard.ink,
-            fontSize: 11,
+            fontSize: 9,
             height: 1.2,
           ),
         ),
@@ -191,20 +198,49 @@ class _NoteText extends StatelessWidget {
 }
 
 class _NoteFoldPainter extends CustomPainter {
-  const _NoteFoldPainter();
+  const _NoteFoldPainter(this.color);
+  final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final random = math.Random(23);
+    final grain = Paint()..color = const Color(0x1475633e);
+    canvas.save();
+    canvas.clipRRect(
+      RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(3)),
+    );
+    for (var i = 0; i < size.width * size.height / 70; i++) {
+      canvas.drawCircle(
+        Offset(
+          random.nextDouble() * size.width,
+          random.nextDouble() * size.height,
+        ),
+        .3 + random.nextDouble() * .35,
+        grain,
+      );
+    }
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        (Offset.zero & size).deflate(.6),
+        const Radius.circular(3),
+      ),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..color = const Color(0xff879378)
+        ..strokeWidth = 1,
+    );
     final fold = Path()
-      ..moveTo(size.width - 6, size.height)
-      ..lineTo(size.width - 6, size.height - 6)
-      ..lineTo(size.width, size.height - 6)
+      ..moveTo(size.width - 12, size.height)
+      ..lineTo(size.width - 12, size.height - 12)
+      ..lineTo(size.width, size.height - 12)
       ..close();
     canvas.drawPath(fold, Paint()..color = const Color(0x66715e3e));
+    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(covariant _NoteFoldPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _NoteFoldPainter oldDelegate) =>
+      color != oldDelegate.color;
 }
 
 class _ClipboardPainter extends CustomPainter {
@@ -221,36 +257,15 @@ class _ClipboardPainter extends CustomPainter {
       Paint()..color = const Color(0x8a070b08),
     );
     final board = RRect.fromRectAndRadius(bounds, const Radius.circular(10));
-    final paint = Paint()
+    final boardPaint = Paint()
       ..shader = const LinearGradient(
-        colors: [
-          Color(0xff4b3926),
-          Color(0xff6b5234),
-          Color(0xff755a37),
-          Color(0xff60482e),
-          Color(0xff3e3022),
-        ],
+        colors: [Color(0xff423122), Color(0xff765a3c), Color(0xff493525)],
       ).createShader(bounds);
-    canvas.drawRRect(board, paint);
-    paint.shader = null;
-    canvas.save();
-    canvas.clipRRect(board);
+    canvas.drawRRect(board, boardPaint);
     final random = math.Random(41);
-    paint
+    final paint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = .7;
-    for (double y = 3; y < size.height; y += 19) {
-      for (double x = -35; x < size.width; x += 140) {
-        paint.color = const Color(0xffbd9c5c).withValues(alpha: .16);
-        canvas.drawPath(
-          Path()
-            ..moveTo(x, y)
-            ..cubicTo(x + 36, y - 5, x + 90, y + 6, x + 140, y),
-          paint,
-        );
-      }
-    }
-    canvas.restore();
     paint
       ..color = const Color(0xffa78a56)
       ..style = PaintingStyle.stroke
@@ -285,16 +300,17 @@ class _ClipboardPainter extends CustomPainter {
         Paint()..color = color,
       );
     }
-    paint.shader = const LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xffe7dfc2), Color(0xffe1d8b9), Color(0xffd6caa8)],
-    ).createShader(paper);
+    final paperPaint = Paint()
+      ..style = PaintingStyle.fill
+      ..shader = const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xffe9dfc1), Color(0xffdfd3b0), Color(0xffd0c3a0)],
+      ).createShader(paper);
     canvas.drawRRect(
       RRect.fromRectAndRadius(paper, const Radius.circular(3)),
-      paint,
+      paperPaint,
     );
-    paint.shader = null;
     canvas.save();
     canvas.clipRect(paper);
     final grain = Paint()..strokeWidth = .55;
@@ -324,10 +340,10 @@ class _ClipboardPainter extends CustomPainter {
     final clip = RRect.fromRectAndRadius(
       Rect.fromCenter(
         center: Offset(size.width / 2, 12),
-        width: 104,
-        height: 25,
+        width: 112,
+        height: 29,
       ),
-      const Radius.circular(4),
+      const Radius.circular(5),
     );
     canvas.drawRRect(
       clip.shift(const Offset(0, 3)),
@@ -343,8 +359,10 @@ class _ClipboardPainter extends CustomPainter {
           Color(0xffe1e1d5),
           Color(0xffaab2a6),
           Color(0xff7d897e),
+          Color(0xff566359),
           Color(0xff303c35),
         ],
+        stops: [0, .13, .49, .78, 1],
       ).createShader(clip.outerRect);
     canvas.drawRRect(clip, metal);
     canvas.drawRRect(
@@ -395,6 +413,14 @@ class _ClipboardPainter extends CustomPainter {
       ),
       const Radius.circular(3),
     );
+    canvas.drawRRect(
+      recess.inflate(1.8),
+      Paint()..color = const Color(0xff303c35),
+    );
+    canvas.drawRRect(
+      recess.inflate(1),
+      Paint()..color = const Color(0xffaab2a6),
+    );
     canvas.drawRRect(recess, Paint()..color = const Color(0xff3e4a40));
     canvas.drawRRect(
       recess,
@@ -415,7 +441,7 @@ class _ClipboardPainter extends CustomPainter {
       Offset(size.width / 2 + 17, 8),
       highlight,
     );
-    for (final dx in [-42.0, 42.0]) {
+    for (final dx in [-44.0, 44.0]) {
       final center = Offset(size.width / 2 + dx, 12);
       canvas.drawCircle(center, 3.2, highlight);
       canvas.drawCircle(center, 2.2, Paint()..color = const Color(0xff363e38));

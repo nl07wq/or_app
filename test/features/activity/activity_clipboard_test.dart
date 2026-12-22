@@ -220,6 +220,15 @@ void main() {
               expect(find.text(label), findsOneWidget);
             }
             expect(find.byType(ActivityNoteArrow), findsNWidgets(3));
+            final notes = find.byType(ActivityPaperNote);
+            final entry = tester.getRect(notes.at(0));
+            final record = tester.getRect(notes.at(1));
+            final data = tester.getRect(notes.at(2));
+            expect(entry.width, closeTo(record.width, 1));
+            expect(entry.height, greaterThanOrEqualTo(80));
+            expect(record.top - entry.bottom, closeTo(13, 1));
+            expect(data.width, closeTo(222, 1));
+            expect(data.height, greaterThanOrEqualTo(62));
             expect(
               tester
                   .widgetList<ActivityNoteArrow>(find.byType(ActivityNoteArrow))
