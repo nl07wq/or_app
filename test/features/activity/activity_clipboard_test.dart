@@ -1,0 +1,147 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:or_app/core/models/activity_data.dart';
+import 'package:or_app/core/models/digestive_event.dart';
+import 'package:or_app/core/services/app_clock.dart';
+import 'package:or_app/core/state/app_initialization_state.dart';
+import 'package:or_app/features/activity/activity_entry_page.dart';
+import 'package:or_app/features/activity/activity_history_page.dart';
+import 'package:or_app/features/activity/activity_page.dart';
+import 'package:or_app/features/repositories/app_repository_container.dart';
+import 'package:or_app/features/themes/base_camp/base_camp_presentation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../repositories/indexed_db/fake_indexed_db_database.dart';
+import '../operation_date/operation_date_test_fixture.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    for (final (family, asset) in [
+      ('IBMPlexMono', 'assets/fonts/IBMPlexMono-Regular.ttf'),
+      ('MPlus1Code', 'assets/fonts/MPLUS1Code-wght.ttf'),
+    ]) {
+      final loader = FontLoader(family)..addFont(rootBundle.load(asset));
+      await loader.load();
+    }
+  });
+  final date = DateTime(2026, 12, 22);
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    AppClock.setSystemNowForTesting(() => date);
+    final database = FakeIndexedDbDatabase();
+    seedOperationState(database, '2026-12-22');
+    final controller = AppInitializationController()..markReady();
+    AppRepositoryRegistry.beginStartup(controller: controller);
+    AppRepositoryRegistry.install(AppRepositoryContainer.indexedDb(database));
+  });
+
+  tearDown(() {
+    AppClock.resetForTesting();
+    AppRepositoryRegistry.resetForTesting();
+  });
+
+  for (final width in [320.0, 390.0]) {
+    for (final scale in [1.0, 1.5]) {
+      testWidgets('clipboard pages fit ${width}dp at scale $scale', (
+        tester,
+      ) async {
+        tester.view.physicalSize = Size(width, 844);
+        tester.view.devicePixelRatio = 1;
+        tester.view.padding = const FakeViewPadding(top: 44, bottom: 34);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPadding);
+        final events = [
+          for (var i = 1; i <= 2; i++)
+            DigestiveEvent(
+              id: 'event-$i',
+              sequence: i,
+              amount: i,
+              shape: i,
+              relief: i,
+              recordedAt: date,
+            ),
+        ];
+        await AppRepositoryRegistry.container.activity.save(
+          ActivityData(
+            date: date,
+            measuredSteps: 12345,
+            carryOver: 20,
+            digestiveEvents: events,
+            note: '長い記録の確認',
+          ),
+        );
+        Widget app(Widget page) => MaterialApp(
+          debugShowCheckedModeBanner: false,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
+          home: BaseCampScreenEntry(
+            screen: BaseCampScreen.activity,
+            child: page,
+          ),
+        );
+        for (final page in [
+          const ActivityPage(),
+          const ActivityEntryPage(),
+          const ActivityHistoryPage(),
+        ]) {
+          await tester.pumpWidget(
+            RepaintBoundary(
+              key: const ValueKey('activity-evidence'),
+              child: app(page),
+            ),
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(tester.takeException(), isNull);
+          if (scale == 1 && Platform.environment['ACTIVITY_EVIDENCE'] == '1') {
+            final boundary = tester.renderObject<RenderRepaintBoundary>(
+              find.byKey(const ValueKey('activity-evidence')),
+            );
+            await tester.runAsync(() async {
+              final image = await boundary.toImage();
+              final bytes = await image.toByteData(
+                format: ui.ImageByteFormat.png,
+              );
+              final directory = Directory('build/activity-clipboard-evidence');
+              await directory.create(recursive: true);
+              await File(
+                '${directory.path}/${page.runtimeType}-$width.png',
+              ).writeAsBytes(bytes!.buffer.asUint8List());
+              image.dispose();
+            });
+          }
+          if (page is ActivityHistoryPage) {
+            expect(find.text('AMOUNT'), findsNWidgets(2));
+            expect(find.text('SHAPE'), findsNWidgets(2));
+            expect(find.text('RELIEF'), findsNWidgets(2));
+            expect(find.byTooltip('編集'), findsOneWidget);
+          } else if (page is ActivityEntryPage) {
+            expect(find.text('歩数・排便の記録'), findsOneWidget);
+            for (final value in [10, 50, 100, 500, 1000, 2500, 5000, 10000]) {
+              expect(
+                find.byKey(ValueKey('activity-quick-steps-$value')),
+                findsOneWidget,
+              );
+            }
+          } else {
+            expect(find.text('ACTIVITY ENTRY'), findsOneWidget);
+            expect(find.text('ACTIVITY RECORD'), findsOneWidget);
+            expect(find.text('DATA CENTER'), findsOneWidget);
+          }
+        }
+      });
+    }
+  }
+}

@@ -8,17 +8,20 @@ import '../../core/theme/app_spacing.dart';
 import '../../core/services/daily_log_mutation_guard.dart';
 import '../../core/services/persistence_access.dart';
 import '../../core/state/app_initialization_state.dart';
-import '../../core/widgets/mixed_script_text.dart';
+
 import '../../core/widgets/operation_button.dart';
 import '../../core/widgets/ambient_page_scaffold.dart';
 import '../../core/widgets/operation_description.dart';
 import '../../core/widgets/section_header.dart';
+import '../../core/navigation/app_routes.dart';
+import 'widgets/activity_clipboard.dart';
 import '../repositories/app_repository_container.dart';
 import '../repositories/repository_exception.dart';
 import '../operation_date/services/operation_date_service.dart';
-import '../themes/base_camp/base_camp_facility_entry_page.dart';
+import '../themes/base_camp/base_camp_facility_assets.dart';
 import '../themes/base_camp/base_camp_presentation.dart';
 import '../themes/base_camp/widgets/base_camp_operation_panel.dart';
+
 import 'activity_entry_page.dart';
 import 'activity_history_page.dart';
 import 'models/activity_draft.dart';
@@ -44,11 +47,13 @@ class ActivityPage extends StatefulWidget {
 class _ActivityPageState extends State<ActivityPage> {
   bool _draftNoticeShown = false;
   late Future<bool> _activityExists;
+  late Future<({DateTime date, int? steps})> _clipboardSummary;
 
   @override
   void initState() {
     super.initState();
     _activityExists = _currentActivityExists();
+    _clipboardSummary = _loadClipboardSummary();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _showPastDraftsOnce();
     });
@@ -65,7 +70,25 @@ class _ActivityPageState extends State<ActivityPage> {
   void _refreshActivityEntry() {
     setState(() {
       _activityExists = _currentActivityExists();
+      _clipboardSummary = _loadClipboardSummary();
     });
+  }
+
+  Future<({DateTime date, int? steps})> _loadClipboardSummary() async {
+    final date = DateTime.parse(
+      (await widget.operationDateService.current()).value,
+    );
+    const repository = LocalActivityRepository();
+    final record = await repository.findByDate(date);
+    final previous = await repository.findByDate(
+      DateTime(date.year, date.month, date.day - 1),
+    );
+    return (
+      date: date,
+      steps: record == null || !record.stepsEntered
+          ? null
+          : record.officialStepsFor(previous?.carryOver ?? 0),
+    );
   }
 
   Future<void> _openEntry([DateTime? date]) async {
@@ -192,8 +215,7 @@ class _ActivityPageState extends State<ActivityPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (BaseCampPresentation.maybeOf(context)?.screen ==
-        BaseCampScreen.activity) {
+    if (BaseCampPresentation.isActive(context)) {
       return _buildBaseCampEntry(context);
     }
     final viewPadding = MediaQuery.paddingOf(context);
@@ -321,59 +343,140 @@ class _ActivityPageState extends State<ActivityPage> {
     );
   }
 
-  Widget _buildBaseCampEntry(BuildContext context) => BaseCampFacilityEntryPage(
-    title: 'ACTIVITY',
-    imageAsset: baseCampActivityEntryAsset,
-    actions: [
-      BaseCampFacilityEntryAction(
-        description: '歩数・排便など、本日の活動を記録します。',
-        supplementary: FutureBuilder<bool>(
-          future: _activityExists,
-          builder: (context, snapshot) => snapshot.data == true
-              ? const MixedScriptText('本日のACTIVITYは登録済みです。編集はRECORDから行えます。')
-              : const SizedBox.shrink(),
-        ),
-        child: FutureBuilder<bool>(
-          future: _activityExists,
-          builder: (context, snapshot) {
-            final activityExists = snapshot.data ?? false;
-            return OperationButton(
-              key: const ValueKey('activity-entry-button'),
-              icon: Icons.edit_outlined,
-              text: 'ACTIVITY ENTRY',
-              frostedGradient: true,
-              reportUnavailableTap:
-                  !appInitializationController.value.isReadOnly &&
-                  snapshot.connectionState == ConnectionState.done &&
-                  !snapshot.hasError &&
-                  activityExists,
-              onPressed:
-                  appInitializationController.value.isReadOnly ||
-                      snapshot.connectionState != ConnectionState.done ||
-                      snapshot.hasError ||
-                      activityExists
-                  ? null
-                  : _openEntry,
-            );
-          },
+  Widget _buildBaseCampEntry(BuildContext context) => Scaffold(
+    backgroundColor: const Color(0xff171d17),
+    appBar: AppBar(
+      title: const Text('ACTIVITY'),
+      backgroundColor: const Color(0xff242e25),
+      foregroundColor: const Color(0xffe9dfc5),
+    ),
+    body: SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(17, 8, 17, 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: AspectRatio(
+                aspectRatio: 16 / 9,
+                child: Image.asset(
+                  baseCampActivityEntryAsset,
+                  fit: BoxFit.cover,
+                ),
+              ),
+            ),
+            Container(
+              color: const Color(0xff314d39),
+              padding: const EdgeInsets.all(5),
+              child: const Text(
+                'BASE CAMP / FIELD OPERATIONS',
+                style: TextStyle(color: Color(0xffe7dfc2), fontSize: 11),
+              ),
+            ),
+            const SizedBox(height: 12),
+            ActivityClipboard(
+              minHeight: 510,
+              child: Theme(
+                data: Theme.of(context).copyWith(
+                  colorScheme: Theme.of(context).colorScheme.copyWith(
+                    primary: ActivityClipboard.green,
+                    onPrimary: const Color(0xfff3ead4),
+                  ),
+                ),
+                child: Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      FutureBuilder<({DateTime date, int? steps})>(
+                        future: _clipboardSummary,
+                        builder: (context, snapshot) {
+                          final date = snapshot.data?.date;
+                          if (date == null) {
+                            return Text(
+                              snapshot.hasError ? '記録を取得できませんでした' : '日付を取得中',
+                            );
+                          }
+                          final steps = snapshot.data?.steps;
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}',
+                                style: const TextStyle(
+                                  color: ActivityClipboard.ink,
+                                ),
+                              ),
+                              const Text(
+                                'TODAY / OFFICIAL STEPS',
+                                style: TextStyle(color: ActivityClipboard.ink),
+                              ),
+                              Text(
+                                steps == null ? '未確定' : '$steps 歩',
+                                style: const TextStyle(
+                                  color: ActivityClipboard.ink,
+                                  fontSize: 28,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      const Text(
+                        '歩数・排便など、本日の活動を記録します。',
+                        style: TextStyle(color: ActivityClipboard.ink),
+                      ),
+                      FutureBuilder<bool>(
+                        future: _activityExists,
+                        builder: (context, snapshot) => FilledButton(
+                          key: const ValueKey('activity-entry-button'),
+                          onPressed:
+                              !appInitializationController.value.isReadOnly &&
+                                  snapshot.connectionState ==
+                                      ConnectionState.done &&
+                                  !snapshot.hasError &&
+                                  snapshot.data == false
+                              ? _openEntry
+                              : null,
+                          child: const Text('ACTIVITY ENTRY'),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      const Text(
+                        '保存済みの活動履歴を確認・編集します。',
+                        style: TextStyle(color: ActivityClipboard.ink),
+                      ),
+                      FilledButton(
+                        onPressed: () async {
+                          await Navigator.push<void>(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const ActivityHistoryPage(),
+                            ),
+                          );
+                          if (mounted) _refreshActivityEntry();
+                        },
+                        child: const Text('ACTIVITY RECORD'),
+                      ),
+                      TextButton(
+                        onPressed: () => Navigator.pushNamed(
+                          context,
+                          AppRoutes.dataCenterHistory,
+                        ),
+                        child: const Text('DATA CENTER'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
-      BaseCampFacilityEntryAction(
-        description: '保存済みの活動履歴を確認・編集します。',
-        child: OperationButton(
-          icon: Icons.history_outlined,
-          text: 'RECORD',
-          frostedGradient: true,
-          onPressed: () async {
-            await Navigator.push<void>(
-              context,
-              MaterialPageRoute(builder: (_) => const ActivityHistoryPage()),
-            );
-            if (mounted) _refreshActivityEntry();
-          },
-        ),
-      ),
-    ],
+    ),
   );
 }
 

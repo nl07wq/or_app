@@ -24,6 +24,9 @@ import 'services/activity_digestive_record_presentation.dart';
 import 'widgets/activity_mechanical_counter_title.dart';
 import 'widgets/activity_mechanical_back_button.dart';
 import 'widgets/activity_ambient_kinetic_field.dart';
+import 'widgets/activity_clipboard.dart';
+import '../../core/models/bowel_movement_record.dart';
+import '../../core/models/bowel_amount.dart';
 
 class ActivityHistoryPage extends StatefulWidget {
   const ActivityHistoryPage({super.key});
@@ -59,13 +62,16 @@ class _ActivityHistoryPageState extends State<ActivityHistoryPage> {
   Widget build(BuildContext context) {
     final viewPadding = MediaQuery.paddingOf(context);
     final baseCamp = BaseCampPresentation.isActive(context);
-    return BaseCampRetroTerminalScreen(
+    final screen = BaseCampRetroTerminalScreen(
       screenKey: 'activity-record',
       child: AmbientPageScaffold(
         appBar: operationAppBar(
           context,
           centerTitle: true,
-          backgroundColor: baseCamp ? null : Colors.transparent,
+          backgroundColor: baseCamp
+              ? const Color(0xff242e25)
+              : Colors.transparent,
+          foregroundColor: baseCamp ? const Color(0xffe9dfc5) : null,
           surfaceTintColor: Colors.transparent,
           shadowColor: Colors.transparent,
           elevation: 0,
@@ -86,6 +92,14 @@ class _ActivityHistoryPageState extends State<ActivityHistoryPage> {
         body: FutureBuilder<List<ActivityData>>(
           future: _records,
           builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return Center(
+                child: TextButton(
+                  onPressed: () => setState(_reload),
+                  child: const Text('記録を再読み込み'),
+                ),
+              );
+            }
             if (!snapshot.hasData) {
               return const Center(child: CircularProgressIndicator());
             }
@@ -95,53 +109,92 @@ class _ActivityHistoryPageState extends State<ActivityHistoryPage> {
               return const Center(child: Text('No Activity Records'));
             }
 
+            Widget buildPlate(BuildContext context, int index) {
+              final data = records[index];
+              final previousCarryOver = _findPreviousCarryOver(
+                records,
+                data.date,
+              );
+              final officialSteps = data.stepsEntered
+                  ? data.officialStepsFor(previousCarryOver)
+                  : null;
+              final plate = _ActivityRecordPlate(
+                data: data,
+                officialSteps: officialSteps ?? 0,
+                previousCarryOver: previousCarryOver,
+                formatSteps: _formatSteps,
+                compact: baseCamp,
+                onEdit: appInitializationController.value.isReadOnly
+                    ? null
+                    : () async {
+                        await Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                ActivityEntryPage(initialData: data),
+                          ),
+                        );
+                        _reload();
+                        setState(() {});
+                      },
+                onDelete: appInitializationController.value.isReadOnly
+                    ? null
+                    : () => _delete(data),
+              );
+              return baseCamp
+                  ? Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xffe7dfc2),
+                        border: Border.all(color: const Color(0xff879378)),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: plate,
+                    )
+                  : DashboardGlassCard(child: plate);
+            }
+
+            final padding = EdgeInsets.fromLTRB(
+              baseCamp ? 17 : 16,
+              viewPadding.top + kToolbarHeight + 16,
+              baseCamp ? 17 : 16,
+              viewPadding.bottom + 16,
+            );
+            if (baseCamp) {
+              return ListView(
+                padding: padding,
+                children: [
+                  ActivityClipboard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (
+                          var index = 0;
+                          index < records.length;
+                          index++
+                        ) ...[
+                          if (index > 0) const SizedBox(height: 12),
+                          buildPlate(context, index),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            }
             return ListView.separated(
-              padding: EdgeInsets.fromLTRB(
-                16,
-                viewPadding.top + kToolbarHeight + 16,
-                16,
-                viewPadding.bottom + 16,
-              ),
+              padding: padding,
               itemCount: records.length,
               separatorBuilder: (_, _) => const SizedBox(height: 12),
-              itemBuilder: (context, index) {
-                final data = records[index];
-                final previousCarryOver = _findPreviousCarryOver(
-                  records,
-                  data.date,
-                );
-                final officialSteps = data.officialStepsFor(previousCarryOver);
-
-                return DashboardGlassCard(
-                  child: _ActivityRecordPlate(
-                    data: data,
-                    officialSteps: officialSteps,
-                    previousCarryOver: previousCarryOver,
-                    formatSteps: _formatSteps,
-                    onEdit: appInitializationController.value.isReadOnly
-                        ? null
-                        : () async {
-                            await Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) =>
-                                    ActivityEntryPage(initialData: data),
-                              ),
-                            );
-                            _reload();
-                            setState(() {});
-                          },
-                    onDelete: appInitializationController.value.isReadOnly
-                        ? null
-                        : () => _delete(data),
-                  ),
-                );
-              },
+              itemBuilder: buildPlate,
             );
           },
         ),
       ),
     );
+    return baseCamp
+        ? ColoredBox(color: const Color(0xff171d17), child: screen.child)
+        : screen;
   }
 
   String _formatSteps(int steps) => steps.toString().replaceAllMapped(
@@ -170,11 +223,13 @@ class _ActivityRecordPlate extends StatelessWidget {
     required this.formatSteps,
     required this.onEdit,
     required this.onDelete,
+    this.compact = false,
   });
   final ActivityData data;
   final int officialSteps, previousCarryOver;
   final String Function(int) formatSteps;
   final VoidCallback? onEdit, onDelete;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -184,6 +239,134 @@ class _ActivityRecordPlate extends StatelessWidget {
     final event = digestive != null && digestive.length == 1
         ? digestive.single
         : null;
+    if (compact) {
+      final events = data.digestiveEvents;
+      final legacy = data.bowelMovement;
+      const ink = ActivityClipboard.ink;
+      return DefaultTextStyle.merge(
+        style: const TextStyle(color: ink),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xffe1dfc5),
+                    border: Border.all(color: const Color(0xff879378)),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Column(
+                    children: [
+                      Text(
+                        '${data.date.day}',
+                        style: const TextStyle(
+                          color: ink,
+                          fontSize: 19,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      Text(
+                        '${data.date.month}月',
+                        style: const TextStyle(color: ink, fontSize: 11),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        date,
+                        style: const TextStyle(color: ink, fontSize: 11),
+                      ),
+                      Text(
+                        data.stepsEntered
+                            ? '${formatSteps(officialSteps)} 歩'
+                            : '未計測',
+                        style: const TextStyle(
+                          color: ink,
+                          fontSize: 27,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const Text(
+              'OFFICIAL STEPS',
+              style: TextStyle(color: ink, fontSize: 10),
+            ),
+            Text(
+              '実測 ${data.stepsEntered ? formatSteps(data.measuredSteps) : '未計測'} · 繰越 +${formatSteps(data.carryOver)} / 控除 −${formatSteps(previousCarryOver)}',
+              style: const TextStyle(color: ink, fontSize: 12),
+            ),
+            const SizedBox(height: 5),
+            if (events != null && events.isNotEmpty)
+              for (final item in events) ...[
+                ActivityDigestiveValues(
+                  amount: DigestiveEvent.amountLabel(item.amount),
+                  shape: item.shape == null
+                      ? '—'
+                      : DigestiveEvent.shapeLabel(item.shape!),
+                  relief: item.relief == null
+                      ? '—'
+                      : DigestiveEvent.reliefLabel(item.relief!),
+                ),
+                const SizedBox(height: 5),
+              ]
+            else
+              ActivityDigestiveValues(
+                amount: events != null
+                    ? '未入力'
+                    : switch (legacy.status) {
+                        BowelMovementStatus.none => 'なし',
+                        BowelMovementStatus.unconfirmed => '未入力',
+                        BowelMovementStatus.recorded =>
+                          legacy.amount != null
+                              ? BowelAmount.fromValue(legacy.amount!).label
+                              : '記録あり',
+                      },
+                shape:
+                    events == null &&
+                        legacy.shape != null &&
+                        legacy.shape! >= 1 &&
+                        legacy.shape! <= 3
+                    ? DigestiveEvent.shapeLabel(legacy.shape!)
+                    : '—',
+                relief: '—',
+              ),
+            if (data.note?.isNotEmpty ?? false)
+              Text('メモ  ${data.note}', style: const TextStyle(color: ink)),
+            const Divider(height: 1, color: Color(0xff879378)),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                IconButton(
+                  tooltip: '編集',
+                  onPressed: onEdit,
+                  icon: const Icon(Icons.edit_outlined, color: ink),
+                ),
+                IconButton(
+                  tooltip: '削除',
+                  onPressed: onDelete,
+                  icon: const Icon(Icons.delete_outline, color: ink),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

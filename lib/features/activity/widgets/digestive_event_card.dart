@@ -7,6 +7,8 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/dashboard_glass_card.dart';
 import '../../../core/widgets/operation_card.dart';
 import '../../themes/base_camp/base_camp_retro_terminal.dart';
+import '../../themes/base_camp/base_camp_presentation.dart';
+import 'activity_clipboard.dart';
 import '../models/activity_draft.dart';
 
 class DigestiveEventCard extends StatelessWidget {
@@ -28,142 +30,153 @@ class DigestiveEventCard extends StatelessWidget {
     return Semantics(
       label: '排便イベント${event.sequence}',
       container: true,
-      child: DashboardGlassCard(
-        key: ValueKey('digestive-event-${event.id}'),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'DIGESTIVE ${event.sequence}',
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-                Semantics(
-                  label: '排便イベント${event.sequence}を削除',
-                  button: true,
-                  child: BaseCampTerminalPaletteScope.maybeOf(context) == null
-                      ? IconButton(
-                          key: ValueKey('delete-digestive-${event.id}'),
-                          tooltip: '排便イベント${event.sequence}を削除',
-                          onPressed: enabled ? onDelete : null,
-                          icon: const Icon(Icons.delete_outline),
-                        ).actionableFeedback()
-                      : Tooltip(
-                          message: '排便イベント${event.sequence}を削除',
-                          child: BaseCampTerminalMechanicalKey(
-                            key: ValueKey('delete-digestive-${event.id}'),
-                            width: 40,
-                            height: 40,
-                            padding: EdgeInsets.zero,
-                            onPressed: enabled ? onDelete : null,
-                            child: const Icon(Icons.delete_outline),
-                          ),
-                        ),
-                ),
-              ],
-            ),
-            AppSpacing.gapMD,
-            _ChoiceSection(
-              semanticsLabel: '量',
-              title: 'Amount',
-              children: [
-                for (final option in const [
-                  (value: 0, label: 'なし'),
-                  (value: 1, label: '少量'),
-                  (value: 2, label: '普通'),
-                  (value: 3, label: '多量'),
-                ])
-                  _EventChoiceChip(
-                    key: ValueKey(
-                      'digestive-${event.id}-amount-${option.value}',
-                    ),
-                    label: option.label,
-                    selected: event.amount == option.value,
-                    enabled: enabled,
-                    onSelected: () => onChanged(
-                      _copyEvent(
-                        event,
-                        amount: option.value,
-                        clearShapeAndRelief: option.value == 0,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            if (event.amount != 0) ...[
-              AppSpacing.gapLG,
-              _ChoiceSection(
-                semanticsLabel: '形状',
-                title: 'Shape',
-                children: [
-                  _EventChoiceChip(
-                    key: ValueKey('digestive-${event.id}-shape-1'),
-                    icon: Icons.hexagon,
-                    label: DigestiveEvent.shapeLabel(1),
-                    selected: event.shape == 1,
-                    enabled: enabled,
-                    onSelected: () => onChanged(_copyEvent(event, shape: 1)),
-                  ),
-                  _EventChoiceChip(
-                    key: ValueKey('digestive-${event.id}-shape-2'),
-                    icon: Icons.circle,
-                    label: DigestiveEvent.shapeLabel(2),
-                    selected: event.shape == 2,
-                    enabled: enabled,
-                    onSelected: () => onChanged(_copyEvent(event, shape: 2)),
-                  ),
-                  _EventChoiceChip(
-                    key: ValueKey('digestive-${event.id}-shape-3'),
-                    icon: Icons.water_drop,
-                    label: DigestiveEvent.shapeLabel(3),
-                    selected: event.shape == 3,
-                    enabled: enabled,
-                    onSelected: () => onChanged(_copyEvent(event, shape: 3)),
-                  ),
-                ],
+      child: BaseCampPresentation.isActive(context)
+          ? Container(
+              key: ValueKey('digestive-event-${event.id}'),
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: const Color(0xffe1dfc5),
+                border: Border.all(color: const Color(0xff879378)),
+                borderRadius: BorderRadius.circular(4),
               ),
-              AppSpacing.gapLG,
-              _ReliefChoiceSection(
-                semanticsLabel: 'スッキリ感',
-                title: 'Relief',
-                children: [
-                  _ReliefChoiceButton(
-                    key: ValueKey('digestive-${event.id}-relief-0'),
-                    icon: Icons.sentiment_dissatisfied,
-                    label: '残便感',
-                    selected: event.relief == 0,
-                    enabled: enabled,
-                    onSelected: () => onChanged(_copyEvent(event, relief: 0)),
-                  ),
-                  _ReliefChoiceButton(
-                    key: ValueKey('digestive-${event.id}-relief-1'),
-                    icon: Icons.sentiment_neutral,
-                    label: DigestiveEvent.reliefLabel(1),
-                    selected: event.relief == 1,
-                    enabled: enabled,
-                    onSelected: () => onChanged(_copyEvent(event, relief: 1)),
-                  ),
-                  _ReliefChoiceButton(
-                    key: ValueKey('digestive-${event.id}-relief-2'),
-                    icon: Icons.sentiment_satisfied,
-                    label: DigestiveEvent.reliefLabel(2),
-                    selected: event.relief == 2,
-                    enabled: enabled,
-                    onSelected: () => onChanged(_copyEvent(event, relief: 2)),
-                  ),
-                ],
-              ),
-            ],
-          ],
-        ),
-      ),
+              child: _content(context),
+            )
+          : DashboardGlassCard(
+              key: ValueKey('digestive-event-${event.id}'),
+              child: _content(context),
+            ),
     );
   }
+
+  Widget _content(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Row(
+        children: [
+          Expanded(
+            child: Text(
+              'DIGESTIVE ${event.sequence}',
+              style: Theme.of(
+                context,
+              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+            ),
+          ),
+          Semantics(
+            label: '排便イベント${event.sequence}を削除',
+            button: true,
+            child: BaseCampTerminalPaletteScope.maybeOf(context) == null
+                ? IconButton(
+                    key: ValueKey('delete-digestive-${event.id}'),
+                    tooltip: '排便イベント${event.sequence}を削除',
+                    onPressed: enabled ? onDelete : null,
+                    icon: const Icon(Icons.delete_outline),
+                  ).actionableFeedback()
+                : Tooltip(
+                    message: '排便イベント${event.sequence}を削除',
+                    child: BaseCampTerminalMechanicalKey(
+                      key: ValueKey('delete-digestive-${event.id}'),
+                      width: 40,
+                      height: 40,
+                      padding: EdgeInsets.zero,
+                      onPressed: enabled ? onDelete : null,
+                      child: const Icon(Icons.delete_outline),
+                    ),
+                  ),
+          ),
+        ],
+      ),
+      AppSpacing.gapMD,
+      _ChoiceSection(
+        semanticsLabel: '量',
+        title: 'Amount',
+        children: [
+          for (final option in const [
+            (value: 0, label: 'なし'),
+            (value: 1, label: '少量'),
+            (value: 2, label: '普通'),
+            (value: 3, label: '多量'),
+          ])
+            _EventChoiceChip(
+              key: ValueKey('digestive-${event.id}-amount-${option.value}'),
+              label: option.label,
+              selected: event.amount == option.value,
+              enabled: enabled,
+              onSelected: () => onChanged(
+                _copyEvent(
+                  event,
+                  amount: option.value,
+                  clearShapeAndRelief: option.value == 0,
+                ),
+              ),
+            ),
+        ],
+      ),
+      if (event.amount != 0) ...[
+        AppSpacing.gapLG,
+        _ChoiceSection(
+          semanticsLabel: '形状',
+          title: 'Shape',
+          children: [
+            _EventChoiceChip(
+              key: ValueKey('digestive-${event.id}-shape-1'),
+              icon: Icons.hexagon,
+              label: DigestiveEvent.shapeLabel(1),
+              selected: event.shape == 1,
+              enabled: enabled,
+              onSelected: () => onChanged(_copyEvent(event, shape: 1)),
+            ),
+            _EventChoiceChip(
+              key: ValueKey('digestive-${event.id}-shape-2'),
+              icon: Icons.circle,
+              label: DigestiveEvent.shapeLabel(2),
+              selected: event.shape == 2,
+              enabled: enabled,
+              onSelected: () => onChanged(_copyEvent(event, shape: 2)),
+            ),
+            _EventChoiceChip(
+              key: ValueKey('digestive-${event.id}-shape-3'),
+              icon: Icons.water_drop,
+              label: DigestiveEvent.shapeLabel(3),
+              selected: event.shape == 3,
+              enabled: enabled,
+              onSelected: () => onChanged(_copyEvent(event, shape: 3)),
+            ),
+          ],
+        ),
+        AppSpacing.gapLG,
+        _ReliefChoiceSection(
+          semanticsLabel: 'スッキリ感',
+          title: 'Relief',
+          children: [
+            _ReliefChoiceButton(
+              key: ValueKey('digestive-${event.id}-relief-0'),
+              icon: Icons.sentiment_dissatisfied,
+              label: '残便感',
+              selected: event.relief == 0,
+              enabled: enabled,
+              onSelected: () => onChanged(_copyEvent(event, relief: 0)),
+            ),
+            _ReliefChoiceButton(
+              key: ValueKey('digestive-${event.id}-relief-1'),
+              icon: Icons.sentiment_neutral,
+              label: DigestiveEvent.reliefLabel(1),
+              selected: event.relief == 1,
+              enabled: enabled,
+              onSelected: () => onChanged(_copyEvent(event, relief: 1)),
+            ),
+            _ReliefChoiceButton(
+              key: ValueKey('digestive-${event.id}-relief-2'),
+              icon: Icons.sentiment_satisfied,
+              label: DigestiveEvent.reliefLabel(2),
+              selected: event.relief == 2,
+              enabled: enabled,
+              onSelected: () => onChanged(_copyEvent(event, relief: 2)),
+            ),
+          ],
+        ),
+      ],
+    ],
+  );
 }
 
 class _ChoiceSection extends StatelessWidget {
@@ -267,6 +280,23 @@ class _EventChoiceChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (BaseCampPresentation.isActive(context)) {
+      return OutlinedButton(
+        onPressed: enabled ? onSelected : null,
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(0, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 3),
+          backgroundColor: selected
+              ? ActivityClipboard.green
+              : const Color(0xffe1dfc5),
+          foregroundColor: selected
+              ? const Color(0xfff1e8d0)
+              : ActivityClipboard.ink,
+          side: const BorderSide(color: Color(0xff879378)),
+        ),
+        child: Text(label, textAlign: TextAlign.center),
+      );
+    }
     if (BaseCampTerminalPaletteScope.maybeOf(context) != null) {
       return Semantics(
         label: label,
@@ -333,6 +363,23 @@ class _ReliefChoiceButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (BaseCampPresentation.isActive(context)) {
+      return OutlinedButton(
+        onPressed: enabled ? onSelected : null,
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(0, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 3),
+          backgroundColor: selected
+              ? ActivityClipboard.green
+              : const Color(0xffe1dfc5),
+          foregroundColor: selected
+              ? const Color(0xfff1e8d0)
+              : ActivityClipboard.ink,
+          side: const BorderSide(color: Color(0xff879378)),
+        ),
+        child: Text(label, textAlign: TextAlign.center),
+      );
+    }
     final scheme = Theme.of(context).colorScheme;
     final classicTerminal =
         Theme.of(

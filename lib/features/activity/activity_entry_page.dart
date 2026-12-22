@@ -42,6 +42,7 @@ import 'widgets/digestive_event_card.dart';
 import 'widgets/activity_mechanical_back_button.dart';
 import 'widgets/activity_ambient_kinetic_field.dart';
 import 'widgets/activity_mechanical_counter_title.dart';
+import 'widgets/activity_clipboard.dart';
 
 enum _EditableStepField { measuredSteps, carryOver }
 
@@ -721,13 +722,16 @@ class _ActivityEntryPageState extends State<ActivityEntryPage> {
   Widget build(BuildContext context) {
     final viewPadding = MediaQuery.paddingOf(context);
     final baseCamp = BaseCampPresentation.isActive(context);
-    return BaseCampRetroTerminalScreen(
+    final screen = BaseCampRetroTerminalScreen(
       screenKey: 'activity-entry',
       child: AmbientPageScaffold(
         appBar: operationAppBar(
           context,
           centerTitle: true,
-          backgroundColor: baseCamp ? null : Colors.transparent,
+          backgroundColor: baseCamp
+              ? const Color(0xff242e25)
+              : Colors.transparent,
+          foregroundColor: baseCamp ? const Color(0xffe9dfc5) : null,
           surfaceTintColor: Colors.transparent,
           shadowColor: Colors.transparent,
           elevation: 0,
@@ -765,6 +769,9 @@ class _ActivityEntryPageState extends State<ActivityEntryPage> {
         },
       ),
     );
+    return baseCamp
+        ? ColoredBox(color: const Color(0xff171d17), child: screen.child)
+        : screen;
   }
 
   Widget _buildEntryBody(EdgeInsets viewPadding) {
@@ -772,27 +779,45 @@ class _ActivityEntryPageState extends State<ActivityEntryPage> {
     final baseCamp = BaseCampPresentation.isActive(context);
     final scrollView = SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
-        AppSpacing.cardPadding.left,
+        baseCamp ? 17 : AppSpacing.cardPadding.left,
         baseCamp
             ? AppSpacing.cardPadding.top
             : viewPadding.top + kToolbarHeight + AppSpacing.cardPadding.top,
-        AppSpacing.cardPadding.right,
+        baseCamp ? 17 : AppSpacing.cardPadding.right,
         viewPadding.bottom + AppSpacing.cardPadding.bottom,
       ),
-      child: DashboardGlassCard(
+      child: _entrySurface(
+        baseCamp,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Align(
-              alignment: Alignment.centerLeft,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: SectionHeader(
-                  icon: Icons.directions_walk_outlined,
-                  title: _isToday ? 'DAILY ACTIVITY' : 'PAST ACTIVITY',
+            if (baseCamp) ...[
+              Text(
+                _formatDate(_date),
+                style: const TextStyle(
+                  color: ActivityClipboard.ink,
+                  fontWeight: FontWeight.bold,
                 ),
               ),
-            ),
+              const Text(
+                '歩数・排便の記録',
+                style: TextStyle(
+                  color: ActivityClipboard.ink,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ] else
+              Align(
+                alignment: Alignment.centerLeft,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: SectionHeader(
+                    icon: Icons.directions_walk_outlined,
+                    title: _isToday ? 'DAILY ACTIVITY' : 'PAST ACTIVITY',
+                  ),
+                ),
+              ),
             if (!_isToday) ...[
               AppSpacing.gapSM,
               Semantics(
@@ -863,23 +888,76 @@ class _ActivityEntryPageState extends State<ActivityEntryPage> {
               prefix: '-',
             ),
             AppSpacing.gapMD,
-            _OfficialStepsDisplay(officialSteps: officialSteps),
+            if (baseCamp)
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: ActivityClipboard.green,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  'OFFICIAL STEPS  ${officialSteps == null ? '未計測' : _formatSteps(officialSteps)}',
+                  style: const TextStyle(
+                    color: Color(0xfff1e8d0),
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              )
+            else
+              _OfficialStepsDisplay(officialSteps: officialSteps),
             AppSpacing.gapMD,
-            Column(
-              children: [
-                _QuickStepRow(
-                  values: const [10, 50, 100, 500, 1000],
-                  enabled: !_isBusy,
-                  onPressed: _addQuickSteps,
+            if (baseCamp)
+              LayoutBuilder(
+                builder: (context, constraints) => Wrap(
+                  spacing: 4,
+                  runSpacing: 4,
+                  children: [
+                    for (final value in const [
+                      10,
+                      50,
+                      100,
+                      500,
+                      1000,
+                      2500,
+                      5000,
+                      10000,
+                    ])
+                      SizedBox(
+                        width: (constraints.maxWidth - 12) / 4,
+                        child: OutlinedButton(
+                          key: ValueKey('activity-quick-steps-$value'),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 44),
+                            padding: const EdgeInsets.all(2),
+                          ),
+                          onPressed: _isBusy
+                              ? null
+                              : () => _addQuickSteps(value),
+                          child: Text('+$value', textAlign: TextAlign.center),
+                        ),
+                      ),
+                  ],
                 ),
-                const SizedBox(height: 8),
-                _QuickStepRow(
-                  values: const [2500, 5000, 7500, 10000],
-                  enabled: !_isBusy,
-                  onPressed: _addQuickSteps,
-                ),
-              ],
-            ),
+              )
+            else
+              Column(
+                children: [
+                  _QuickStepRow(
+                    values: const [10, 50, 100, 500, 1000],
+                    enabled: !_isBusy,
+                    onPressed: _addQuickSteps,
+                  ),
+                  const SizedBox(height: 8),
+                  _QuickStepRow(
+                    values: const [2500, 5000, 7500, 10000],
+                    enabled: !_isBusy,
+                    onPressed: _addQuickSteps,
+                  ),
+                ],
+              ),
             AppSpacing.gapLG,
             if (_usesDigestiveEvents)
               _buildDigestiveEvents()
@@ -937,6 +1015,31 @@ class _ActivityEntryPageState extends State<ActivityEntryPage> {
       child: scrollView,
     );
   }
+
+  Widget _entrySurface(bool baseCamp, {required Widget child}) => baseCamp
+      ? ActivityClipboard(
+          child: Theme(
+            data: Theme.of(context).copyWith(
+              textTheme: Theme.of(context).textTheme.apply(
+                bodyColor: ActivityClipboard.ink,
+                displayColor: ActivityClipboard.ink,
+              ),
+              colorScheme: Theme.of(context).colorScheme.copyWith(
+                primary: ActivityClipboard.green,
+                onPrimary: const Color(0xfff3ead4),
+                primaryContainer: ActivityClipboard.green,
+                onPrimaryContainer: const Color(0xfff3ead4),
+                surface: const Color(0xffe9dfc5),
+                onSurface: ActivityClipboard.ink,
+              ),
+            ),
+            child: DefaultTextStyle.merge(
+              style: const TextStyle(color: ActivityClipboard.ink),
+              child: child,
+            ),
+          ),
+        )
+      : DashboardGlassCard(child: child);
 
   Widget _buildDigestiveEvents() {
     return Column(
@@ -1108,6 +1211,58 @@ class _MeasuredStepsField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (BaseCampPresentation.isActive(context)) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              color: ActivityClipboard.ink,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: controller,
+                  focusNode: focusNode,
+                  enabled: enabled,
+                  keyboardType: TextInputType.number,
+                  onChanged: onChanged,
+                  style: const TextStyle(
+                    color: ActivityClipboard.ink,
+                    fontSize: 20,
+                  ),
+                  decoration: const InputDecoration(
+                    filled: true,
+                    fillColor: Color(0xfff0e8d1),
+                    border: OutlineInputBorder(),
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                  ),
+                ),
+              ),
+              IconButton(
+                key: decrementKey,
+                tooltip: decrementTooltip,
+                onPressed: enabled ? onDecrement : null,
+                icon: const Icon(Icons.remove),
+              ),
+              IconButton(
+                key: incrementKey,
+                tooltip: incrementTooltip,
+                onPressed: enabled ? onIncrement : null,
+                icon: const Icon(Icons.add),
+              ),
+            ],
+          ),
+        ],
+      );
+    }
     final baseCamp = BaseCampTerminalPaletteScope.maybeOf(context) != null;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
@@ -1300,6 +1455,16 @@ class _ActivitySectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (BaseCampPresentation.isActive(context)) {
+      return Text(
+        title,
+        style: const TextStyle(
+          color: ActivityClipboard.ink,
+          fontSize: 16,
+          fontWeight: FontWeight.bold,
+        ),
+      );
+    }
     final header = SectionHeader(icon: icon, title: title);
     if (BaseCampTerminalPaletteScope.maybeOf(context) == null) return header;
     return BaseCampTerminalSectionHeader(indicator: false, child: header);
@@ -1500,6 +1665,14 @@ class _ActivitySaveButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (BaseCampPresentation.isActive(context)) {
+      return FilledButton.icon(
+        onPressed: onPressed,
+        icon: Icon(icon ?? Icons.save_outlined),
+        label: Text(text),
+        style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+      );
+    }
     if (BaseCampTerminalPaletteScope.maybeOf(context) == null) {
       return OperationButton(
         text: text,
