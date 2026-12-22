@@ -38,6 +38,7 @@ class TrainingCardioV2Editor extends StatelessWidget {
         : _typeLabel(controller.type!);
     final useTwoColumns = MediaQuery.sizeOf(context).width >= 360;
     return TrainingCollapsibleCard(
+      boardTitle: 'CARDIO',
       cardKey: ValueKey('training-cardio-card-$index'),
       icon: Icons.directions_run,
       title: title,

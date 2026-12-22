@@ -4,7 +4,7 @@ import 'package:or_app/core/widgets/global_touch_ripple.dart';
 import 'package:or_app/core/services/touch_ripple_audio.dart';
 
 import '../../../core/theme/app_spacing.dart';
-import '../../../core/widgets/operation_card.dart';
+import 'training_plan_chalkboard.dart';
 
 class TrainingCollapsibleCard extends StatelessWidget {
   const TrainingCollapsibleCard({
@@ -19,6 +19,7 @@ class TrainingCollapsibleCard extends StatelessWidget {
     required this.semanticsLabel,
     required this.child,
     this.cardKey,
+    this.boardTitle,
   });
 
   final IconData icon;
@@ -31,6 +32,7 @@ class TrainingCollapsibleCard extends StatelessWidget {
   final String semanticsLabel;
   final Widget child;
   final Key? cardKey;
+  final String? boardTitle;
 
   @override
   Widget build(BuildContext context) {
@@ -41,8 +43,10 @@ class TrainingCollapsibleCard extends StatelessWidget {
       onToggle();
     }
 
-    return OperationCard(
-      key: cardKey,
+    final board = TrainingEntryBoardScope.active(context);
+    return TrainingEntryBoard(
+      title: boardTitle ?? title,
+      cardKey: cardKey,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -73,8 +77,10 @@ class TrainingCollapsibleCard extends StatelessWidget {
                             title,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white,
+                            style: TextStyle(
+                              color: board
+                                  ? TrainingPlanChalkboard.chalk
+                                  : Colors.white,
                               fontSize: 16,
                               fontWeight: FontWeight.bold,
                               letterSpacing: 1.2,

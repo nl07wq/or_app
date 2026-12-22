@@ -389,6 +389,49 @@ void main() {
       );
     },
   );
+  for (final width in [320.0, 390.0]) {
+    for (final scale in [1.0, 1.5]) {
+      testWidgets('Base Camp plan fields $width at $scale', (tester) async {
+        final fixture = await _fixture();
+        tester.view.physicalSize = Size(width, 844);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        await tester.pumpWidget(
+          MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(scale)),
+              child: BaseCampScreenEntry(
+                screen: BaseCampScreen.training,
+                child: child!,
+              ),
+            ),
+            home: TrainingPlanImportPage(service: fixture.service),
+          ),
+        );
+        for (var i = 0; i < 16; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        final method = find.text('FULL BODY').first;
+        await tester.ensureVisible(method);
+        await tester.tap(method);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.tap(find.text('2-SPLIT').last);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.text('SESSION'), findsOneWidget);
+        expect(find.text('EXERCISE 1'), findsOneWidget);
+        expect(find.text('REFERENCE DATA'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
   for (final mode in ['standard', 'classic', 'base-camp']) {
     testWidgets('renders Plan V2 controls in $mode', (tester) async {
       await tester.runAsync(FontReadinessService.instance.ensureReady);

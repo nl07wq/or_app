@@ -14,6 +14,7 @@ import 'exercise_selector.dart';
 import 'training_collapsible_card.dart';
 import 'training_equipment_field.dart';
 import 'training_set_v2_editor.dart';
+import 'training_plan_chalkboard.dart';
 import 'training_v2_entry_insight_panel.dart';
 
 class TrainingExerciseV2Editor extends StatefulWidget {
@@ -90,6 +91,7 @@ class _TrainingExerciseV2EditorState extends State<TrainingExerciseV2Editor> {
         : exerciseDisplayName(name);
     final equipmentCandidates = _equipmentCandidates();
     return TrainingCollapsibleCard(
+      boardTitle: 'EXERCISE',
       cardKey: ValueKey('training-exercise-card-${widget.index}'),
       icon: Icons.fitness_center,
       title: title,
@@ -104,22 +106,45 @@ class _TrainingExerciseV2EditorState extends State<TrainingExerciseV2Editor> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: ExerciseSelector(controller: controller.exerciseName),
-              ),
-              IconButton(
-                key: ValueKey('training-exercise-delete-${widget.index}'),
-                icon: Icon(
-                  Icons.delete_outline,
-                  color: Theme.of(context).colorScheme.error,
-                ),
-                tooltip: 'Delete exercise',
-                onPressed: widget.onDelete,
-              ).actionableFeedback(),
-              if (widget.reorderHandle != null) widget.reorderHandle!,
-            ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final compact =
+                  TrainingEntryBoardScope.active(context) &&
+                  (constraints.maxWidth < 270 ||
+                      MediaQuery.textScalerOf(context).scale(14) > 19);
+              final selector = ExerciseSelector(
+                controller: controller.exerciseName,
+              );
+              final actions = Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    key: ValueKey('training-exercise-delete-${widget.index}'),
+                    icon: Icon(
+                      Icons.delete_outline,
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                    tooltip: 'Delete exercise',
+                    onPressed: widget.onDelete,
+                  ).actionableFeedback(),
+                  if (widget.reorderHandle != null) widget.reorderHandle!,
+                ],
+              );
+              return compact
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        selector,
+                        Align(alignment: Alignment.centerRight, child: actions),
+                      ],
+                    )
+                  : Row(
+                      children: [
+                        Expanded(child: selector),
+                        actions,
+                      ],
+                    );
+            },
           ),
           AppSpacing.gapXS,
           TrainingEquipmentField(

@@ -10,6 +10,7 @@ import '../../../core/widgets/operation_button.dart';
 import '../../../core/widgets/operation_card.dart';
 import '../models/training_v2_form_controller.dart';
 import '../../themes/base_camp/widgets/base_camp_operation_panel.dart';
+import 'training_plan_chalkboard.dart';
 
 class TrainingSetV2Editor extends StatelessWidget {
   final TrainingV2ExerciseFormController controller;
@@ -101,9 +102,12 @@ class _SetEditor extends StatelessWidget {
           context,
         ).extension<OperationSurfaceTheme>()?.useClassicTerminal ??
         false;
-    return DecoratedBox(
+    final board = TrainingEntryBoardScope.active(context);
+    final content = DecoratedBox(
       decoration: BoxDecoration(
-        color: classicTerminal
+        color: board
+            ? TrainingPlanChalkboard.surface
+            : classicTerminal
             ? Theme.of(context).colorScheme.surfaceContainerHighest
             : activeBase.withValues(alpha: 0.04),
         border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
@@ -121,6 +125,24 @@ class _SetEditor extends StatelessWidget {
                   style: Theme.of(context).textTheme.titleMedium,
                 );
                 final setType = _setTypeField(context);
+                if (TrainingEntryBoardScope.active(context)) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      setType,
+                      Wrap(
+                        alignment: WrapAlignment.end,
+                        children: [
+                          if (previous != null) ...[
+                            _copyWeightSlot(),
+                            _copyRepsSlot(),
+                          ],
+                          _deleteSlot(context),
+                        ],
+                      ),
+                    ],
+                  );
+                }
                 if (constraints.maxWidth < 304) {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -174,13 +196,20 @@ class _SetEditor extends StatelessWidget {
                   controller: set.reps,
                   label: 'REPS',
                 );
-                return Row(
-                  children: [
-                    Expanded(child: weight),
-                    const SizedBox(width: AppSpacing.sm),
-                    Expanded(child: reps),
-                  ],
-                );
+                return TrainingEntryBoardScope.active(context) &&
+                        (constraints.maxWidth < 260 ||
+                            MediaQuery.textScalerOf(context).scale(14) > 19)
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [weight, AppSpacing.gapSM, reps],
+                      )
+                    : Row(
+                        children: [
+                          Expanded(child: weight),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(child: reps),
+                        ],
+                      );
               },
             ),
             if (set.plannedWeightKg != null || set.targetMinReps != null) ...[
@@ -211,47 +240,43 @@ class _SetEditor extends StatelessWidget {
             ],
             AppSpacing.gapSM,
             LayoutBuilder(
-              builder: (context, constraints) => Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      children: [
-                        _AdjustmentGrid(
-                          key: Key('v2-set-$index-weight-adjustments'),
-                          values: const [-10, -5, -2.5, 2.5, 5, 10],
-                          onSelected: (value) {
-                            final current =
-                                double.tryParse(set.weight.text.trim()) ?? 0;
-                            set.weight.text = _formatDouble(
-                              (current + value).clamp(0, double.infinity),
-                            );
-                            onChanged();
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: Column(
-                      children: [
-                        _AdjustmentGrid(
-                          key: Key('v2-set-$index-reps-adjustments'),
-                          values: const [-10, -5, -1, 1, 5, 10],
-                          onSelected: (value) {
-                            final current =
-                                int.tryParse(set.reps.text.trim()) ?? 0;
-                            set.reps.text =
-                                '${(current + value.toInt()).clamp(0, 1 << 31)}';
-                            onChanged();
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+              builder: (context, constraints) {
+                final weight = _AdjustmentGrid(
+                  key: Key('v2-set-$index-weight-adjustments'),
+                  values: const [-10, -5, -2.5, 2.5, 5, 10],
+                  onSelected: (value) {
+                    final current =
+                        double.tryParse(set.weight.text.trim()) ?? 0;
+                    set.weight.text = _formatDouble(
+                      (current + value).clamp(0, double.infinity),
+                    );
+                    onChanged();
+                  },
+                );
+                final reps = _AdjustmentGrid(
+                  key: Key('v2-set-$index-reps-adjustments'),
+                  values: const [-10, -5, -1, 1, 5, 10],
+                  onSelected: (value) {
+                    final current = int.tryParse(set.reps.text.trim()) ?? 0;
+                    set.reps.text =
+                        '${(current + value.toInt()).clamp(0, 1 << 31)}';
+                    onChanged();
+                  },
+                );
+                if (TrainingEntryBoardScope.active(context) &&
+                    (constraints.maxWidth < 280 ||
+                        MediaQuery.textScalerOf(context).scale(14) > 19)) {
+                  return Column(children: [weight, AppSpacing.gapSM, reps]);
+                }
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: weight),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(child: reps),
+                  ],
+                );
+              },
             ),
             AppSpacing.gapSM,
             LayoutBuilder(
@@ -329,6 +354,9 @@ class _SetEditor extends StatelessWidget {
         ),
       ),
     );
+    return board
+        ? TrainingPlanChalkboard(title: 'SET ${index + 1}', child: content)
+        : content;
   }
 
   Widget _numberField({
@@ -347,31 +375,31 @@ class _SetEditor extends StatelessWidget {
     ).inputFeedback();
   }
 
-  Widget _setTypeField(BuildContext context) =>
-      DropdownButtonFormField<TrainingSetType>(
-        key: Key('v2-set-$index-type'),
-        initialValue: set.setType,
-        isExpanded: true,
-        style: Theme.of(context).textTheme.bodyLarge,
-        decoration: const InputDecoration(
-          labelText: 'SET TYPE',
-          isDense: true,
-          contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-        ),
-        items: const [
-          DropdownMenuItem(
-            value: TrainingSetType.warmUp,
-            child: Text('WARM-UP'),
+  Widget _setTypeField(
+    BuildContext context,
+  ) => DropdownButtonFormField<TrainingSetType>(
+    key: Key('v2-set-$index-type'),
+    initialValue: set.setType,
+    isExpanded: true,
+    style: Theme.of(context).textTheme.bodyLarge,
+    decoration: TrainingEntryBoardScope.active(context)
+        ? const InputDecoration(labelText: 'SET TYPE')
+        : const InputDecoration(
+            labelText: 'SET TYPE',
+            isDense: true,
+            contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
           ),
-          DropdownMenuItem(value: TrainingSetType.main, child: Text('MAIN')),
-        ],
-        onChanged: (value) {
-          if (value == null || value == set.setType) return;
-          GlobalTouchRipple.previewFeedback(TouchFeedbackSound.cursor);
-          set.setType = value;
-          onChanged();
-        },
-      ).inputFeedback();
+    items: const [
+      DropdownMenuItem(value: TrainingSetType.warmUp, child: Text('WARM-UP')),
+      DropdownMenuItem(value: TrainingSetType.main, child: Text('MAIN')),
+    ],
+    onChanged: (value) {
+      if (value == null || value == set.setType) return;
+      GlobalTouchRipple.previewFeedback(TouchFeedbackSound.cursor);
+      set.setType = value;
+      onChanged();
+    },
+  ).inputFeedback();
 
   Widget _copyWeightSlot() => SizedBox(
     width: _headerActionSlotWidth,

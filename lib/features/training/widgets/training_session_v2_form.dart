@@ -12,6 +12,7 @@ import '../../../core/widgets/operation_flip_tile.dart';
 import '../../../core/widgets/section_header.dart';
 import '../models/training_v2_form_controller.dart';
 import '../../themes/base_camp/widgets/base_camp_operation_panel.dart';
+import 'training_plan_chalkboard.dart';
 
 class TrainingSessionV2Form extends StatelessWidget {
   final TrainingV2FormController controller;
@@ -51,16 +52,23 @@ class TrainingSessionV2Form extends StatelessWidget {
       isPaused: controller.isPaused,
       isEditing: !active,
     );
-    return OperationCard(
+    final board = TrainingEntryBoardScope.active(context);
+    return TrainingEntryBoard(
       key: const ValueKey('training-session-card'),
+      title: 'SESSION',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              const Expanded(
-                child: SectionHeader(icon: Icons.event_note, title: 'SESSION'),
-              ),
+              if (!board)
+                const Expanded(
+                  child: SectionHeader(
+                    icon: Icons.event_note,
+                    title: 'SESSION',
+                  ),
+                ),
+              if (board) const Spacer(),
               if (state == TrainingPresentationState.active ||
                   state == TrainingPresentationState.paused)
                 Container(
@@ -373,6 +381,22 @@ class _TimeField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (TrainingEntryBoardScope.active(context)) {
+      return Wrap(
+        spacing: AppSpacing.sm,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(label),
+          Text(value, style: TextStyle(color: Theme.of(context).primaryColor)),
+          if (onEdit != null)
+            TextButton.icon(
+              onPressed: onEdit,
+              icon: const Icon(Icons.edit_outlined),
+              label: const Text('EDIT'),
+            ).inputFeedback(),
+        ],
+      );
+    }
     return Row(
       children: [
         Expanded(child: Text(label)),

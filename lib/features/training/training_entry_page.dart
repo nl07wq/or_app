@@ -561,16 +561,16 @@ class _TrainingEntryPageState extends State<TrainingEntryPage> {
       if (baseCamp) {
         return Theme(
           data: Theme.of(context).copyWith(
-            scaffoldBackgroundColor: trainingIndustrialBackground,
+            scaffoldBackgroundColor: TrainingPlanChalkboard.background,
             colorScheme: Theme.of(context).colorScheme.copyWith(
-              primary: trainingAmber,
-              surface: trainingIndustrialHousing,
-              onSurface: trainingIndustrialText,
-              outline: trainingIndustrialBorder,
+              primary: const Color(0xffc4d4ab),
+              surface: TrainingPlanChalkboard.surface,
+              onSurface: TrainingPlanChalkboard.chalk,
+              outline: const Color(0xff83967a),
             ),
             textTheme: Theme.of(context).textTheme.apply(
-              bodyColor: trainingIndustrialText,
-              displayColor: trainingIndustrialText,
+              bodyColor: TrainingPlanChalkboard.chalk,
+              displayColor: TrainingPlanChalkboard.chalk,
             ),
           ),
           child: child,
@@ -681,158 +681,189 @@ class _TrainingEntryPageState extends State<TrainingEntryPage> {
             ),
           ],
         ),
-        body: SingleChildScrollView(
-          padding: AppSpacing.cardPadding,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 900),
-              child: Theme(
-                key: ValueKey(switch (presentationState) {
-                  TrainingPresentationState.active => 'training-green-base',
-                  TrainingPresentationState.paused => 'training-amber-base',
-                  _ => 'training-blue-base',
-                }),
-                data: _trainingEntryTheme(context, state: presentationState),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (_form.hasPlan) ...[
-                      Theme(
-                        data: Theme.of(context),
-                        child: TrainingPlanChalkboard(
-                          title: 'PLAN READY',
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              if (_form.planSourceOperationDate != null) ...[
-                                AppSpacing.gapSM,
-                                Text(
-                                  'REFERENCE  ${_form.planSourceOperationDate}',
-                                  key: const ValueKey(
-                                    'active-training-plan-reference',
-                                  ),
-                                  style: Theme.of(context).textTheme.labelLarge,
-                                ),
-                              ],
-                              if (_form.planNote != null) ...[
-                                AppSpacing.gapSM,
-                                Text(_form.planNote!),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ),
-                      AppSpacing.gapMD,
-                    ],
-                    TrainingSessionV2Form(
-                      controller: _form,
-                      active: active,
-                      onChanged: _handleEntryChanged,
-                      onStartTraining: _startTraining,
-                      onEndTraining: _endTraining,
-                      onUndoEnd: _undoEnd,
-                      onEditStartTime: _editStartTime,
-                      onEditEndTime: _editEndTime,
-                    ),
-                    AppSpacing.gapMD,
-                    const SectionHeader(
-                      icon: Icons.fitness_center,
-                      title: 'EXERCISE',
-                    ),
-                    AppSpacing.gapMD,
-                    ReorderableListView.builder(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      buildDefaultDragHandles: false,
-                      itemCount: _form.exercises.length,
-                      onReorderItem: (oldIndex, newIndex) {
-                        final exercise = _form.exercises.removeAt(oldIndex);
-                        _form.exercises.insert(newIndex, exercise);
-                        _handleEntryChanged();
-                      },
-                      itemBuilder: (context, index) {
-                        final exercise = _form.exercises[index];
-                        return Padding(
-                          key: ValueKey(
-                            'training-exercise-${exercise.instanceId}',
-                          ),
-                          padding: const EdgeInsets.only(bottom: AppSpacing.md),
-                          child: TrainingExerciseV2Editor(
-                            index: index,
-                            controller: exercise,
-                            preferredRecords: _preferredRecords,
-                            masterIdentity: _masterIdentity,
-                            targetRecord: widget.existingRecord,
-                            sessionDate: _form.date,
-                            expanded: identical(_expandedItem, exercise),
-                            onToggle: () => _toggle(exercise),
-                            onDelete: () => _confirmDeleteExercise(exercise),
-                            onChanged: _handleEntryChanged,
-                            onAttachmentRequested: () {
-                              if (_form.attachDetachedPlanForNewExercise(
-                                exercise,
-                              )) {
-                                _handleEntryChanged();
-                              }
-                            },
-                            reorderHandle: ReorderableDelayedDragStartListener(
-                              index: index,
-                              child: const Padding(
-                                padding: EdgeInsets.all(8),
-                                child: Icon(Icons.drag_handle),
+        body: ColoredBox(
+          color: baseCamp
+              ? TrainingPlanChalkboard.background
+              : Colors.transparent,
+          child: SingleChildScrollView(
+            padding: AppSpacing.cardPadding,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 900),
+                child: Theme(
+                  key: ValueKey(switch (presentationState) {
+                    TrainingPresentationState.active => 'training-green-base',
+                    TrainingPresentationState.paused => 'training-amber-base',
+                    _ => 'training-blue-base',
+                  }),
+                  data: baseCamp
+                      ? trainingEntryBoardTheme(Theme.of(context))
+                      : _trainingEntryTheme(context, state: presentationState),
+                  child: TrainingEntryBoardScope(
+                    enabled: baseCamp,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (_form.hasPlan) ...[
+                          Theme(
+                            data: Theme.of(context),
+                            child: TrainingPlanChalkboard(
+                              title: 'PLAN READY',
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  if (_form.planSourceOperationDate !=
+                                      null) ...[
+                                    AppSpacing.gapSM,
+                                    Text(
+                                      'REFERENCE  ${_form.planSourceOperationDate}',
+                                      key: const ValueKey(
+                                        'active-training-plan-reference',
+                                      ),
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.labelLarge,
+                                    ),
+                                  ],
+                                  if (_form.planNote != null) ...[
+                                    AppSpacing.gapSM,
+                                    Text(_form.planNote!),
+                                  ],
+                                ],
                               ),
                             ),
                           ),
-                        );
-                      },
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: () {
-                        _expandedItem = _form.addExercise();
-                        _handleEntryChanged();
-                      },
-                      icon: const Icon(Icons.add),
-                      label: const Text('ADD EXERCISE'),
-                    ).actionableFeedback(),
-                    AppSpacing.gapMD,
-                    const SectionHeader(
-                      icon: Icons.directions_run,
-                      title: 'CARDIO',
-                    ),
-                    AppSpacing.gapMD,
-                    for (final (index, cardio) in _form.cardioEntries.indexed)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: AppSpacing.md),
-                        child: TrainingCardioV2Editor(
-                          index: index,
-                          controller: cardio,
-                          expanded: identical(_expandedItem, cardio),
-                          calorieResult: _cardioPreview(cardio),
-                          onToggle: () => _toggle(cardio),
-                          onDelete: () => _confirmDeleteCardio(cardio),
+                          AppSpacing.gapMD,
+                        ],
+                        TrainingSessionV2Form(
+                          controller: _form,
+                          active: active,
                           onChanged: _handleEntryChanged,
+                          onStartTraining: _startTraining,
+                          onEndTraining: _endTraining,
+                          onUndoEnd: _undoEnd,
+                          onEditStartTime: _editStartTime,
+                          onEditEndTime: _editEndTime,
                         ),
-                      ),
-                    OutlinedButton.icon(
-                      onPressed: () {
-                        _form.addCardio();
-                        _expandedItem = _form.cardioEntries.last;
-                        _handleEntryChanged();
-                      },
-                      icon: const Icon(Icons.add),
-                      label: const Text('ADD CARDIO'),
-                    ).actionableFeedback(),
-                    AppSpacing.gapMD,
-                    SizedBox(
-                      height: 48,
-                      child: OperationButton(
-                        icon: Icons.save,
-                        text: _isEditing ? 'UPDATE TRAINING' : 'SAVE TRAINING',
-                        deferFeedback: true,
-                        onPressed: _isSaving ? null : _save,
-                      ),
+                        AppSpacing.gapMD,
+                        if (baseCamp)
+                          Text(
+                            'EXERCISE',
+                            style: TrainingPlanChalkboard.heading,
+                          )
+                        else
+                          const SectionHeader(
+                            icon: Icons.fitness_center,
+                            title: 'EXERCISE',
+                          ),
+                        AppSpacing.gapMD,
+                        ReorderableListView.builder(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          buildDefaultDragHandles: false,
+                          itemCount: _form.exercises.length,
+                          onReorderItem: (oldIndex, newIndex) {
+                            final exercise = _form.exercises.removeAt(oldIndex);
+                            _form.exercises.insert(newIndex, exercise);
+                            _handleEntryChanged();
+                          },
+                          itemBuilder: (context, index) {
+                            final exercise = _form.exercises[index];
+                            return Padding(
+                              key: ValueKey(
+                                'training-exercise-${exercise.instanceId}',
+                              ),
+                              padding: const EdgeInsets.only(
+                                bottom: AppSpacing.md,
+                              ),
+                              child: TrainingExerciseV2Editor(
+                                index: index,
+                                controller: exercise,
+                                preferredRecords: _preferredRecords,
+                                masterIdentity: _masterIdentity,
+                                targetRecord: widget.existingRecord,
+                                sessionDate: _form.date,
+                                expanded: identical(_expandedItem, exercise),
+                                onToggle: () => _toggle(exercise),
+                                onDelete: () =>
+                                    _confirmDeleteExercise(exercise),
+                                onChanged: _handleEntryChanged,
+                                onAttachmentRequested: () {
+                                  if (_form.attachDetachedPlanForNewExercise(
+                                    exercise,
+                                  )) {
+                                    _handleEntryChanged();
+                                  }
+                                },
+                                reorderHandle:
+                                    ReorderableDelayedDragStartListener(
+                                      index: index,
+                                      child: const Padding(
+                                        padding: EdgeInsets.all(8),
+                                        child: Icon(Icons.drag_handle),
+                                      ),
+                                    ),
+                              ),
+                            );
+                          },
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            _expandedItem = _form.addExercise();
+                            _handleEntryChanged();
+                          },
+                          icon: const Icon(Icons.add),
+                          label: const Text('ADD EXERCISE'),
+                        ).actionableFeedback(),
+                        AppSpacing.gapMD,
+                        if (baseCamp)
+                          Text('CARDIO', style: TrainingPlanChalkboard.heading)
+                        else
+                          const SectionHeader(
+                            icon: Icons.directions_run,
+                            title: 'CARDIO',
+                          ),
+                        AppSpacing.gapMD,
+                        for (final (index, cardio)
+                            in _form.cardioEntries.indexed)
+                          Padding(
+                            padding: const EdgeInsets.only(
+                              bottom: AppSpacing.md,
+                            ),
+                            child: TrainingCardioV2Editor(
+                              index: index,
+                              controller: cardio,
+                              expanded: identical(_expandedItem, cardio),
+                              calorieResult: _cardioPreview(cardio),
+                              onToggle: () => _toggle(cardio),
+                              onDelete: () => _confirmDeleteCardio(cardio),
+                              onChanged: _handleEntryChanged,
+                            ),
+                          ),
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            _form.addCardio();
+                            _expandedItem = _form.cardioEntries.last;
+                            _handleEntryChanged();
+                          },
+                          icon: const Icon(Icons.add),
+                          label: const Text('ADD CARDIO'),
+                        ).actionableFeedback(),
+                        AppSpacing.gapMD,
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 48),
+                          child: OperationButton(
+                            icon: Icons.save,
+                            text: _isEditing
+                                ? 'UPDATE TRAINING'
+                                : 'SAVE TRAINING',
+                            deferFeedback: true,
+                            onPressed: _isSaving ? null : _save,
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),

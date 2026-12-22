@@ -192,16 +192,20 @@ class _TrainingPlanImportPageState extends State<TrainingPlanImportPage> {
       initialValue: items.contains(value) ? value : null,
       isExpanded: true,
       itemHeight: null,
+      style: const TextStyle(
+        fontFamily: 'MPlus1Code',
+        fontSize: 14,
+        height: 1.5,
+        color: TrainingPlanChalkboard.chalk,
+      ),
       decoration: InputDecoration(
         labelText: label,
+        isDense: false,
+        contentPadding: const EdgeInsets.fromLTRB(12, 18, 12, 14),
+        floatingLabelBehavior: FloatingLabelBehavior.always,
         labelStyle: const TextStyle(color: TrainingPlanChalkboard.chalk),
         floatingLabelStyle: const TextStyle(
           color: TrainingPlanChalkboard.chalk,
-        ),
-        prefixIcon: const Icon(
-          Icons.horizontal_rule,
-          size: 16,
-          color: Color(0xffb9c9a3),
         ),
         enabledBorder: const UnderlineInputBorder(
           borderSide: BorderSide(color: Color(0xff788971)),
@@ -214,13 +218,17 @@ class _TrainingPlanImportPageState extends State<TrainingPlanImportPage> {
         ),
       ),
       dropdownColor: TrainingPlanChalkboard.surface,
+      selectedItemBuilder: (context) => [
+        for (final item in items)
+          Text(text(item), maxLines: 1, overflow: TextOverflow.ellipsis),
+      ],
       items: [
         for (final item in items)
           DropdownMenuItem(
             value: item,
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Text(text(item)),
+              child: Text(text(item), softWrap: true),
             ),
           ),
       ],
