@@ -13,6 +13,7 @@ import 'package:or_app/core/state/app_initialization_state.dart';
 import 'package:or_app/features/activity/activity_entry_page.dart';
 import 'package:or_app/features/activity/activity_history_page.dart';
 import 'package:or_app/features/activity/activity_page.dart';
+import 'package:or_app/features/activity/widgets/activity_clipboard.dart';
 import 'package:or_app/features/repositories/app_repository_container.dart';
 import 'package:or_app/features/themes/base_camp/base_camp_presentation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -46,6 +47,31 @@ void main() {
   tearDown(() {
     AppClock.resetForTesting();
     AppRepositoryRegistry.resetForTesting();
+  });
+
+  testWidgets('Registered Activity disables only the entry note', (
+    tester,
+  ) async {
+    await AppRepositoryRegistry.container.activity.save(
+      ActivityData(date: date, measuredSteps: 5000, carryOver: 0),
+    );
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: BaseCampScreenEntry(
+          screen: BaseCampScreen.activity,
+          child: ActivityPage(),
+        ),
+      ),
+    );
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    final notes = tester.widgetList<ActivityPaperNote>(
+      find.byType(ActivityPaperNote),
+    );
+    expect(notes.first.onPressed, isNull);
+    expect(notes.skip(1).every((note) => note.onPressed != null), isTrue);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('Base Camp clipboard actions navigate and respect availability', (
@@ -184,6 +210,22 @@ void main() {
             expect(find.text('ACTIVITY ENTRY'), findsOneWidget);
             expect(find.text('ACTIVITY RECORD'), findsOneWidget);
             expect(find.text('DATA CENTER'), findsOneWidget);
+            for (final label in [
+              '01 / INPUT',
+              '歩数・排便を記入',
+              '02 / ARCHIVE',
+              '保存済みの記録を確認・編集',
+              'EXTERNAL / 03',
+            ]) {
+              expect(find.text(label), findsOneWidget);
+            }
+            expect(find.byType(ActivityNoteArrow), findsNWidgets(3));
+            expect(
+              tester
+                  .widgetList<ActivityNoteArrow>(find.byType(ActivityNoteArrow))
+                  .where((arrow) => arrow.external),
+              hasLength(1),
+            );
           }
         }
       });

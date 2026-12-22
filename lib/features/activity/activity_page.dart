@@ -427,6 +427,8 @@ class _ActivityPageState extends State<ActivityPage> {
                       builder: (context, snapshot) => ActivityPaperNote(
                         key: const ValueKey('activity-entry-button'),
                         label: 'ACTIVITY ENTRY',
+                        caption: '01 / INPUT',
+                        description: '歩数・排便を記入',
                         color: const Color(0xffaebd91),
                         onPressed:
                             !appInitializationController.value.isReadOnly &&
@@ -441,6 +443,8 @@ class _ActivityPageState extends State<ActivityPage> {
                     const SizedBox(height: 10),
                     ActivityPaperNote(
                       label: 'ACTIVITY RECORD',
+                      caption: '02 / ARCHIVE',
+                      description: '保存済みの記録を確認・編集',
                       color: const Color(0xffe3d5aa),
                       onPressed: () async {
                         await Navigator.push<void>(
@@ -459,6 +463,8 @@ class _ActivityPageState extends State<ActivityPage> {
                       alignment: Alignment.centerRight,
                       child: ActivityPaperNote(
                         label: 'DATA CENTER',
+                        caption: 'EXTERNAL / 03',
+                        external: true,
                         color: const Color(0xffb9c5b5),
                         onPressed: () => Navigator.pushNamed(
                           context,
