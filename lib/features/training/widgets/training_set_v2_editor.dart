@@ -109,6 +109,7 @@ class _SetEditor extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            const SizedBox(height: 12),
             LayoutBuilder(
               builder: (context, constraints) {
                 if (previous != null &&
@@ -195,26 +196,21 @@ class _SetEditor extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(child: _rpeField(context)),
+                Expanded(child: _rpeField(context, compact: true)),
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _numberField(
-                        key: Key('v2-set-$index-rest'),
-                        controller: set.rest,
-                        label: 'REST',
-                        suffix: 'sec',
-                        compact: true,
-                      ),
-                      AppSpacing.gapXS,
-                      _restButtons(context, compact: true),
-                    ],
+                  child: _numberField(
+                    key: Key('v2-set-$index-rest'),
+                    controller: set.rest,
+                    label: 'REST',
+                    suffix: 'sec',
+                    compact: true,
                   ),
                 ),
               ],
             ),
+            AppSpacing.gapXS,
+            _restButtons(context, compact: true),
           ],
         ),
       );
@@ -409,8 +405,12 @@ class _SetEditor extends StatelessWidget {
     ).inputFeedback();
     return compact
         ? Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [Text(label), const SizedBox(height: 4), field],
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(label),
+              const SizedBox(height: 4),
+              _compactFieldHeight(field),
+            ],
           )
         : field;
   }
@@ -437,35 +437,63 @@ class _SetEditor extends StatelessWidget {
     },
   );
 
-  Widget _rpeField(BuildContext context) => DropdownButtonFormField<int?>(
-    key: Key('v2-set-$index-rpe'),
-    initialValue: set.rpe,
-    isExpanded: true,
-    style: Theme.of(context).textTheme.bodyLarge,
-    decoration: const InputDecoration(labelText: 'RPE'),
-    items: [
-      const DropdownMenuItem(value: null, child: Text('NO DATA')),
-      for (var value = 1; value <= 10; value++)
-        DropdownMenuItem(value: value, child: Text('$value')),
-    ],
-    selectedItemBuilder: (context) => [
-      const Text('NO DATA', overflow: TextOverflow.ellipsis),
-      for (var value = 1; value <= 10; value++) Text('$value'),
-    ],
-    onChanged: (value) {
-      if (value == set.rpe) return;
-      GlobalTouchRipple.previewFeedback(TouchFeedbackSound.cursor);
-      set.rpe = value;
-      onChanged();
-    },
-  ).inputFeedback();
+  Widget _rpeField(BuildContext context, {bool compact = false}) {
+    final field = DropdownButtonFormField<int?>(
+      key: Key('v2-set-$index-rpe'),
+      initialValue: set.rpe,
+      isExpanded: true,
+      style: Theme.of(context).textTheme.bodyLarge,
+      decoration: compact
+          ? const InputDecoration(
+              contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 12),
+            )
+          : const InputDecoration(labelText: 'RPE'),
+      items: [
+        const DropdownMenuItem(value: null, child: Text('NO DATA')),
+        for (var value = 1; value <= 10; value++)
+          DropdownMenuItem(value: value, child: Text('$value')),
+      ],
+      selectedItemBuilder: (context) => [
+        const Text('NO DATA', overflow: TextOverflow.ellipsis),
+        for (var value = 1; value <= 10; value++) Text('$value'),
+      ],
+      onChanged: (value) {
+        if (value == set.rpe) return;
+        GlobalTouchRipple.previewFeedback(TouchFeedbackSound.cursor);
+        set.rpe = value;
+        onChanged();
+      },
+    ).inputFeedback();
+    return compact
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('RPE'),
+              const SizedBox(height: 4),
+              _compactFieldHeight(field),
+            ],
+          )
+        : field;
+  }
+
+  Widget _compactFieldHeight(Widget field) => Builder(
+    builder: (context) => SizedBox(
+      height: MediaQuery.textScalerOf(context).scale(24) + 32,
+      child: field,
+    ),
+  );
 
   Widget _restButtons(BuildContext context, {bool compact = false}) {
     Widget button(int seconds) => OutlinedButton(
-      style: _controlButtonStyle(
-        context,
-        selected: set.rest.text.trim() == '$seconds',
-      ),
+      style:
+          _controlButtonStyle(
+            context,
+            selected: set.rest.text.trim() == '$seconds',
+          ).copyWith(
+            minimumSize: compact
+                ? const WidgetStatePropertyAll(Size(0, 44))
+                : null,
+          ),
       onPressed: () {
         if (set.rest.text.trim() == '$seconds') return;
         GlobalTouchRipple.previewFeedback(TouchFeedbackSound.cursor);
@@ -476,33 +504,13 @@ class _SetEditor extends StatelessWidget {
           ? FittedBox(fit: BoxFit.scaleDown, child: Text('$seconds'))
           : Text('$seconds'),
     ).actionableFeedback(role: ActionableFeedbackRole.silent);
-    if (compact) {
-      return Column(
-        children: [
-          for (final row in const [
-            [30, 45, 60],
-            [90, 120],
-          ]) ...[
-            if (row.first == 90) AppSpacing.gapXS,
-            Row(
-              children: [
-                for (final seconds in row) ...[
-                  if (seconds != row.first) const SizedBox(width: 2),
-                  Expanded(child: button(seconds)),
-                ],
-              ],
-            ),
-          ],
-        ],
-      );
-    }
     return Row(
       children: [
         for (final seconds in const [30, 45, 60, 90, 120])
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.xs / 2,
+              padding: EdgeInsets.symmetric(
+                horizontal: compact ? 1 : AppSpacing.xs / 2,
               ),
               child: button(seconds),
             ),

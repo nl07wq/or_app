@@ -1118,7 +1118,11 @@ class _TrainingAppBarStateBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final active = state == TrainingPresentationState.active;
-    final color = active ? AppColors.success : AppColors.warning;
+    final color = BaseCampPresentation.isActive(context)
+        ? trainingSessionStateColor(state)
+        : active
+        ? AppColors.success
+        : AppColors.warning;
     final label = active ? 'ACTIVE' : 'PAUSED';
     final baseCamp = BaseCampPresentation.isActive(context);
     return Semantics(
@@ -1131,26 +1135,18 @@ class _TrainingAppBarStateBadge extends StatelessWidget {
           color: baseCamp
               ? Theme.of(context).colorScheme.surfaceContainer
               : color.withValues(alpha: .12),
-          border: Border.all(
-            color: baseCamp ? Theme.of(context).colorScheme.outline : color,
-          ),
+          border: Border.all(color: color),
           borderRadius: BorderRadius.circular(baseCamp ? 4 : 999),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              Icons.circle,
-              size: 7,
-              color: baseCamp ? Theme.of(context).colorScheme.onSurface : color,
-            ),
+            Icon(Icons.circle, size: 7, color: color),
             const SizedBox(width: 4),
             Text(
               label,
               style: TextStyle(
-                color: baseCamp
-                    ? Theme.of(context).colorScheme.onSurface
-                    : color,
+                color: color,
                 fontWeight: FontWeight.w800,
                 fontSize: 11,
               ),

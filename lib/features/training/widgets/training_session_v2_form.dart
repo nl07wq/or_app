@@ -14,6 +14,13 @@ import '../models/training_v2_form_controller.dart';
 import '../../themes/base_camp/widgets/base_camp_operation_panel.dart';
 import 'training_plan_chalkboard.dart';
 
+Color trainingSessionStateColor(TrainingPresentationState state) =>
+    switch (state) {
+      TrainingPresentationState.active => const Color(0xff79d0a1),
+      TrainingPresentationState.paused => const Color(0xffefc276),
+      _ => const Color(0xffb0b8aa),
+    };
+
 class TrainingSessionV2Form extends StatelessWidget {
   final TrainingV2FormController controller;
   final bool active;
@@ -79,7 +86,9 @@ class TrainingSessionV2Form extends StatelessWidget {
                   ),
                   decoration: BoxDecoration(
                     border: Border.all(
-                      color: classicTerminal
+                      color: board
+                          ? trainingSessionStateColor(state)
+                          : classicTerminal
                           ? colorScheme.outline
                           : state == TrainingPresentationState.active
                           ? AppColors.success
@@ -88,25 +97,45 @@ class TrainingSessionV2Form extends StatelessWidget {
                     borderRadius: BorderRadius.circular(
                       classicTerminal ? 4 : 999,
                     ),
-                    color: classicTerminal
+                    color: board
+                        ? trainingSessionStateColor(
+                            state,
+                          ).withValues(alpha: .12)
+                        : classicTerminal
                         ? colorScheme.surfaceContainerHighest
                         : (state == TrainingPresentationState.active
                                   ? AppColors.success
                                   : AppColors.warning)
                               .withValues(alpha: 0.12),
                   ),
-                  child: Text(
-                    state == TrainingPresentationState.active
-                        ? 'ACTIVE'
-                        : 'PAUSED',
-                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                      color: classicTerminal
-                          ? colorScheme.onSurface
-                          : state == TrainingPresentationState.active
-                          ? AppColors.success
-                          : AppColors.warning,
-                      fontWeight: FontWeight.w800,
-                    ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (board) ...[
+                        Icon(
+                          Icons.circle,
+                          size: 7,
+                          color: trainingSessionStateColor(state),
+                        ),
+                        const SizedBox(width: 5),
+                      ],
+                      Text(
+                        state == TrainingPresentationState.active
+                            ? 'ACTIVE'
+                            : 'PAUSED',
+                        style: Theme.of(context).textTheme.labelMedium
+                            ?.copyWith(
+                              color: board
+                                  ? trainingSessionStateColor(state)
+                                  : classicTerminal
+                                  ? colorScheme.onSurface
+                                  : state == TrainingPresentationState.active
+                                  ? AppColors.success
+                                  : AppColors.warning,
+                              fontWeight: FontWeight.w800,
+                            ),
+                      ),
+                    ],
                   ),
                 ),
             ],
@@ -346,6 +375,7 @@ class _TrainingTimeActionsState extends State<_TrainingTimeActions> {
   }
 
   Widget _startButton() => OutlinedButton.icon(
+    style: _stateButtonStyle(TrainingPresentationState.active),
     onPressed: () async {
       final action = widget.onStartTraining;
       if (action != null) {
@@ -360,6 +390,7 @@ class _TrainingTimeActionsState extends State<_TrainingTimeActions> {
   ).actionableFeedback();
 
   Widget _pauseButton() => OutlinedButton.icon(
+    style: _stateButtonStyle(TrainingPresentationState.active),
     onPressed: () async {
       final action = widget.onEndTraining;
       if (action != null) {
@@ -374,6 +405,7 @@ class _TrainingTimeActionsState extends State<_TrainingTimeActions> {
   ).actionableFeedback();
 
   Widget _resumeButton() => OutlinedButton.icon(
+    style: _stateButtonStyle(TrainingPresentationState.paused),
     onPressed: () async {
       final action = widget.onUndoEnd;
       if (action != null) {
@@ -386,6 +418,15 @@ class _TrainingTimeActionsState extends State<_TrainingTimeActions> {
     icon: const Icon(Icons.undo),
     label: const Text('RESUME TRAINING'),
   ).actionableFeedback();
+
+  ButtonStyle? _stateButtonStyle(TrainingPresentationState state) {
+    if (!TrainingEntryBoardScope.active(context)) return null;
+    final color = trainingSessionStateColor(state);
+    return OutlinedButton.styleFrom(
+      foregroundColor: color,
+      side: BorderSide(color: color),
+    );
+  }
 
   Future<void> _editStart(BuildContext context, String source) async {
     final selected = await showTimePicker(
@@ -555,14 +596,14 @@ class _SessionLedPainter extends CustomPainter {
     );
     canvas.restore();
 
-    void caption(String text, double x, double y, bool right) {
+    void caption(String text, double x, double y, bool right, Color color) {
       final painter = TextPainter(
         text: TextSpan(
           text: text,
-          style: const TextStyle(
+          style: TextStyle(
             fontFamily: 'IBMPlexMono',
             fontSize: 9,
-            color: Color(0xffb0b8aa),
+            color: color,
             letterSpacing: 0.8,
           ),
         ),
@@ -572,8 +613,18 @@ class _SessionLedPainter extends CustomPainter {
       painter.paint(canvas, Offset(right ? x - painter.width : x, y));
     }
 
-    caption(label, 28, 24, false);
-    caption(status, 282, 24, true);
+    caption(label, 28, 24, false, const Color(0xffb0b8aa));
+    caption(
+      status,
+      282,
+      24,
+      true,
+      status == 'ACTIVE'
+          ? const Color(0xff79d0a1)
+          : status == 'PAUSED'
+          ? const Color(0xffefc276)
+          : const Color(0xffb0b8aa),
+    );
 
     final chars = value.split('');
     const digitWidth = 32.0, colonWidth = 10.0, gap = 4.0;
@@ -644,8 +695,14 @@ class _SessionLedPainter extends CustomPainter {
       canvas.drawPath(
         path,
         Paint()
-          ..color = const Color(0x99ff2929)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
+          ..color = const Color(0x48ff2929)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7),
+      );
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = const Color(0xccff302b)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.5),
       );
     }
     canvas.drawPath(path, Paint()..color = on ? _red : _off);
