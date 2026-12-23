@@ -214,7 +214,9 @@ class _TrainingTimeActionsState extends State<_TrainingTimeActions> {
   @override
   void didUpdateWidget(covariant _TrainingTimeActions oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _currentTime = widget.now();
+    if (!widget.controller.isPaused || _timer != null) {
+      _currentTime = widget.now();
+    }
     _syncTimer();
   }
 
@@ -244,6 +246,62 @@ class _TrainingTimeActionsState extends State<_TrainingTimeActions> {
   Widget build(BuildContext context) {
     final start = widget.controller.startTime;
     final end = widget.controller.endTime;
+    final board = TrainingEntryBoardScope.active(context);
+    if (board) {
+      final elapsed = start == null
+          ? '00:00:00'
+          : end != null
+          ? _duration(start, end)
+          : _elapsed(start, _currentTime);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TrainingSessionLedTimer(
+            label: end == null ? 'ELAPSED' : 'DURATION',
+            value: elapsed,
+            status: start == null
+                ? 'READY'
+                : end != null
+                ? 'ENDED'
+                : widget.controller.isPaused
+                ? 'PAUSED'
+                : 'ACTIVE',
+          ),
+          AppSpacing.gapSM,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _TimeField(
+                  label: 'START',
+                  value: start == null ? '—' : _displayTime(start),
+                  onEdit: start == null
+                      ? null
+                      : () => _editStart(context, start),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: _TimeField(
+                  label: 'END',
+                  value: end == null
+                      ? '—'
+                      : _displayTime(end, startTime: start),
+                  onEdit: end == null ? null : () => _editEnd(context, end),
+                ),
+              ),
+            ],
+          ),
+          AppSpacing.gapSM,
+          if (start == null)
+            _startButton()
+          else if (end == null && !widget.controller.isPaused)
+            _pauseButton()
+          else if (end == null && widget.controller.isPaused)
+            _resumeButton(),
+        ],
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -253,21 +311,14 @@ class _TrainingTimeActionsState extends State<_TrainingTimeActions> {
           onEdit: start == null ? null : () => _editStart(context, start),
         ),
         AppSpacing.gapSM,
-        OutlinedButton.icon(
-          onPressed: start == null
-              ? () async {
-                  final action = widget.onStartTraining;
-                  if (action != null) {
-                    await action();
-                  } else {
-                    widget.controller.startTraining(widget.now());
-                    widget.onChanged();
-                  }
-                }
-              : null,
-          icon: const Icon(Icons.play_arrow),
-          label: const Text('START TRAINING'),
-        ).actionableFeedback(),
+        if (start == null)
+          _startButton()
+        else
+          OutlinedButton.icon(
+            onPressed: null,
+            icon: const Icon(Icons.play_arrow),
+            label: const Text('START TRAINING'),
+          ).actionableFeedback(),
         AppSpacing.gapSM,
         _TimeField(
           label: 'END TIME',
@@ -283,40 +334,58 @@ class _TrainingTimeActionsState extends State<_TrainingTimeActions> {
             value: _elapsed(start, _currentTime),
           ),
           AppSpacing.gapSM,
-          OutlinedButton.icon(
-            onPressed: () async {
-              final action = widget.onEndTraining;
-              if (action != null) {
-                await action();
-              } else {
-                widget.controller.endTraining(widget.now());
-                widget.onChanged();
-              }
-            },
-            icon: const Icon(Icons.pause),
-            label: const Text('PAUSE TRAINING'),
-          ).actionableFeedback(),
+          _pauseButton(),
         ] else if (start != null &&
             end == null &&
             widget.controller.isPaused) ...[
           AppSpacing.gapSM,
-          OutlinedButton.icon(
-            onPressed: () async {
-              final action = widget.onUndoEnd;
-              if (action != null) {
-                await action();
-              } else {
-                widget.controller.undoEnd();
-                widget.onChanged();
-              }
-            },
-            icon: const Icon(Icons.undo),
-            label: const Text('RESUME TRAINING'),
-          ).actionableFeedback(),
+          _resumeButton(),
         ],
       ],
     );
   }
+
+  Widget _startButton() => OutlinedButton.icon(
+    onPressed: () async {
+      final action = widget.onStartTraining;
+      if (action != null) {
+        await action();
+      } else {
+        widget.controller.startTraining(widget.now());
+        widget.onChanged();
+      }
+    },
+    icon: const Icon(Icons.play_arrow),
+    label: const Text('START TRAINING'),
+  ).actionableFeedback();
+
+  Widget _pauseButton() => OutlinedButton.icon(
+    onPressed: () async {
+      final action = widget.onEndTraining;
+      if (action != null) {
+        await action();
+      } else {
+        widget.controller.endTraining(widget.now());
+        widget.onChanged();
+      }
+    },
+    icon: const Icon(Icons.pause),
+    label: const Text('PAUSE TRAINING'),
+  ).actionableFeedback();
+
+  Widget _resumeButton() => OutlinedButton.icon(
+    onPressed: () async {
+      final action = widget.onUndoEnd;
+      if (action != null) {
+        await action();
+      } else {
+        widget.controller.undoEnd();
+        widget.onChanged();
+      }
+    },
+    icon: const Icon(Icons.undo),
+    label: const Text('RESUME TRAINING'),
+  ).actionableFeedback();
 
   Future<void> _editStart(BuildContext context, String source) async {
     final selected = await showTimePicker(
@@ -368,6 +437,227 @@ class _TrainingTimeActionsState extends State<_TrainingTimeActions> {
   }
 }
 
+/// A self-contained wall instrument. All geometry, including the separators,
+/// scales together so the readout stays centered at every viewport width.
+class TrainingSessionLedTimer extends StatelessWidget {
+  const TrainingSessionLedTimer({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.status,
+  });
+
+  final String label;
+  final String value;
+  final String status;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: '${label == 'DURATION' ? '所要時間' : '経過時間'} $value',
+    child: ExcludeSemantics(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 310),
+          child: AspectRatio(
+            aspectRatio: 310 / 152,
+            child: RepaintBoundary(
+              child: CustomPaint(
+                painter: _SessionLedPainter(label, value, status),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _SessionLedPainter extends CustomPainter {
+  const _SessionLedPainter(this.label, this.value, this.status);
+
+  final String label;
+  final String value;
+  final String status;
+
+  static const _segments = <int>[
+    0x3f,
+    0x06,
+    0x5b,
+    0x4f,
+    0x66,
+    0x6d,
+    0x7d,
+    0x07,
+    0x7f,
+    0x6f,
+  ];
+  static const _off = Color(0xff290d10);
+  static const _red = Color(0xffff4545);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / 310, size.height / 152);
+    final paint = Paint();
+    RRect rounded(double x, double y, double w, double h, double r) =>
+        RRect.fromRectAndRadius(Rect.fromLTWH(x, y, w, h), Radius.circular(r));
+    void fill(RRect rect, Color color) {
+      paint
+        ..shader = null
+        ..color = color;
+      canvas.drawRRect(rect, paint);
+    }
+
+    void gradient(RRect rect, List<Color> colors) {
+      paint
+        ..color = Colors.white
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: colors,
+        ).createShader(rect.outerRect);
+      canvas.drawRRect(rect, paint);
+      paint.shader = null;
+    }
+
+    fill(rounded(2, 8, 306, 143, 11), const Color(0xff080b09));
+    for (final x in [25.0, 263.0]) {
+      fill(rounded(x, 1, 22, 13, 3), const Color(0xff202522));
+      fill(rounded(x + 3, 2, 16, 2, 1), const Color(0xff626760));
+    }
+    gradient(rounded(2, 5, 306, 140, 10), const [
+      Color(0xff535951),
+      Color(0xff252a26),
+      Color(0xff111512),
+      Color(0xff080b09),
+    ]);
+    fill(rounded(10, 7, 290, 1.5, 1), const Color(0xff747970));
+    fill(rounded(5, 20, 4, 111, 2), const Color(0xff333a33));
+    fill(rounded(301, 20, 4, 111, 2), const Color(0xff090c0a));
+    fill(rounded(10, 138, 290, 5, 2), const Color(0xff080b09));
+    fill(rounded(15, 137, 280, 1, 1), const Color(0xff41473f));
+    fill(rounded(15, 12, 280, 130, 7), const Color(0xff090c0a));
+    fill(rounded(17, 14, 276, 126, 5), const Color(0xff3b423b));
+    final window = rounded(18, 15, 274, 124, 5);
+    gradient(window, const [Color(0xff111714), Color(0xff050807)]);
+    canvas.save();
+    canvas.clipRRect(window);
+    paint
+      ..color = const Color(0x0cffffff)
+      ..shader = null;
+    canvas.drawPath(
+      Path()
+        ..moveTo(18, 15)
+        ..lineTo(150, 15)
+        ..lineTo(18, 49)
+        ..close(),
+      paint,
+    );
+    canvas.restore();
+
+    void caption(String text, double x, double y, bool right) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: text,
+          style: const TextStyle(
+            fontFamily: 'IBMPlexMono',
+            fontSize: 9,
+            color: Color(0xffb0b8aa),
+            letterSpacing: 0.8,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+        textScaler: TextScaler.noScaling,
+      )..layout();
+      painter.paint(canvas, Offset(right ? x - painter.width : x, y));
+    }
+
+    caption(label, 28, 24, false);
+    caption(status, 282, 24, true);
+
+    final chars = value.split('');
+    const digitWidth = 32.0, colonWidth = 10.0, gap = 4.0;
+    final width =
+        chars.fold<double>(
+          0,
+          (sum, char) => sum + (char == ':' ? colonWidth : digitWidth),
+        ) +
+        (chars.length - 1) * gap;
+    final scale = width > 240 ? 240 / width : 1.0;
+    canvas.save();
+    canvas.translate((310 - width * scale) / 2, 51);
+    canvas.scale(scale);
+    var x = 0.0;
+    for (final char in chars) {
+      canvas.save();
+      canvas.translate(x, 0);
+      if (char == ':') {
+        for (final y in [19.0, 39.0]) {
+          _light(
+            canvas,
+            Path()..addOval(Rect.fromCircle(center: Offset(5, y), radius: 2.8)),
+            true,
+          );
+        }
+        x += colonWidth + gap;
+      } else {
+        final digit = int.tryParse(char);
+        final mask = digit == null ? 0 : _segments[digit];
+        Path horizontal(double y) => Path()
+          ..moveTo(4, y)
+          ..lineTo(7, y - 3)
+          ..lineTo(25, y - 3)
+          ..lineTo(28, y)
+          ..lineTo(25, y + 3)
+          ..lineTo(7, y + 3)
+          ..close();
+        Path vertical(double vx, double y) => Path()
+          ..moveTo(vx, y)
+          ..lineTo(vx + 3, y + 3)
+          ..lineTo(vx + 3, y + 19)
+          ..lineTo(vx, y + 22)
+          ..lineTo(vx - 3, y + 19)
+          ..lineTo(vx - 3, y + 3)
+          ..close();
+        final paths = [
+          horizontal(3),
+          vertical(28, 6),
+          vertical(28, 30),
+          horizontal(55),
+          vertical(4, 30),
+          vertical(4, 6),
+          horizontal(29),
+        ];
+        for (var i = 0; i < paths.length; i++) {
+          _light(canvas, paths[i], (mask & (1 << i)) != 0);
+        }
+        x += digitWidth + gap;
+      }
+      canvas.restore();
+    }
+    canvas.restore();
+    canvas.restore();
+  }
+
+  void _light(Canvas canvas, Path path, bool on) {
+    if (on) {
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = const Color(0x99ff2929)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
+      );
+    }
+    canvas.drawPath(path, Paint()..color = on ? _red : _off);
+  }
+
+  @override
+  bool shouldRepaint(covariant _SessionLedPainter oldDelegate) =>
+      label != oldDelegate.label ||
+      value != oldDelegate.value ||
+      status != oldDelegate.status;
+}
+
 class _TimeField extends StatelessWidget {
   final String label;
   final String value;
@@ -382,12 +672,11 @@ class _TimeField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (TrainingEntryBoardScope.active(context)) {
-      return Wrap(
-        spacing: AppSpacing.sm,
-        crossAxisAlignment: WrapCrossAlignment.center,
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(label),
-          Text(value, style: TextStyle(color: Theme.of(context).primaryColor)),
+          Text(value, style: Theme.of(context).textTheme.titleMedium),
           if (onEdit != null)
             TextButton.icon(
               onPressed: onEdit,
