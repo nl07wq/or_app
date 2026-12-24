@@ -457,9 +457,10 @@ void main() {
 
     await tester.tap(find.byKey(const Key('v2-cardio-0-duration')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('cardio-duration-minutes')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('05').last);
+    await tester.drag(
+      find.byKey(const ValueKey('cardio-duration-minutes')),
+      const Offset(0, -220),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('APPLY'));
     await tester.pumpAndSettle();
@@ -487,9 +488,10 @@ void main() {
     await tester.tap(find.byKey(const Key('v2-cardio-0-duration')));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('cardio-duration-hours')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('12').last);
+    await tester.drag(
+      find.byKey(const ValueKey('cardio-duration-hours')),
+      const Offset(0, -528),
+    );
     await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('cardio-duration-hours-value-12')),
@@ -497,23 +499,20 @@ void main() {
     );
     expect(cardio.controller.duration.text, isEmpty);
 
-    await tester.tap(find.byKey(const ValueKey('cardio-duration-minutes')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('34').last);
+    await tester.drag(
+      find.byKey(const ValueKey('cardio-duration-minutes')),
+      const Offset(0, -1496),
+    );
     await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('cardio-duration-minutes-value-34')),
       findsOneWidget,
     );
 
-    await tester.tap(find.byKey(const ValueKey('cardio-duration-seconds')));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.text('56'),
-      180,
-      scrollable: find.byType(Scrollable).last,
+    await tester.drag(
+      find.byKey(const ValueKey('cardio-duration-seconds')),
+      const Offset(0, -2464),
     );
-    await tester.tap(find.text('56').last);
     await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('cardio-duration-seconds-value-56')),
@@ -527,30 +526,26 @@ void main() {
     await tester.tap(find.byKey(const Key('v2-cardio-0-duration')));
     await tester.pumpAndSettle();
     expect(
-      find.byKey(const ValueKey('cardio-duration-hours-value-0')),
+      find.byKey(const ValueKey('cardio-duration-hours-value-00')),
       findsOneWidget,
     );
     expect(
-      find.byKey(const ValueKey('cardio-duration-minutes-value-0')),
+      find.byKey(const ValueKey('cardio-duration-minutes-value-00')),
       findsOneWidget,
     );
     expect(
-      find.byKey(const ValueKey('cardio-duration-seconds-value-0')),
+      find.byKey(const ValueKey('cardio-duration-seconds-value-00')),
       findsOneWidget,
     );
 
-    await tester.tap(find.byKey(const ValueKey('cardio-duration-hours')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('02').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('cardio-duration-minutes')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('15').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('cardio-duration-seconds')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('30').last);
-    await tester.pumpAndSettle();
+    for (final (key, offset) in [
+      (const ValueKey('cardio-duration-hours'), -88.0),
+      (const ValueKey('cardio-duration-minutes'), -660.0),
+      (const ValueKey('cardio-duration-seconds'), -1320.0),
+    ]) {
+      await tester.drag(find.byKey(key), Offset(0, offset));
+      await tester.pumpAndSettle();
+    }
     await tester.tap(find.text('APPLY'));
     await tester.pumpAndSettle();
 
@@ -565,7 +560,7 @@ void main() {
     await tester.tap(find.byKey(const Key('v2-cardio-0-duration')));
     await tester.pumpAndSettle();
     expect(
-      find.byKey(const ValueKey('cardio-duration-hours-value-2')),
+      find.byKey(const ValueKey('cardio-duration-hours-value-02')),
       findsOneWidget,
     );
     expect(
@@ -595,41 +590,38 @@ void main() {
       final labels = ['HOURS', 'MINUTES', 'SECONDS'];
       for (var index = 0; index < fields.length; index++) {
         final fieldRect = tester.getRect(fields[index]);
-        expect(fieldRect.width, 76);
+        expect(fieldRect.width, greaterThan(70));
         final label = find.descendant(
           of: fields[index],
           matching: find.text(labels[index]),
         );
         final value = find.descendant(
           of: fields[index],
-          matching: find.text('00'),
-        );
-        final chevron = find.descendant(
-          of: fields[index],
-          matching: find.byIcon(Icons.arrow_drop_down),
+          matching: find.byKey(
+            ValueKey('cardio-duration-${labels[index].toLowerCase()}-value-00'),
+          ),
         );
         expect(label, findsOneWidget);
-        expect(value, findsOneWidget);
-        expect(chevron, findsOneWidget);
+        expect(
+          find.byKey(
+            ValueKey('cardio-duration-${labels[index].toLowerCase()}-value-00'),
+          ),
+          findsOneWidget,
+        );
         expect(tester.getRect(label).right, lessThanOrEqualTo(fieldRect.right));
         expect(
-          tester.getRect(value).right,
-          lessThan(tester.getRect(chevron).left),
+          tester.getRect(value).center.dx,
+          closeTo(fieldRect.center.dx, 1),
         );
       }
 
       final hours = tester.getRect(fields[0]);
       final minutes = tester.getRect(fields[1]);
       final seconds = tester.getRect(fields[2]);
-      if (width < 360) {
-        expect(hours.top, closeTo(minutes.top, 1));
-        expect(seconds.top, greaterThan(hours.bottom));
-      } else {
-        expect(hours.top, closeTo(minutes.top, 1));
-        expect(minutes.top, closeTo(seconds.top, 1));
-      }
-      expect(find.byTooltip('Increase hours'), findsNothing);
-      expect(find.byTooltip('Decrease hours'), findsNothing);
+      expect(hours.top, closeTo(minutes.top, 1));
+      expect(minutes.top, closeTo(seconds.top, 1));
+      expect(hours.right, lessThan(minutes.left));
+      expect(minutes.right, lessThan(seconds.left));
       expect(tester.takeException(), isNull);
     });
   }

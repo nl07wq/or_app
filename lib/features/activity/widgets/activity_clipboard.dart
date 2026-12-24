@@ -4,9 +4,15 @@ import 'package:flutter/material.dart';
 
 /// A field clipboard with a padded paper surface. Decoration never handles input.
 class ActivityClipboard extends StatelessWidget {
-  const ActivityClipboard({super.key, required this.child, this.minHeight = 0});
+  const ActivityClipboard({
+    super.key,
+    required this.child,
+    this.leadingSpace = 0,
+    this.trailingSpace = 0,
+  });
   final Widget child;
-  final double minHeight;
+  final double leadingSpace;
+  final double trailingSpace;
 
   static const ink = Color(0xff25392e);
   static const green = Color(0xff314d39);
@@ -14,14 +20,18 @@ class ActivityClipboard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => CustomPaint(
     painter: const _ClipboardPainter(),
-    child: ConstrainedBox(
-      constraints: BoxConstraints(minHeight: minHeight),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(27, 32, 27, 20),
-        child: DefaultTextStyle.merge(
-          style: const TextStyle(color: ink),
-          child: child,
-        ),
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(27, 32, 27, 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (leadingSpace > 0) SizedBox(height: leadingSpace),
+          DefaultTextStyle.merge(
+            style: const TextStyle(color: ink),
+            child: child,
+          ),
+          if (trailingSpace > 0) SizedBox(height: trailingSpace),
+        ],
       ),
     ),
   );

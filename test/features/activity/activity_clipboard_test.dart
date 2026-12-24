@@ -210,6 +210,26 @@ void main() {
             expect(find.text('ACTIVITY ENTRY'), findsOneWidget);
             expect(find.text('ACTIVITY RECORD'), findsOneWidget);
             expect(find.text('DATA CENTER'), findsOneWidget);
+            final clipboard = find.byType(ActivityClipboard);
+            final clipboardRect = tester.getRect(clipboard);
+            final today = find.textContaining('/  TODAY');
+            expect(today, findsOneWidget);
+            expect(
+              tester.getTopLeft(today).dy - clipboardRect.top,
+              greaterThanOrEqualTo(scale == 1 ? 45 : 25),
+            );
+            if (scale == 1) {
+              final scrollable = tester.state<ScrollableState>(
+                find.byType(Scrollable).first,
+              );
+              expect(scrollable.position.maxScrollExtent, lessThanOrEqualTo(1));
+            }
+            expect(
+              clipboardRect.bottom,
+              greaterThanOrEqualTo(
+                tester.getRect(find.text('DATA CENTER')).bottom,
+              ),
+            );
             for (final label in [
               '01 / INPUT',
               '歩数・排便を記入',

@@ -352,142 +352,164 @@ class _ActivityPageState extends State<ActivityPage> {
       foregroundColor: const Color(0xffe9dfc5),
     ),
     body: SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(17, 8, 17, 20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: AspectRatio(
-                aspectRatio: 16 / 9,
-                child: Image.asset(
-                  baseCampActivityEntryAsset,
-                  fit: BoxFit.cover,
-                ),
-              ),
-            ),
-            Container(
-              color: const Color(0xff314d39),
-              padding: const EdgeInsets.all(5),
-              child: const Text(
-                'BASE CAMP / FIELD OPERATIONS',
-                style: TextStyle(color: Color(0xffe7dfc2), fontSize: 11),
-              ),
-            ),
-            const SizedBox(height: 12),
-            ActivityClipboard(
-              child: Theme(
-                data: Theme.of(context).copyWith(
-                  colorScheme: Theme.of(context).colorScheme.copyWith(
-                    primary: ActivityClipboard.green,
-                    onPrimary: const Color(0xfff3ead4),
+      child: LayoutBuilder(
+        builder: (context, viewport) {
+          final headerWidth = viewport.maxWidth;
+          final facilityHeight = (headerWidth - 34) * 9 / 16;
+          final binderHeight = (viewport.maxHeight - facilityHeight - 64).clamp(
+            0.0,
+            double.infinity,
+          );
+          final textScale = MediaQuery.textScalerOf(context).scale(10) / 10;
+          final decorativeScale = ((1.5 - textScale) / 0.5)
+              .clamp(0.0, 1.0)
+              .toDouble();
+          final leadingSpace = binderHeight >= 430 ? 20 * decorativeScale : 0.0;
+          final trailingSpace =
+              (binderHeight - 412 - leadingSpace)
+                  .clamp(0.0, double.infinity)
+                  .toDouble() *
+              decorativeScale;
+          return SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(17, 8, 17, 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: AspectRatio(
+                    aspectRatio: 16 / 9,
+                    child: Image.asset(
+                      baseCampActivityEntryAsset,
+                      fit: BoxFit.cover,
+                    ),
                   ),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    FutureBuilder<({DateTime date, int? steps})>(
-                      future: _clipboardSummary,
-                      builder: (context, snapshot) {
-                        final date = snapshot.data?.date;
-                        if (date == null) {
-                          return Text(
-                            snapshot.hasError ? '記録を取得できませんでした' : '日付を取得中',
-                          );
-                        }
-                        final steps = snapshot.data?.steps;
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}  /  TODAY',
-                              style: const TextStyle(
-                                color: ActivityClipboard.ink,
-                              ),
-                            ),
-                            Text(
-                              steps == null ? '未確定' : '$steps 歩',
-                              style: const TextStyle(
-                                color: ActivityClipboard.ink,
-                                fontSize: 28,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            const Text(
-                              'OFFICIAL STEPS',
-                              style: TextStyle(
-                                color: ActivityClipboard.ink,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    FutureBuilder<bool>(
-                      future: _activityExists,
-                      builder: (context, snapshot) => ActivityPaperNote(
-                        key: const ValueKey('activity-entry-button'),
-                        label: 'ACTIVITY ENTRY',
-                        caption: '01 / INPUT',
-                        description: '歩数・排便を記入',
-                        color: const Color(0xffaebd91),
-                        onPressed:
-                            !appInitializationController.value.isReadOnly &&
-                                snapshot.connectionState ==
-                                    ConnectionState.done &&
-                                !snapshot.hasError &&
-                                snapshot.data == false
-                            ? _openEntry
-                            : null,
+                Container(
+                  color: const Color(0xff314d39),
+                  padding: const EdgeInsets.all(5),
+                  child: const Text(
+                    'BASE CAMP / FIELD OPERATIONS',
+                    style: TextStyle(color: Color(0xffe7dfc2), fontSize: 11),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ActivityClipboard(
+                  leadingSpace: leadingSpace,
+                  trailingSpace: trailingSpace,
+                  child: Theme(
+                    data: Theme.of(context).copyWith(
+                      colorScheme: Theme.of(context).colorScheme.copyWith(
+                        primary: ActivityClipboard.green,
+                        onPrimary: const Color(0xfff3ead4),
                       ),
                     ),
-                    const SizedBox(height: 13),
-                    ActivityPaperNote(
-                      label: 'ACTIVITY RECORD',
-                      caption: '02 / ARCHIVE',
-                      description: '保存済みの記録を確認・編集',
-                      color: const Color(0xffe3d5aa),
-                      onPressed: () async {
-                        await Navigator.push<void>(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => const ActivityHistoryPage(),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        FutureBuilder<({DateTime date, int? steps})>(
+                          future: _clipboardSummary,
+                          builder: (context, snapshot) {
+                            final date = snapshot.data?.date;
+                            if (date == null) {
+                              return Text(
+                                snapshot.hasError ? '記録を取得できませんでした' : '日付を取得中',
+                              );
+                            }
+                            final steps = snapshot.data?.steps;
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}  /  TODAY',
+                                  style: const TextStyle(
+                                    color: ActivityClipboard.ink,
+                                  ),
+                                ),
+                                Text(
+                                  steps == null ? '未確定' : '$steps 歩',
+                                  style: const TextStyle(
+                                    color: ActivityClipboard.ink,
+                                    fontSize: 28,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                const Text(
+                                  'OFFICIAL STEPS',
+                                  style: TextStyle(
+                                    color: ActivityClipboard.ink,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                        const SizedBox(height: 16),
+                        FutureBuilder<bool>(
+                          future: _activityExists,
+                          builder: (context, snapshot) => ActivityPaperNote(
+                            key: const ValueKey('activity-entry-button'),
+                            label: 'ACTIVITY ENTRY',
+                            caption: '01 / INPUT',
+                            description: '歩数・排便を記入',
+                            color: const Color(0xffaebd91),
+                            onPressed:
+                                !appInitializationController.value.isReadOnly &&
+                                    snapshot.connectionState ==
+                                        ConnectionState.done &&
+                                    !snapshot.hasError &&
+                                    snapshot.data == false
+                                ? _openEntry
+                                : null,
                           ),
-                        );
-                        if (mounted) _refreshActivityEntry();
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    const Divider(color: Color(0xff879378), height: 1),
-                    const SizedBox(height: 10),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: Padding(
-                        padding: const EdgeInsets.only(right: 3),
-                        child: SizedBox(
-                          width: 222,
-                          child: ActivityPaperNote(
-                            label: 'DATA CENTER',
-                            caption: 'EXTERNAL / 03',
-                            external: true,
-                            color: const Color(0xffb9c5b5),
-                            onPressed: () => Navigator.pushNamed(
+                        ),
+                        const SizedBox(height: 13),
+                        ActivityPaperNote(
+                          label: 'ACTIVITY RECORD',
+                          caption: '02 / ARCHIVE',
+                          description: '保存済みの記録を確認・編集',
+                          color: const Color(0xffe3d5aa),
+                          onPressed: () async {
+                            await Navigator.push<void>(
                               context,
-                              AppRoutes.dataCenterHistory,
+                              MaterialPageRoute(
+                                builder: (_) => const ActivityHistoryPage(),
+                              ),
+                            );
+                            if (mounted) _refreshActivityEntry();
+                          },
+                        ),
+                        const SizedBox(height: 16),
+                        const Divider(color: Color(0xff879378), height: 1),
+                        const SizedBox(height: 10),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: Padding(
+                            padding: const EdgeInsets.only(right: 3),
+                            child: SizedBox(
+                              width: 222,
+                              child: ActivityPaperNote(
+                                label: 'DATA CENTER',
+                                caption: 'EXTERNAL / 03',
+                                external: true,
+                                color: const Color(0xffb9c5b5),
+                                onPressed: () => Navigator.pushNamed(
+                                  context,
+                                  AppRoutes.dataCenterHistory,
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                      ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
-              ),
+              ],
             ),
-          ],
-        ),
+          );
+        },
       ),
     ),
   );

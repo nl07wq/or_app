@@ -10,6 +10,7 @@ import '../models/training_v2_form_controller.dart';
 import '../services/training_cardio_calorie_calculator.dart';
 import '../services/training_v2_form_mapper.dart';
 import 'training_collapsible_card.dart';
+import 'training_plan_chalkboard.dart';
 
 class TrainingCardioV2Editor extends StatelessWidget {
   final int index;
@@ -223,10 +224,16 @@ class TrainingCardioV2Editor extends StatelessWidget {
       hintText: 'mm:ss',
       suffixIcon: Icon(Icons.timer_outlined),
     ),
-    onTap: () => _pickDuration(context),
+    onTap: () => _pickDuration(
+      context,
+      isBaseCamp: TrainingEntryBoardScope.active(context),
+    ),
   ).inputFeedback();
 
-  Future<void> _pickDuration(BuildContext context) async {
+  Future<void> _pickDuration(
+    BuildContext context, {
+    required bool isBaseCamp,
+  }) async {
     final initialSeconds =
         TrainingV2FormMapper.tryParseDurationSeconds(
           controller.duration.text,
@@ -234,7 +241,10 @@ class TrainingCardioV2Editor extends StatelessWidget {
         0;
     final duration = await showDialog<Duration>(
       context: context,
-      builder: (_) => _CardioDurationPicker(initialSeconds: initialSeconds),
+      builder: (_) => _CardioDurationPicker(
+        initialSeconds: initialSeconds,
+        isBaseCamp: isBaseCamp,
+      ),
     );
     if (duration == null) return;
     controller.duration.text = _formatDuration(duration);
@@ -264,29 +274,58 @@ class TrainingCardioV2Editor extends StatelessWidget {
 }
 
 class _CardioDurationPicker extends StatefulWidget {
-  const _CardioDurationPicker({required this.initialSeconds});
+  const _CardioDurationPicker({
+    required this.initialSeconds,
+    required this.isBaseCamp,
+  });
 
   final int initialSeconds;
+  final bool isBaseCamp;
 
   @override
   State<_CardioDurationPicker> createState() => _CardioDurationPickerState();
 }
 
 class _CardioDurationPickerState extends State<_CardioDurationPicker> {
-  static const _minimumSelectorWidth = 76.0;
-  static const _selectorGap = AppSpacing.sm;
   static const _maximumHours = 99;
 
   late var _hours = widget.initialSeconds ~/ 3600;
   late var _minutes = (widget.initialSeconds % 3600) ~/ 60;
   late var _seconds = widget.initialSeconds % 60;
+  late final _hoursController = FixedExtentScrollController(
+    initialItem: _hours,
+  );
+  late final _minutesController = FixedExtentScrollController(
+    initialItem: _minutes,
+  );
+  late final _secondsController = FixedExtentScrollController(
+    initialItem: _seconds,
+  );
 
   Duration get _duration =>
       Duration(hours: _hours, minutes: _minutes, seconds: _seconds);
 
   @override
+  void dispose() {
+    _hoursController.dispose();
+    _minutesController.dispose();
+    _secondsController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      insetPadding: widget.isBaseCamp
+          ? const EdgeInsets.symmetric(horizontal: 8, vertical: 24)
+          : null,
+      backgroundColor: widget.isBaseCamp ? const Color(0xff263128) : null,
+      shape: widget.isBaseCamp
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: const BorderSide(color: Color(0xff828b7c)),
+            )
+          : null,
       title: const Text('CARDIO DURATION'),
       content: _selectorContent(context),
       actions: [
@@ -302,21 +341,27 @@ class _CardioDurationPickerState extends State<_CardioDurationPicker> {
     );
   }
 
-  Widget _selectorContent(BuildContext context) {
+  Widget _selectorContent(BuildContext context) => widget.isBaseCamp
+      ? _wheelSelectorContent()
+      : _dropdownSelectorContent(context);
+
+  Widget _dropdownSelectorContent(BuildContext context) {
+    const minimumSelectorWidth = 76.0;
+    const selectorGap = AppSpacing.sm;
     final useTwoRows = MediaQuery.sizeOf(context).width < 360;
-    final hours = _unitPicker(
+    final hours = _dropdownUnitPicker(
       label: 'HOURS',
       value: _hours,
       maximum: _hours > _maximumHours ? _hours : _maximumHours,
       onChanged: (value) => setState(() => _hours = value),
     );
-    final minutes = _unitPicker(
+    final minutes = _dropdownUnitPicker(
       label: 'MINUTES',
       value: _minutes,
       maximum: 59,
       onChanged: (value) => setState(() => _minutes = value),
     );
-    final seconds = _unitPicker(
+    final seconds = _dropdownUnitPicker(
       label: 'SECONDS',
       value: _seconds,
       maximum: 59,
@@ -324,7 +369,7 @@ class _CardioDurationPickerState extends State<_CardioDurationPicker> {
     );
     if (useTwoRows) {
       return SizedBox(
-        width: (_minimumSelectorWidth * 2) + _selectorGap,
+        width: (minimumSelectorWidth * 2) + selectorGap,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -332,7 +377,7 @@ class _CardioDurationPickerState extends State<_CardioDurationPicker> {
             Row(
               children: [
                 hours,
-                const SizedBox(width: _selectorGap),
+                const SizedBox(width: selectorGap),
                 minutes,
               ],
             ),
@@ -343,29 +388,30 @@ class _CardioDurationPickerState extends State<_CardioDurationPicker> {
       );
     }
     return SizedBox(
-      width: (_minimumSelectorWidth * 3) + (_selectorGap * 2),
+      width: (minimumSelectorWidth * 3) + (selectorGap * 2),
       child: Row(
         children: [
           hours,
-          const SizedBox(width: _selectorGap),
+          const SizedBox(width: selectorGap),
           minutes,
-          const SizedBox(width: _selectorGap),
+          const SizedBox(width: selectorGap),
           seconds,
         ],
       ),
     );
   }
 
-  Widget _unitPicker({
+  Widget _dropdownUnitPicker({
     required String label,
     required int value,
     required int maximum,
     required ValueChanged<int> onChanged,
   }) {
+    const minimumSelectorWidth = 76.0;
     final fieldKey = 'cardio-duration-${label.toLowerCase()}';
     return SizedBox(
       key: ValueKey(fieldKey),
-      width: _minimumSelectorWidth,
+      width: minimumSelectorWidth,
       child: DropdownButtonFormField<int>(
         key: ValueKey('$fieldKey-value-$value'),
         initialValue: value,
@@ -391,6 +437,178 @@ class _CardioDurationPickerState extends State<_CardioDurationPicker> {
           if (next != null) onChanged(next);
         },
       ).inputFeedback(),
+    );
+  }
+
+  Widget _wheelSelectorContent() {
+    final hours = _unitPicker(
+      label: 'HOURS',
+      value: _hours,
+      maximum: _hours > _maximumHours ? _hours : _maximumHours,
+      controller: _hoursController,
+      onChanged: (value) => setState(() => _hours = value),
+    );
+    final minutes = _unitPicker(
+      label: 'MINUTES',
+      value: _minutes,
+      maximum: 59,
+      controller: _minutesController,
+      onChanged: (value) => setState(() => _minutes = value),
+    );
+    final seconds = _unitPicker(
+      label: 'SECONDS',
+      value: _seconds,
+      maximum: 59,
+      controller: _secondsController,
+      onChanged: (value) => setState(() => _seconds = value),
+    );
+    return Row(
+      children: [
+        for (final (index, picker) in [hours, minutes, seconds].indexed) ...[
+          if (index > 0) const SizedBox(width: 6),
+          Expanded(child: picker),
+        ],
+      ],
+    );
+  }
+
+  Widget _unitPicker({
+    required String label,
+    required int value,
+    required int maximum,
+    required FixedExtentScrollController controller,
+    required ValueChanged<int> onChanged,
+  }) {
+    final selectedValue = value.toString().padLeft(2, '0');
+    return Column(
+      key: ValueKey('cardio-duration-${label.toLowerCase()}'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          maxLines: 1,
+          softWrap: false,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 1.2,
+            color: Color(0xffc7d0b5),
+          ),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 154,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: const Color(0xff101610),
+                    gradient: const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0xff1b241d), Color(0xff080b08)],
+                    ),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0xff0a0e0a)),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x90000000),
+                        offset: Offset(0, 3),
+                        blurRadius: 5,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              ListWheelScrollView.useDelegate(
+                controller: controller,
+                itemExtent: 44,
+                diameterRatio: 1.65,
+                perspective: 0.002,
+                physics: const FixedExtentScrollPhysics(),
+                onSelectedItemChanged: onChanged,
+                childDelegate: ListWheelChildBuilderDelegate(
+                  childCount: maximum + 1,
+                  builder: (context, index) => Center(
+                    child: Text(
+                      index.toString().padLeft(2, '0'),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: 'IBMPlexMono',
+                        fontSize: 25,
+                        fontWeight: FontWeight.w700,
+                        color: index == value
+                            ? const Color(0xfff3edda)
+                            : const Color(0xfff3edda).withValues(
+                                alpha: (1 - (index - value).abs() * .30).clamp(
+                                  .2,
+                                  .55,
+                                ),
+                              ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              IgnorePointer(
+                child: SizedBox(
+                  height: 44,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(5),
+                      gradient: const LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Color(0xff909889),
+                          Color(0xff51594f),
+                          Color(0xffaeb8a5),
+                          Color(0xff42483f),
+                        ],
+                        stops: [0, .12, .88, 1],
+                      ),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0xa0000000),
+                          offset: Offset(0, 2),
+                          blurRadius: 4,
+                        ),
+                      ],
+                    ),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: const Color(0xff394238),
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(
+                          color: const Color(0xffc7cfbb),
+                          width: 1,
+                        ),
+                      ),
+                      child: Center(
+                        child: Text(
+                          selectedValue,
+                          key: ValueKey(
+                            'cardio-duration-${label.toLowerCase()}-value-$selectedValue',
+                          ),
+                          style: const TextStyle(
+                            fontFamily: 'IBMPlexMono',
+                            fontSize: 25,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xfff3edda),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
