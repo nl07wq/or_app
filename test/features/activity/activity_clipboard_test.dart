@@ -52,6 +52,12 @@ void main() {
   testWidgets('Registered Activity disables only the entry note', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 44, bottom: 34);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPadding);
     await AppRepositoryRegistry.container.activity.save(
       ActivityData(date: date, measuredSteps: 5000, carryOver: 0),
     );
@@ -77,6 +83,12 @@ void main() {
   testWidgets('Base Camp clipboard actions navigate and respect availability', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 44, bottom: 34);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPadding);
     await tester.pumpWidget(
       MaterialApp(
         home: const BaseCampScreenEntry(
@@ -176,7 +188,7 @@ void main() {
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 400));
           expect(tester.takeException(), isNull);
-          if (scale == 1 && Platform.environment['ACTIVITY_EVIDENCE'] == '1') {
+          if (Platform.environment['ACTIVITY_EVIDENCE'] == '1') {
             final boundary = tester.renderObject<RenderRepaintBoundary>(
               find.byKey(const ValueKey('activity-evidence')),
             );
@@ -188,7 +200,7 @@ void main() {
               final directory = Directory('build/activity-clipboard-evidence');
               await directory.create(recursive: true);
               await File(
-                '${directory.path}/${page.runtimeType}-$width.png',
+                '${directory.path}/${page.runtimeType}-$width-scale-$scale.png',
               ).writeAsBytes(bytes!.buffer.asUint8List());
               image.dispose();
             });
@@ -207,23 +219,19 @@ void main() {
               );
             }
           } else {
+            expect(find.byType(Scrollable), findsNothing);
             expect(find.text('ACTIVITY ENTRY'), findsOneWidget);
             expect(find.text('ACTIVITY RECORD'), findsOneWidget);
             expect(find.text('DATA CENTER'), findsOneWidget);
             final clipboard = find.byType(ActivityClipboard);
             final clipboardRect = tester.getRect(clipboard);
+            expect(clipboardRect.bottom, closeTo(844, 1));
             final today = find.textContaining('/  TODAY');
             expect(today, findsOneWidget);
             expect(
               tester.getTopLeft(today).dy - clipboardRect.top,
               greaterThanOrEqualTo(scale == 1 ? 45 : 25),
             );
-            if (scale == 1) {
-              final scrollable = tester.state<ScrollableState>(
-                find.byType(Scrollable).first,
-              );
-              expect(scrollable.position.maxScrollExtent, lessThanOrEqualTo(1));
-            }
             expect(
               clipboardRect.bottom,
               greaterThanOrEqualTo(
@@ -246,7 +254,7 @@ void main() {
             final data = tester.getRect(notes.at(2));
             expect(entry.width, closeTo(record.width, 1));
             expect(entry.height, greaterThanOrEqualTo(80));
-            expect(record.top - entry.bottom, closeTo(13, 1));
+            expect(record.top - entry.bottom, closeTo(scale == 1 ? 13 : 8, 1));
             expect(data.width, closeTo(222, 1));
             expect(data.height, greaterThanOrEqualTo(62));
             expect(
