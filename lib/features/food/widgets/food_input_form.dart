@@ -54,6 +54,7 @@ class FoodInputForm extends StatefulWidget {
   final MealData? initialMeal;
   final String? initialDate;
   final FoodEntrySources? initialSources;
+  final Map<String, FoodCatalogEntry> visualCatalogEntries;
   final FoodInputCaptureGateway? captureGateway;
   final ScrollController? scrollController;
 
@@ -65,6 +66,7 @@ class FoodInputForm extends StatefulWidget {
     this.initialMeal,
     this.initialDate,
     this.initialSources,
+    this.visualCatalogEntries = const {},
     this.captureGateway,
     this.scrollController,
   });
@@ -3251,6 +3253,19 @@ class _FoodInputFormState extends State<FoodInputForm> {
       previewCatalogSources.add(_currentCatalogSource);
       previewRecipeSources.add(_currentRecipeSource);
     }
+    final previewDisplayVisualKeys = List<FoodVisualKey?>.generate(
+      preview.length,
+      (index) {
+        final source = previewCatalogSources[index];
+        if (source?.visualKey != null) return source!.visualKey;
+        final referenceId = index < _foodReferenceIds.length
+            ? _foodReferenceIds[index]
+            : null;
+        return referenceId == null
+            ? null
+            : widget.visualCatalogEntries[referenceId]?.visualKey;
+      },
+    );
 
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -3260,10 +3275,7 @@ class _FoodInputFormState extends State<FoodInputForm> {
           const SizedBox(height: 12),
         ],
         if (!supply) ...[
-          SectionHeader(
-            icon: Icons.restaurant,
-            title: 'FOOD ENTRY',
-          ),
+          SectionHeader(icon: Icons.restaurant, title: 'FOOD ENTRY'),
           AppSpacing.gapSM,
 
           const OperationDescription(text: '1食に複数の食品を追加して記録します。'),
@@ -3503,6 +3515,7 @@ class _FoodInputFormState extends State<FoodInputForm> {
                   FoodItemList(
                     items: preview,
                     catalogSources: previewCatalogSources,
+                    displayVisualKeys: previewDisplayVisualKeys,
                     recipeSources: previewRecipeSources,
                     quantityUnits: [
                       ..._quantityUnits,

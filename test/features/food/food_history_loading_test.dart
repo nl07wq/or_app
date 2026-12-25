@@ -400,6 +400,12 @@ void main() {
       pressed();
       await tester.pumpAndSettle();
       expect(find.byType(FoodCatalogEditorPage), findsOneWidget);
+      expect(
+        tester
+            .widget<FoodCatalogEditorPage>(find.byType(FoodCatalogEditorPage))
+            .supply,
+        isTrue,
+      );
       final save = find.text('SAVE');
       await tester.ensureVisible(save);
       await tester.tap(save);
@@ -444,6 +450,33 @@ void main() {
     await _pumpPage(tester);
 
     expect(find.text('ADD TO FOOD DATABASE'), findsOneWidget);
+  });
+
+  testWidgets('BASE CAMP V2 history registration opens the supply editor', (
+    tester,
+  ) async {
+    _seedV2(database, foodReferenceId: null, name: 'V2 history item');
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: BaseCampRetroTheme.apply(ThemeData.dark()),
+        home: const FoodHistoryPage(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('V2 history item'));
+    await tester.pumpAndSettle();
+    final action = find.widgetWithText(OutlinedButton, 'ADD TO FOOD DATABASE');
+    await tester.ensureVisible(action);
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+    expect(find.byType(FoodCatalogEditorPage), findsOneWidget);
+    expect(
+      tester
+          .widget<FoodCatalogEditorPage>(find.byType(FoodCatalogEditorPage))
+          .supply,
+      isTrue,
+    );
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('active Recipe Master linkage hides add action', (tester) async {

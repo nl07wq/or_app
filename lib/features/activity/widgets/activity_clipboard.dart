@@ -49,12 +49,14 @@ class ActivityPaperNote extends StatefulWidget {
     required this.onPressed,
     this.description,
     this.external = false,
+    this.completed = false,
   });
 
   final String label;
   final String caption;
   final String? description;
   final bool external;
+  final bool completed;
   final Color color;
   final VoidCallback? onPressed;
 
@@ -69,12 +71,18 @@ class _ActivityPaperNoteState extends State<ActivityPaperNote> {
   Widget build(BuildContext context) {
     final enabled = widget.onPressed != null;
     final pressed = enabled && _pressed;
+    final noteColor = widget.completed
+        ? widget.color
+        : enabled
+        ? widget.color
+        : widget.color.withValues(alpha: .65);
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 100),
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOut,
       transform: Matrix4.translationValues(0, pressed ? 2 : 0, 0),
       constraints: BoxConstraints(minHeight: widget.external ? 62 : 80),
       decoration: BoxDecoration(
-        color: enabled ? widget.color : widget.color.withValues(alpha: .65),
+        color: noteColor,
         borderRadius: BorderRadius.circular(3),
         boxShadow: [
           if (!pressed)
@@ -86,7 +94,7 @@ class _ActivityPaperNoteState extends State<ActivityPaperNote> {
         ],
       ),
       child: CustomPaint(
-        foregroundPainter: _NoteFoldPainter(widget.color),
+        foregroundPainter: _NoteFoldPainter(noteColor),
         child: Material(
           color: Colors.transparent,
           child: InkWell(
@@ -101,7 +109,10 @@ class _ActivityPaperNoteState extends State<ActivityPaperNote> {
                 mainAxisSize: MainAxisSize.max,
                 children: [
                   Expanded(child: _NoteText(widget: widget)),
-                  if (!widget.external) ...[
+                  if (!widget.external && widget.completed) ...[
+                    const SizedBox(width: 6),
+                    const ActivityNoteCheck(),
+                  ] else if (!widget.external) ...[
                     const SizedBox(width: 6),
                     const ActivityNoteArrow(external: false),
                   ],
@@ -113,6 +124,36 @@ class _ActivityPaperNoteState extends State<ActivityPaperNote> {
       ),
     );
   }
+}
+
+class ActivityNoteCheck extends StatelessWidget {
+  const ActivityNoteCheck({super.key});
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: CustomPaint(size: const Size(19, 19), painter: _NoteCheckPainter()),
+  );
+}
+
+class _NoteCheckPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawPath(
+      Path()
+        ..moveTo(3, size.height * .53)
+        ..lineTo(size.width * .42, size.height - 4)
+        ..lineTo(size.width - 3, 4),
+      Paint()
+        ..color = ActivityClipboard.ink
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _NoteCheckPainter oldDelegate) => false;
 }
 
 class ActivityNoteArrow extends StatelessWidget {

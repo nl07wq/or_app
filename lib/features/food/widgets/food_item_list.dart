@@ -33,6 +33,7 @@ class FoodItemList extends StatelessWidget {
   final String? secondaryActionText;
   final VoidCallback? onSecondaryAction;
   final bool showPrimaryAction;
+  final List<FoodVisualKey?>? displayVisualKeys;
 
   const FoodItemList({
     super.key,
@@ -52,9 +53,13 @@ class FoodItemList extends StatelessWidget {
     this.secondaryActionText,
     this.onSecondaryAction,
     this.showPrimaryAction = true,
+    this.displayVisualKeys,
   }) : assert(catalogSources.length == items.length),
        assert(recipeSources.length == items.length),
        assert(quantityUnits.length == items.length),
+       assert(
+         displayVisualKeys == null || displayVisualKeys.length == items.length,
+       ),
        assert(
          (secondaryActionIcon == null && secondaryActionText == null) ||
              (secondaryActionIcon != null && secondaryActionText != null),
@@ -98,6 +103,7 @@ class FoodItemList extends StatelessWidget {
           final catalog = catalogSources[index];
           final recipe = recipeSources[index];
           final quantityUnit = quantityUnits[index];
+          final visualKey = displayVisualKeys?[index] ?? catalog?.visualKey;
           final canAdjustQuantity = index < editableItemCount;
           return Padding(
             padding: const EdgeInsets.only(bottom: 12),
@@ -112,12 +118,12 @@ class FoodItemList extends StatelessWidget {
                     children: [
                       if (supply)
                         FoodSupplyThumbnail(
-                          visualKey: catalog?.visualKey,
+                          visualKey: visualKey,
                           width: 35,
                           height: 35,
                         )
                       else
-                        FoodThumbnail(visualKey: catalog?.visualKey),
+                        FoodThumbnail(visualKey: visualKey),
                       AppSpacing.gapSM,
                       Expanded(
                         child: Column(

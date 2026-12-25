@@ -244,10 +244,18 @@ class TrainingCardioV2Editor extends StatelessWidget {
         0;
     final duration = await showDialog<Duration>(
       context: context,
-      builder: (_) => _CardioDurationPicker(
-        initialSeconds: initialSeconds,
-        isBaseCamp: isBaseCamp,
-      ),
+      builder: (_) {
+        final picker = _CardioDurationPicker(
+          initialSeconds: initialSeconds,
+          isBaseCamp: isBaseCamp,
+        );
+        return isBaseCamp
+            ? RepaintBoundary(
+                key: const ValueKey('cardio-duration-full-dialog-evidence'),
+                child: picker,
+              )
+            : picker;
+      },
     );
     if (duration == null) return;
     controller.duration.text = _formatDuration(duration);
@@ -291,6 +299,8 @@ class _CardioDurationPicker extends StatefulWidget {
 
 class _CardioDurationPickerState extends State<_CardioDurationPicker> {
   static const _maximumHours = 99;
+  static const _wheelHeight = 210.0;
+  static const _wheelItemExtent = 46.0;
 
   late var _hours = widget.initialSeconds ~/ 3600;
   late var _minutes = (widget.initialSeconds % 3600) ~/ 60;
@@ -465,37 +475,40 @@ class _CardioDurationPickerState extends State<_CardioDurationPicker> {
       controller: _secondsController,
       onChanged: (value) => setState(() => _seconds = value),
     );
-    return RepaintBoundary(
-      key: const ValueKey('cardio-duration-dialog-evidence'),
-      child: Row(
-        children: [
-          Expanded(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 96),
-                child: hours,
+    return SizedBox(
+      height: _wheelHeight + 26,
+      child: RepaintBoundary(
+        key: const ValueKey('cardio-duration-dialog-evidence'),
+        child: Row(
+          children: [
+            Expanded(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 96),
+                  child: hours,
+                ),
               ),
             ),
-          ),
-          const SizedBox(width: 4),
-          Expanded(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 96),
-                child: minutes,
+            const SizedBox(width: 4),
+            Expanded(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 96),
+                  child: minutes,
+                ),
               ),
             ),
-          ),
-          const SizedBox(width: 4),
-          Expanded(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 96),
-                child: seconds,
+            const SizedBox(width: 4),
+            Expanded(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 96),
+                  child: seconds,
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -534,7 +547,7 @@ class _CardioDurationPickerState extends State<_CardioDurationPicker> {
         ),
         const SizedBox(height: 8),
         SizedBox(
-          height: 270,
+          height: _wheelHeight,
           child: Stack(
             alignment: Alignment.center,
             children: [
@@ -552,7 +565,7 @@ class _CardioDurationPickerState extends State<_CardioDurationPicker> {
                       'cardio-duration-${label.toLowerCase()}-drum',
                     ),
                     controller: controller,
-                    itemExtent: 58,
+                    itemExtent: _wheelItemExtent,
                     diameterRatio: 1.16,
                     perspective: 0.0025,
                     physics: const FixedExtentScrollPhysics(),

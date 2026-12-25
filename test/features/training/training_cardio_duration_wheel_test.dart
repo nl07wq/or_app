@@ -17,28 +17,36 @@ void main() {
       ..addFont(rootBundle.load('assets/fonts/IBMPlexMono-Regular.ttf'))
       ..addFont(rootBundle.load('assets/fonts/IBMPlexMono-Bold.ttf'));
     await loader.load();
+    final japaneseLoader = FontLoader('MPlus1Code')
+      ..addFont(rootBundle.load('assets/fonts/MPLUS1Code-wght.ttf'));
+    await japaneseLoader.load();
   });
 
   Future<void> saveEvidence(WidgetTester tester, String name) async {
     if (Platform.environment['CARDIO_EVIDENCE'] != '1') return;
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 16));
-    final boundary = tester.renderObject<RenderRepaintBoundary>(
-      find.byKey(const ValueKey('cardio-duration-dialog-evidence')),
-    );
-    if (boundary.debugNeedsPaint) {
-      await tester.pump(const Duration(milliseconds: 16));
+    for (final (key, prefix) in [
+      ('cardio-duration-dialog-evidence', ''),
+      ('cardio-duration-full-dialog-evidence', 'full-'),
+    ]) {
+      final boundary = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(ValueKey(key)),
+      );
+      if (boundary.debugNeedsPaint) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.runAsync(() async {
+        final image = await boundary.toImage(pixelRatio: 1);
+        final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+        final directory = Directory('build/cardio-duration-evidence');
+        await directory.create(recursive: true);
+        await File(
+          '${directory.path}/$prefix$name.png',
+        ).writeAsBytes(bytes!.buffer.asUint8List());
+        image.dispose();
+      });
     }
-    await tester.runAsync(() async {
-      final image = await boundary.toImage(pixelRatio: 1);
-      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-      final directory = Directory('build/cardio-duration-evidence');
-      await directory.create(recursive: true);
-      await File(
-        '${directory.path}/$name.png',
-      ).writeAsBytes(bytes!.buffer.asUint8List());
-      image.dispose();
-    });
   }
 
   for (final width in [320.0, 390.0]) {
@@ -102,6 +110,14 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(trigger);
         await tester.pumpAndSettle();
+        final dialogSurface = find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byWidgetPredicate(
+            (widget) => widget is Material && widget.type == MaterialType.card,
+          ),
+        );
+        expect(dialogSurface, findsOneWidget);
+        expect(tester.getRect(dialogSurface).height, lessThan(600));
         final backgroundOffset = behind.offset;
         final columns = [
           for (final key in [
@@ -115,6 +131,7 @@ void main() {
         expect(rects[0].top, closeTo(rects[1].top, 1));
         expect(rects[1].top, closeTo(rects[2].top, 1));
         expect(rects.every((rect) => rect.width <= 96), isTrue);
+        expect(rects.every((rect) => (rect.height - 236).abs() < 1), isTrue);
         expect(rects[0].right, lessThan(rects[1].left));
         expect(rects[1].right, lessThan(rects[2].left));
         await saveEvidence(tester, 'cardio-$width-$scale-stopped');
@@ -173,7 +190,7 @@ void main() {
               .selectedItem,
           isNot(5),
         );
-        expect(minuteWheelAfterDrag.itemExtent, 58);
+        expect(minuteWheelAfterDrag.itemExtent, 46);
         expect(cardio.duration.text, '5:00');
         await tester.tap(find.text('CANCEL'));
         await tester.pump(const Duration(milliseconds: 500));

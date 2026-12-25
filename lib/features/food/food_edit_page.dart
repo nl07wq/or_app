@@ -14,6 +14,7 @@ import '../../core/widgets/confirmed_log_message.dart';
 import 'services/food_submit_service.dart';
 import 'services/daily_meal_v2_editor.dart';
 import 'models/daily_meal_v2_models.dart';
+import 'models/food_catalog_models.dart';
 import 'models/food_entry_sources.dart';
 import 'widgets/food_input_form.dart';
 import 'widgets/food_saved_floating_hud.dart';
@@ -111,9 +112,14 @@ class FoodEditPage extends StatelessWidget {
 }
 
 class DailyMealV2EditPage extends StatelessWidget {
-  const DailyMealV2EditPage({super.key, required this.meal});
+  const DailyMealV2EditPage({
+    super.key,
+    required this.meal,
+    this.visualCatalogEntries = const {},
+  });
 
   final DailyMealV2 meal;
+  final Map<String, FoodCatalogEntry> visualCatalogEntries;
 
   Future<bool> _update(
     BuildContext context,
@@ -167,6 +173,7 @@ class DailyMealV2EditPage extends StatelessWidget {
     FoodInputForm(
       initialMeal: DailyMealV2Editor.mealData(meal),
       initialSources: DailyMealV2Editor.sources(meal),
+      visualCatalogEntries: visualCatalogEntries,
       onSave: (data) => _update(context, data, DailyMealV2Editor.sources(meal)),
       onSaveWithSources: (data, sources) => _update(context, data, sources),
     ),

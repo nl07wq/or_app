@@ -47,7 +47,16 @@ class ActivityPage extends StatefulWidget {
 class _ActivityPageState extends State<ActivityPage> {
   bool _draftNoticeShown = false;
   late Future<bool> _activityExists;
-  late Future<({DateTime date, int? steps})> _clipboardSummary;
+  late Future<
+    ({
+      DateTime date,
+      int? steps,
+      bool activityExists,
+      bool dailyLogLocked,
+      bool dailyLogConfirmed,
+    })
+  >
+  _clipboardSummary;
 
   @override
   void initState() {
@@ -74,17 +83,32 @@ class _ActivityPageState extends State<ActivityPage> {
     });
   }
 
-  Future<({DateTime date, int? steps})> _loadClipboardSummary() async {
+  Future<
+    ({
+      DateTime date,
+      int? steps,
+      bool activityExists,
+      bool dailyLogLocked,
+      bool dailyLogConfirmed,
+    })
+  >
+  _loadClipboardSummary() async {
     final date = DateTime.parse(
       (await widget.operationDateService.current()).value,
     );
     const repository = LocalActivityRepository();
     final record = await repository.findByDate(date);
+    final dailyLogLocked = await DailyLogMutationGuard.isDateConfirmed(date);
+    final dailyLogConfirmed =
+        (await DailyLogMutationGuard.getLifecycleProjection(date)).isFinalized;
     final previous = await repository.findByDate(
       DateTime(date.year, date.month, date.day - 1),
     );
     return (
       date: date,
+      activityExists: record != null,
+      dailyLogLocked: dailyLogLocked,
+      dailyLogConfirmed: dailyLogConfirmed,
       steps: record == null || !record.stepsEntered
           ? null
           : record.officialStepsFor(previous?.carryOver ?? 0),
@@ -406,7 +430,15 @@ class _ActivityPageState extends State<ActivityPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          FutureBuilder<({DateTime date, int? steps})>(
+                          FutureBuilder<
+                            ({
+                              DateTime date,
+                              int? steps,
+                              bool activityExists,
+                              bool dailyLogLocked,
+                              bool dailyLogConfirmed,
+                            })
+                          >(
                             future: _clipboardSummary,
                             builder: (context, snapshot) {
                               final date = snapshot.data?.date;
@@ -451,25 +483,46 @@ class _ActivityPageState extends State<ActivityPage> {
                                 ? 2
                                 : 16 - (8 * compactSpacing),
                           ),
-                          FutureBuilder<bool>(
-                            future: _activityExists,
-                            builder: (context, snapshot) => ActivityPaperNote(
-                              key: const ValueKey('activity-entry-button'),
-                              label: 'ACTIVITY ENTRY',
-                              caption: '01 / INPUT',
-                              description: '歩数・排便を記入',
-                              color: const Color(0xffaebd91),
-                              onPressed:
-                                  !appInitializationController
-                                          .value
-                                          .isReadOnly &&
-                                      snapshot.connectionState ==
-                                          ConnectionState.done &&
-                                      !snapshot.hasError &&
-                                      snapshot.data == false
-                                  ? _openEntry
-                                  : null,
-                            ),
+                          FutureBuilder<
+                            ({
+                              DateTime date,
+                              int? steps,
+                              bool activityExists,
+                              bool dailyLogLocked,
+                              bool dailyLogConfirmed,
+                            })
+                          >(
+                            future: _clipboardSummary,
+                            builder: (context, snapshot) {
+                              final finalized =
+                                  snapshot.data?.dailyLogConfirmed == true;
+                              final unavailable =
+                                  snapshot.connectionState !=
+                                      ConnectionState.done ||
+                                  snapshot.hasError;
+                              return ActivityPaperNote(
+                                key: const ValueKey('activity-entry-button'),
+                                label: 'ACTIVITY ENTRY',
+                                caption: '01 / INPUT',
+                                description: finalized
+                                    ? '本日の記録は確定済み'
+                                    : '歩数・排便を記入',
+                                color: finalized
+                                    ? const Color(0xffa3a79b)
+                                    : const Color(0xffaebd91),
+                                completed: finalized,
+                                onPressed:
+                                    !appInitializationController
+                                            .value
+                                            .isReadOnly &&
+                                        !unavailable &&
+                                        snapshot.data?.activityExists ==
+                                            false &&
+                                        snapshot.data?.dailyLogLocked == false
+                                    ? _openEntry
+                                    : null,
+                              );
+                            },
                           ),
                           SizedBox(
                             height: textScale >= 1.4

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:or_app/core/models/activity_data.dart';
 import 'package:or_app/core/models/digestive_event.dart';
+import 'package:or_app/core/models/daily_log_confirmation.dart';
 import 'package:or_app/core/navigation/app_routes.dart';
 import 'package:or_app/core/services/app_clock.dart';
 import 'package:or_app/core/state/app_initialization_state.dart';
@@ -23,6 +24,7 @@ import '../operation_date/operation_date_test_fixture.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  late FakeIndexedDbDatabase database;
   setUpAll(() async {
     for (final (family, asset) in [
       ('IBMPlexMono', 'assets/fonts/IBMPlexMono-Regular.ttf'),
@@ -37,7 +39,7 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     AppClock.setSystemNowForTesting(() => date);
-    final database = FakeIndexedDbDatabase();
+    database = FakeIndexedDbDatabase();
     seedOperationState(database, '2026-12-22');
     final controller = AppInitializationController()..markReady();
     AppRepositoryRegistry.beginStartup(controller: controller);
@@ -78,6 +80,156 @@ void main() {
     expect(notes.first.onPressed, isNull);
     expect(notes.skip(1).every((note) => note.onPressed != null), isTrue);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Daily Log confirmation updates ENTRY note after return', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 44, bottom: 34);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPadding);
+    Future<void> advance() async {
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: const BaseCampScreenEntry(
+          screen: BaseCampScreen.activity,
+          child: ActivityPage(),
+        ),
+      ),
+    );
+    await advance();
+    var entry = tester.widget<ActivityPaperNote>(
+      find.byKey(const ValueKey('activity-entry-button')),
+    );
+    expect(entry.completed, isFalse);
+    expect(entry.description, '歩数・排便を記入');
+    expect(entry.onPressed, isNotNull);
+
+    await tester.tap(find.text('ACTIVITY RECORD'));
+    await advance();
+    final state = database.rawRecord('operation_state', 'current')!;
+    database.seed('operation_state', 'current', {
+      ...state,
+      'phase': 'finalizing',
+      'activeAttempt': {
+        'idempotencyKey': 'activity-note-finalize-test',
+        'targetLocalDate': '2026-12-22',
+        'startedAt': '2026-12-22T12:00:00.000Z',
+        'confirmationId': null,
+        'confirmationDigest': null,
+        'backupPackageDigest': null,
+        'backupGeneratedAt': null,
+        'failureCode': null,
+      },
+    });
+    await AppRepositoryRegistry.container.confirmation.save(
+      DailyLogConfirmation(
+        date: date,
+        confirmedAt: DateTime.utc(2026, 12, 22, 12),
+        morning: null,
+        food: null,
+        activity: null,
+        training: null,
+      ),
+    );
+    Navigator.of(tester.element(find.byType(ActivityHistoryPage))).pop();
+    await advance();
+
+    entry = tester.widget<ActivityPaperNote>(
+      find.byKey(const ValueKey('activity-entry-button')),
+    );
+    expect(entry.completed, isTrue);
+    expect(entry.onPressed, isNull);
+    expect(entry.description, '本日の記録は確定済み');
+    expect(find.byType(ActivityNoteCheck), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('finalized Activity entry note render evidence', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 44, bottom: 34);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPadding);
+    final state = database.rawRecord('operation_state', 'current')!;
+    database.seed('operation_state', 'current', {
+      ...state,
+      'phase': 'finalizedPendingBackup',
+      'activeAttempt': {
+        'idempotencyKey': 'activity-finalized-evidence',
+        'targetLocalDate': '2026-12-22',
+        'startedAt': '2026-12-22T12:00:00.000Z',
+        'confirmationId': 'confirmation:2026-12-22',
+        'confirmationDigest': 'evidence-digest',
+        'backupPackageDigest': null,
+        'backupGeneratedAt': null,
+        'failureCode': null,
+      },
+    });
+    await AppRepositoryRegistry.container.confirmation.save(
+      DailyLogConfirmation(
+        date: date,
+        confirmedAt: DateTime.utc(2026, 12, 22, 12),
+        morning: null,
+        food: null,
+        activity: null,
+        training: null,
+      ),
+    );
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: const ValueKey('activity-finalized-evidence'),
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          home: const BaseCampScreenEntry(
+            screen: BaseCampScreen.activity,
+            child: ActivityPage(),
+          ),
+        ),
+      ),
+    );
+    await tester.runAsync(
+      () => precacheImage(
+        const AssetImage('assets/images/themes/base_camp/entry/activity.jpg'),
+        tester.element(find.byType(ActivityPage)),
+      ),
+    );
+    await tester.pump();
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    final entry = tester.widget<ActivityPaperNote>(
+      find.byKey(const ValueKey('activity-entry-button')),
+    );
+    expect(entry.completed, isTrue);
+    expect(entry.onPressed, isNull);
+    expect(entry.description, '本日の記録は確定済み');
+    expect(find.byType(ActivityNoteCheck), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    if (Platform.environment['ACTIVITY_EVIDENCE'] == '1') {
+      final boundary = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(const ValueKey('activity-finalized-evidence')),
+      );
+      await tester.runAsync(() async {
+        final image = await boundary.toImage(pixelRatio: 1);
+        final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+        final directory = Directory('build/activity-clipboard-evidence');
+        await directory.create(recursive: true);
+        await File(
+          '${directory.path}/ActivityPage-390-finalized.png',
+        ).writeAsBytes(bytes!.buffer.asUint8List());
+        image.dispose();
+      });
+    }
   });
 
   testWidgets('Base Camp clipboard actions navigate and respect availability', (

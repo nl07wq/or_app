@@ -5,6 +5,7 @@ import 'package:or_app/core/models/meal_data.dart';
 import 'package:or_app/core/state/app_initialization_state.dart';
 import 'package:or_app/features/food/food_edit_page.dart';
 import 'package:or_app/features/food/models/daily_meal_v2_models.dart';
+import 'package:or_app/features/food/models/food_catalog_models.dart';
 import 'package:or_app/features/food/models/food_entry_sources.dart';
 import 'package:or_app/features/food/models/food_provenance_models.dart';
 import 'package:or_app/features/food/models/food_quantity_models.dart';
@@ -263,6 +264,73 @@ void main() {
     tearDown(AppRepositoryRegistry.resetForTesting);
 
     testWidgets(
+      'historical V2 edit restores thumbnails by food reference without changing snapshots',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final original = _dailyMealV2(
+          firstFoodReferenceId: '44444444-4444-4444-8444-444444444444',
+          secondFoodReferenceId: '55555555-5555-4555-8555-555555555555',
+        );
+        final meat = _visualCatalogEntry(
+          '44444444-4444-4444-8444-444444444444',
+          FoodVisualKey.meat,
+        );
+        final fish = _visualCatalogEntry(
+          '55555555-5555-4555-8555-555555555555',
+          FoodVisualKey.fish,
+        );
+        await AppRepositoryRegistry.container.dailyMealsV2.create(original);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: DailyMealV2EditPage(
+              meal: original,
+              visualCatalogEntries: {meat.foodId: meat, fish.foodId: fish},
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final meatThumbnail = find.byKey(const ValueKey('food-thumbnail-meat'));
+        final fishThumbnail = find.byKey(const ValueKey('food-thumbnail-fish'));
+        expect(meatThumbnail, findsOneWidget);
+        expect(fishThumbnail, findsOneWidget);
+        expect(
+          tester.getTopLeft(meatThumbnail).dy,
+          lessThan(tester.getTopLeft(fishThumbnail).dy),
+        );
+
+        await tester.ensureVisible(find.text('UPDATE MEAL'));
+        await tester.tap(find.text('UPDATE MEAL'));
+        await tester.pumpAndSettle();
+
+        final readBack = await AppRepositoryRegistry.container.dailyMealsV2
+            .readById(original.mealId);
+        expect(readBack, isNotNull);
+        expect(readBack!.items.map((item) => item.foodReferenceId), [
+          '44444444-4444-4444-8444-444444444444',
+          '55555555-5555-4555-8555-555555555555',
+        ]);
+        expect(
+          readBack.items.map((item) => item.nameSnapshot),
+          original.items.map((item) => item.nameSnapshot),
+        );
+        expect(
+          readBack.items.map((item) => item.quantity.value),
+          original.items.map((item) => item.quantity.value),
+        );
+        expect(
+          readBack.items.map((item) => item.nutritionConsumed.toJson()),
+          original.items.map((item) => item.nutritionConsumed.toJson()),
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
       'historical V2 edit persists changed content and reopens that snapshot',
       (tester) async {
         final original = _dailyMealV2();
@@ -453,7 +521,10 @@ const _mealId = '11111111-1111-4111-8111-111111111111';
 const _firstItemId = '22222222-2222-4222-8222-222222222222';
 const _secondItemId = '33333333-3333-4333-8333-333333333333';
 
-DailyMealV2 _dailyMealV2() {
+DailyMealV2 _dailyMealV2({
+  String? firstFoodReferenceId,
+  String? secondFoodReferenceId,
+}) {
   final timestamp = DateTime.utc(2025, 11, 24, 12);
   DailyMealItemSnapshot item({
     required String id,
@@ -461,9 +532,11 @@ DailyMealV2 _dailyMealV2() {
     required double amount,
     required double calories,
     required int sortOrder,
+    String? foodReferenceId,
     bool multiplicative = false,
   }) => DailyMealItemSnapshot(
     mealItemId: id,
+    foodReferenceId: foodReferenceId,
     nameSnapshot: name,
     quantity: FoodQuantityDefinition(
       value: amount,
@@ -509,6 +582,7 @@ DailyMealV2 _dailyMealV2() {
         amount: 100,
         calories: 100,
         sortOrder: 0,
+        foodReferenceId: firstFoodReferenceId,
         multiplicative: true,
       ),
       item(
@@ -517,9 +591,38 @@ DailyMealV2 _dailyMealV2() {
         amount: 50,
         calories: 50,
         sortOrder: 1,
+        foodReferenceId: secondFoodReferenceId,
       ),
     ],
     memo: 'preserve me',
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  );
+}
+
+FoodCatalogEntry _visualCatalogEntry(String id, FoodVisualKey visualKey) {
+  final timestamp = DateTime.utc(2025, 11, 24, 12);
+  return FoodCatalogEntry(
+    foodId: id,
+    name: id,
+    category: FoodCatalogCategory.ingredient,
+    baseQuantity: FoodQuantityDefinition(
+      value: 100,
+      unit: FoodQuantityUnit.gram,
+    ),
+    nutrition: NutritionSnapshot(
+      calories: 100,
+      protein: 10,
+      fat: 5,
+      carbohydrate: 20,
+    ),
+    nutritionStatus: NutritionStatus.declared,
+    provenance: FoodDataProvenance(
+      sourceType: FoodProvenanceSourceType.userInput,
+      capturedAt: timestamp,
+    ),
+    isArchived: false,
+    visualKey: visualKey,
     createdAt: timestamp,
     updatedAt: timestamp,
   );

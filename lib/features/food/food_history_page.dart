@@ -315,7 +315,10 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
                                           meal: legacy,
                                           returnAfterSave: true,
                                         )
-                                      : DailyMealV2EditPage(meal: v2!),
+                                      : DailyMealV2EditPage(
+                                          meal: v2!,
+                                          visualCatalogEntries: _catalogEntries,
+                                        ),
                                 ),
                               );
                               return updated == true;
@@ -343,7 +346,11 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
                                             meal: legacy,
                                             returnAfterSave: true,
                                           )
-                                        : DailyMealV2EditPage(meal: v2!),
+                                        : DailyMealV2EditPage(
+                                            meal: v2!,
+                                            visualCatalogEntries:
+                                                _catalogEntries,
+                                          ),
                                   ),
                                 );
                                 if (updated == true) await _loadRecords();
@@ -753,6 +760,7 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
         MaterialPageRoute(
           builder: (_) => FoodCatalogEditorPage(
             repository: AppRepositoryRegistry.container.foodCatalog,
+            supply: BaseCampPresentation.isActive(context),
             draft: FoodCatalogDraft(
               name: item.name,
               baseQuantity: FoodQuantityDefinition(
@@ -805,7 +813,10 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
                   (await Navigator.push<bool>(
                     context,
                     MaterialPageRoute(
-                      builder: (_) => DailyMealV2EditPage(meal: meal),
+                      builder: (_) => DailyMealV2EditPage(
+                        meal: meal,
+                        visualCatalogEntries: _catalogEntries,
+                      ),
                     ),
                   )) ==
                   true,
@@ -835,7 +846,10 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
                           final updated = await Navigator.push<bool>(
                             context,
                             MaterialPageRoute(
-                              builder: (_) => DailyMealV2EditPage(meal: meal),
+                              builder: (_) => DailyMealV2EditPage(
+                                meal: meal,
+                                visualCatalogEntries: _catalogEntries,
+                              ),
                             ),
                           );
                           if (updated == true) await _loadRecords();
@@ -1034,6 +1048,7 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
         MaterialPageRoute(
           builder: (_) => FoodCatalogEditorPage(
             repository: AppRepositoryRegistry.container.foodCatalog,
+            supply: BaseCampPresentation.isActive(context),
             draft: FoodCatalogDraft(
               name: item.nameSnapshot,
               category: item.category ?? FoodCatalogCategory.preparedFood,
