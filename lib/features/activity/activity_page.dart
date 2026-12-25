@@ -494,7 +494,10 @@ class _ActivityPageState extends State<ActivityPage> {
                           >(
                             future: _clipboardSummary,
                             builder: (context, snapshot) {
+                              final activityRecorded =
+                                  snapshot.data?.activityExists == true;
                               final finalized =
+                                  activityRecorded ||
                                   snapshot.data?.dailyLogConfirmed == true;
                               final unavailable =
                                   snapshot.connectionState !=
@@ -504,7 +507,9 @@ class _ActivityPageState extends State<ActivityPage> {
                                 key: const ValueKey('activity-entry-button'),
                                 label: 'ACTIVITY ENTRY',
                                 caption: '01 / INPUT',
-                                description: finalized
+                                description: activityRecorded
+                                    ? '本日のACTIVITYは確定済み'
+                                    : finalized
                                     ? '本日の記録は確定済み'
                                     : '歩数・排便を記入',
                                 color: finalized

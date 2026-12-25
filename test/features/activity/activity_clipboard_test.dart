@@ -78,11 +78,14 @@ void main() {
       find.byType(ActivityPaperNote),
     );
     expect(notes.first.onPressed, isNull);
+    expect(notes.first.completed, isTrue);
+    expect(notes.first.description, '本日のACTIVITYは確定済み');
+    expect(find.byType(ActivityNoteCheck), findsOneWidget);
     expect(notes.skip(1).every((note) => note.onPressed != null), isTrue);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Daily Log confirmation updates ENTRY note after return', (
+  testWidgets('Activity record updates ENTRY note after return', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -115,30 +118,8 @@ void main() {
 
     await tester.tap(find.text('ACTIVITY RECORD'));
     await advance();
-    final state = database.rawRecord('operation_state', 'current')!;
-    database.seed('operation_state', 'current', {
-      ...state,
-      'phase': 'finalizing',
-      'activeAttempt': {
-        'idempotencyKey': 'activity-note-finalize-test',
-        'targetLocalDate': '2026-12-22',
-        'startedAt': '2026-12-22T12:00:00.000Z',
-        'confirmationId': null,
-        'confirmationDigest': null,
-        'backupPackageDigest': null,
-        'backupGeneratedAt': null,
-        'failureCode': null,
-      },
-    });
-    await AppRepositoryRegistry.container.confirmation.save(
-      DailyLogConfirmation(
-        date: date,
-        confirmedAt: DateTime.utc(2026, 12, 22, 12),
-        morning: null,
-        food: null,
-        activity: null,
-        training: null,
-      ),
+    await AppRepositoryRegistry.container.activity.save(
+      ActivityData(date: date, measuredSteps: 8454, carryOver: 0),
     );
     Navigator.of(tester.element(find.byType(ActivityHistoryPage))).pop();
     await advance();
@@ -148,7 +129,7 @@ void main() {
     );
     expect(entry.completed, isTrue);
     expect(entry.onPressed, isNull);
-    expect(entry.description, '本日の記録は確定済み');
+    expect(entry.description, '本日のACTIVITYは確定済み');
     expect(find.byType(ActivityNoteCheck), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
