@@ -75,8 +75,12 @@ void main() {
     await tester.tap(button);
     await tester.pump();
     expect(finalizeTaps, 1);
+    await tester.tap(button);
+    await tester.pump();
+    expect(finalizeTaps, 1);
+    expect(find.text('DAILY CLOSE IN PROGRESS'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 900));
-    expect(tester.getSize(indicator).width, lessThan(2));
+    expect(indicator, findsNothing);
     expect(tester.takeException(), isNull);
   });
 

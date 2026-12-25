@@ -585,7 +585,8 @@ class _FinalizeDayButtonState extends State<_FinalizeDayButton>
                         widget.ready &&
                             widget.onPressed != null &&
                             !widget.busy &&
-                            !widget.finalized
+                            !widget.finalized &&
+                            !_pressed
                         ? () {
                             if (!_pressed) {
                               setState(() => _pressed = true);
@@ -615,7 +616,9 @@ class _FinalizeDayButtonState extends State<_FinalizeDayButton>
                       ),
                     ),
                     child: Text(
-                      widget.busy ? 'DAILY CLOSE IN PROGRESS' : 'FINALIZE DAY',
+                      widget.busy || _pressed
+                          ? 'DAILY CLOSE IN PROGRESS'
+                          : 'FINALIZE DAY',
                       textAlign: TextAlign.center,
                       style: _pixel(
                         11,
@@ -629,7 +632,8 @@ class _FinalizeDayButtonState extends State<_FinalizeDayButton>
                 if (widget.ready &&
                     widget.onPressed != null &&
                     !widget.busy &&
-                    !widget.finalized)
+                    !widget.finalized &&
+                    !_pressed)
                   Positioned(
                     left: 8,
                     right: 8,
