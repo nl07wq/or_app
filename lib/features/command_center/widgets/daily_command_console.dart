@@ -448,40 +448,282 @@ class _DailyCommandConsoleState extends State<DailyCommandConsole>
           ),
         ),
         const SizedBox(height: 6),
-        TextButton(
-          onPressed: ready ? onFinalize : null,
-          style: ButtonStyle(
-            minimumSize: const WidgetStatePropertyAll(Size(0, 44)),
-            shape: const WidgetStatePropertyAll(
-              RoundedRectangleBorder(
-                borderRadius: BorderRadius.all(Radius.circular(3)),
-              ),
-            ),
-            backgroundColor: WidgetStateProperty.resolveWith(
-              (states) => states.contains(WidgetState.disabled)
-                  ? const Color(0xff111c13)
-                  : const Color(0xff173b19),
-            ),
-            side: WidgetStateProperty.resolveWith(
-              (states) => BorderSide(
-                color: states.contains(WidgetState.disabled)
-                    ? const Color(0xff354a34)
-                    : _green,
-              ),
-            ),
-          ),
-          child: Text(
-            busy ? 'DAILY CLOSE IN PROGRESS' : 'FINALIZE DAY',
-            textAlign: TextAlign.center,
-            style: _pixel(
-              11,
-              ready && onFinalize != null ? _peak : const Color(0xff607957),
-            ),
-          ),
+        _FinalizeDayButton(
+          ready: ready,
+          busy: busy,
+          finalized: finalized,
+          selected: widget.selected,
+          onPressed: onFinalize,
         ),
       ],
     );
   }
+}
+
+class _FinalizeDayButton extends StatefulWidget {
+  const _FinalizeDayButton({
+    required this.ready,
+    required this.busy,
+    required this.finalized,
+    required this.selected,
+    required this.onPressed,
+  });
+
+  final bool ready;
+  final bool busy;
+  final bool finalized;
+  final bool selected;
+  final VoidCallback? onPressed;
+
+  @override
+  State<_FinalizeDayButton> createState() => _FinalizeDayButtonState();
+}
+
+class _FinalizeDayButtonState extends State<_FinalizeDayButton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _cycle = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 3),
+  );
+  bool _pressed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    DeviceSettingsController.instance.addListener(_syncCycle);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncCycle();
+  }
+
+  @override
+  void didUpdateWidget(_FinalizeDayButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if ((!oldWidget.ready && widget.ready) ||
+        (oldWidget.busy && !widget.busy && !widget.finalized)) {
+      _pressed = false;
+    }
+    _syncCycle();
+  }
+
+  void _syncCycle([bool? reducedMotion]) {
+    final reduced =
+        reducedMotion ??
+        DeviceSettingsController.instance.value.resolvesReducedMotion(
+          MediaQuery.disableAnimationsOf(context),
+        );
+    final active =
+        widget.ready &&
+        widget.onPressed != null &&
+        !widget.busy &&
+        !widget.finalized &&
+        widget.selected &&
+        !_pressed &&
+        !reduced &&
+        TickerMode.valuesOf(context).enabled;
+    if (active) {
+      if (!_cycle.isAnimating) _cycle.repeat();
+    } else if (_cycle.isAnimating || _cycle.value != 0) {
+      _cycle.stop();
+      _cycle.value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    DeviceSettingsController.instance.removeListener(_syncCycle);
+    _cycle.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: DeviceSettingsController.instance,
+    builder: (context, settings, _) {
+      final reduced = settings.resolvesReducedMotion(
+        MediaQuery.disableAnimationsOf(context),
+      );
+      return AnimatedBuilder(
+        animation: _cycle,
+        builder: (context, _) {
+          final indicatorProgress =
+              !widget.ready ||
+                  widget.onPressed == null ||
+                  widget.finalized ||
+                  widget.busy
+              ? 0.0
+              : reduced
+              ? .32
+              : _pressed
+              ? 0.0
+              : (_cycle.value / (1900 / 3000)).clamp(0.0, 1.0).toDouble();
+          final borderActive =
+              widget.ready &&
+              widget.onPressed != null &&
+              !widget.busy &&
+              !widget.finalized &&
+              widget.selected &&
+              !_pressed &&
+              !reduced;
+          return CustomPaint(
+            key: const ValueKey('daily-command-finalize-frame'),
+            foregroundPainter: _FinalizeBorderGlintPainter(
+              phase: _cycle.value,
+              active: borderActive,
+            ),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                SizedBox(
+                  width: double.infinity,
+                  child: TextButton(
+                    key: const ValueKey('daily-command-finalize-button'),
+                    onPressed:
+                        widget.ready &&
+                            widget.onPressed != null &&
+                            !widget.busy &&
+                            !widget.finalized
+                        ? () {
+                            if (!_pressed) {
+                              setState(() => _pressed = true);
+                              _syncCycle();
+                            }
+                            widget.onPressed?.call();
+                          }
+                        : null,
+                    style: ButtonStyle(
+                      minimumSize: const WidgetStatePropertyAll(Size(0, 44)),
+                      shape: const WidgetStatePropertyAll(
+                        RoundedRectangleBorder(
+                          borderRadius: BorderRadius.all(Radius.circular(3)),
+                        ),
+                      ),
+                      backgroundColor: WidgetStateProperty.resolveWith(
+                        (states) => states.contains(WidgetState.disabled)
+                            ? const Color(0xff111c13)
+                            : const Color(0xff173b19),
+                      ),
+                      side: WidgetStateProperty.resolveWith(
+                        (states) => BorderSide(
+                          color: states.contains(WidgetState.disabled)
+                              ? const Color(0xff354a34)
+                              : _green,
+                        ),
+                      ),
+                    ),
+                    child: Text(
+                      widget.busy ? 'DAILY CLOSE IN PROGRESS' : 'FINALIZE DAY',
+                      textAlign: TextAlign.center,
+                      style: _pixel(
+                        11,
+                        widget.ready && widget.onPressed != null
+                            ? _peak
+                            : const Color(0xff607957),
+                      ),
+                    ),
+                  ),
+                ),
+                if (widget.ready &&
+                    widget.onPressed != null &&
+                    !widget.busy &&
+                    !widget.finalized)
+                  Positioned(
+                    left: 8,
+                    right: 8,
+                    top: 2,
+                    height: 2,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) => SizedBox.expand(
+                        key: const ValueKey(
+                          'daily-command-finalize-indicator-track',
+                        ),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: SizedBox(
+                            key: const ValueKey(
+                              'daily-command-finalize-indicator',
+                            ),
+                            width: constraints.maxWidth * indicatorProgress,
+                            height: 2,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: _peak,
+                                boxShadow: reduced
+                                    ? const []
+                                    : const [
+                                        BoxShadow(
+                                          color: Color(0x9c80ef70),
+                                          blurRadius: 4,
+                                        ),
+                                      ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
+      );
+    },
+  );
+}
+
+class _FinalizeBorderGlintPainter extends CustomPainter {
+  const _FinalizeBorderGlintPainter({
+    required this.phase,
+    required this.active,
+  });
+
+  final double phase;
+  final bool active;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (!active || size.isEmpty) return;
+    final path = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          (Offset.zero & size).deflate(1.2),
+          const Radius.circular(3),
+        ),
+      );
+    final metric = path.computeMetrics().first;
+    final length = metric.length;
+    final start = phase * length;
+    final end = start + length * .13;
+    final segments = <Path>[
+      metric.extractPath(start, math.min(end, length)),
+      if (end > length) metric.extractPath(0, end - length),
+    ];
+    final glow = Paint()
+      ..color = _peak.withValues(alpha: .78)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 5
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3.8);
+    final core = Paint()
+      ..color = _peak
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.3
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    for (final segment in segments) {
+      canvas.drawPath(segment, glow);
+      canvas.drawPath(segment, core);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _FinalizeBorderGlintPainter oldDelegate) =>
+      phase != oldDelegate.phase || active != oldDelegate.active;
 }
 
 DailyCommandCompletionItem _reportItem(String label, bool recorded) =>

@@ -187,7 +187,11 @@ void main() {
           );
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 400));
-          expect(tester.takeException(), isNull);
+          expect(
+            tester.takeException(),
+            isNull,
+            reason: 'layout overflow in ${page.runtimeType}',
+          );
           if (Platform.environment['ACTIVITY_EVIDENCE'] == '1') {
             final boundary = tester.renderObject<RenderRepaintBoundary>(
               find.byKey(const ValueKey('activity-evidence')),
@@ -225,7 +229,13 @@ void main() {
             expect(find.text('DATA CENTER'), findsOneWidget);
             final clipboard = find.byType(ActivityClipboard);
             final clipboardRect = tester.getRect(clipboard);
-            expect(clipboardRect.bottom, closeTo(844, 1));
+            final expectedBottomClearance = tester.view.padding.bottom < 14
+                ? 14.0
+                : tester.view.padding.bottom;
+            expect(
+              844 - clipboardRect.bottom,
+              closeTo(expectedBottomClearance, 1),
+            );
             final today = find.textContaining('/  TODAY');
             expect(today, findsOneWidget);
             expect(
@@ -254,7 +264,17 @@ void main() {
             final data = tester.getRect(notes.at(2));
             expect(entry.width, closeTo(record.width, 1));
             expect(entry.height, greaterThanOrEqualTo(80));
-            expect(record.top - entry.bottom, closeTo(scale == 1 ? 13 : 8, 1));
+            expect(
+              record.top - entry.bottom,
+              closeTo(
+                scale >= 1.4
+                    ? 2
+                    : scale == 1
+                    ? 13
+                    : 8,
+                1,
+              ),
+            );
             expect(data.width, closeTo(222, 1));
             expect(data.height, greaterThanOrEqualTo(62));
             expect(

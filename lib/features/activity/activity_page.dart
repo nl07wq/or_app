@@ -352,7 +352,8 @@ class _ActivityPageState extends State<ActivityPage> {
       foregroundColor: const Color(0xffe9dfc5),
     ),
     body: SafeArea(
-      bottom: false,
+      bottom: true,
+      minimum: const EdgeInsets.only(bottom: 14),
       child: LayoutBuilder(
         builder: (context, viewport) {
           final headerWidth = viewport.maxWidth;
@@ -394,6 +395,7 @@ class _ActivityPageState extends State<ActivityPage> {
                 Expanded(
                   child: ActivityClipboard(
                     leadingSpace: leadingSpace,
+                    topPadding: textScale >= 1.4 ? 28 : 32,
                     child: Theme(
                       data: Theme.of(context).copyWith(
                         colorScheme: Theme.of(context).colorScheme.copyWith(
@@ -444,7 +446,11 @@ class _ActivityPageState extends State<ActivityPage> {
                               );
                             },
                           ),
-                          SizedBox(height: 16 - (8 * compactSpacing)),
+                          SizedBox(
+                            height: textScale >= 1.4
+                                ? 2
+                                : 16 - (8 * compactSpacing),
+                          ),
                           FutureBuilder<bool>(
                             future: _activityExists,
                             builder: (context, snapshot) => ActivityPaperNote(
@@ -465,7 +471,11 @@ class _ActivityPageState extends State<ActivityPage> {
                                   : null,
                             ),
                           ),
-                          SizedBox(height: 13 - (5 * compactSpacing)),
+                          SizedBox(
+                            height: textScale >= 1.4
+                                ? 2
+                                : 13 - (5 * compactSpacing),
+                          ),
                           ActivityPaperNote(
                             label: 'ACTIVITY RECORD',
                             caption: '02 / ARCHIVE',
@@ -481,9 +491,17 @@ class _ActivityPageState extends State<ActivityPage> {
                               if (mounted) _refreshActivityEntry();
                             },
                           ),
-                          SizedBox(height: 16 - (8 * compactSpacing)),
+                          SizedBox(
+                            height: textScale >= 1.4
+                                ? 2
+                                : 16 - (8 * compactSpacing),
+                          ),
                           const Divider(color: Color(0xff879378), height: 1),
-                          SizedBox(height: 10 - (6 * compactSpacing)),
+                          SizedBox(
+                            height: textScale >= 1.4
+                                ? 2
+                                : 10 - (6 * compactSpacing),
+                          ),
                           Align(
                             alignment: Alignment.centerRight,
                             child: Padding(

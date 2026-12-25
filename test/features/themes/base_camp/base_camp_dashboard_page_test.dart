@@ -24,6 +24,8 @@ import 'package:or_app/core/services/daily_log_confirmation_state.dart';
 import 'package:or_app/features/themes/base_camp/widgets/base_camp_expanded_progress.dart';
 import 'package:or_app/core/services/system_diagnostics.dart';
 import 'package:or_app/features/dashboard/widgets/operation_ambient_animation.dart';
+import 'package:or_app/features/command_center/pages/command_center_page.dart';
+import 'package:or_app/features/command_center/widgets/brief_debrief_page.dart';
 import 'package:or_app/features/report_sync/models/formal_record_change.dart';
 import 'package:or_app/features/report_sync/models/morning_brief_record.dart';
 import 'package:or_app/features/repositories/app_repository_container.dart';
@@ -1689,6 +1691,49 @@ void main() {
 
     expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('BRIEF and DEBRIEF progress cards open their matching tabs', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(const MaterialApp(home: BaseCampDashboardPage()));
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    final grid = find.byKey(const ValueKey('base-camp-progress-grid'));
+    for (final (label, expectedTab) in [
+      ('BRIEF', BriefDebriefTab.dailyBrief),
+      ('DEBRIEF', BriefDebriefTab.dailyDebrief),
+    ]) {
+      final card = find.descendant(of: grid, matching: find.text(label));
+      await tester.ensureVisible(card);
+      await tester.tap(card);
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final page = tester.widget<CommandCenterPage>(
+        find.byType(CommandCenterPage),
+      );
+      expect(page.showBaseCampEntry, isFalse);
+      expect(page.initialSection, CommandCenterSection.briefDebrief);
+      expect(page.initialBriefDebriefTab, expectedTab);
+      expect(
+        tester
+            .widget<BriefDebriefPage>(find.byType(BriefDebriefPage))
+            .initialTab,
+        expectedTab,
+      );
+
+      await tester.pageBack();
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byType(BaseCampDashboardPage), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
   });
 
   testWidgets('current formal-record event refreshes the cached snapshot', (

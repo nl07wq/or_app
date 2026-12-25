@@ -9,10 +9,12 @@ class ActivityClipboard extends StatelessWidget {
     required this.child,
     this.leadingSpace = 0,
     this.trailingSpace = 0,
+    this.topPadding = 32,
   });
   final Widget child;
   final double leadingSpace;
   final double trailingSpace;
+  final double topPadding;
 
   static const ink = Color(0xff25392e);
   static const green = Color(0xff314d39);
@@ -21,7 +23,7 @@ class ActivityClipboard extends StatelessWidget {
   Widget build(BuildContext context) => CustomPaint(
     painter: const _ClipboardPainter(),
     child: Padding(
-      padding: const EdgeInsets.fromLTRB(27, 32, 27, 20),
+      padding: EdgeInsets.fromLTRB(27, topPadding, 27, 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

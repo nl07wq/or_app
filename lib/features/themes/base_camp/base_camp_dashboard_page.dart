@@ -514,6 +514,8 @@ class _BaseCampDashboardPageState extends State<BaseCampDashboardPage> {
                                                     ),
                                                 onOpenDetail: (page) =>
                                                     _openExpanded(page),
+                                                onOpenProgressRecord:
+                                                    _openProgressRecord,
                                               ),
                                             ),
                                       ),
@@ -614,6 +616,7 @@ class _TacticalTerminal extends StatelessWidget {
     required this.page,
     required this.onPageChanged,
     required this.onOpenDetail,
+    required this.onOpenProgressRecord,
   });
   final GlobalKey<_BreathingSoldierCompartmentState> soldierCompartmentKey;
   final _TerminalSnapshot snapshot;
@@ -625,6 +628,7 @@ class _TacticalTerminal extends StatelessWidget {
   final int page;
   final ValueChanged<int> onPageChanged;
   final ValueChanged<_TerminalPage> onOpenDetail;
+  final ValueChanged<int> onOpenProgressRecord;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -701,6 +705,7 @@ class _TacticalTerminal extends StatelessWidget {
                           snapshot: snapshot,
                           food: food,
                           training: training,
+                          onOpenProgressRecord: onOpenProgressRecord,
                         ),
                       ),
                       _TerminalInformationPage(
@@ -2292,10 +2297,12 @@ class _ProgressPreview extends StatelessWidget {
     required this.snapshot,
     required this.food,
     required this.training,
+    required this.onOpenProgressRecord,
   });
   final _TerminalSnapshot snapshot;
   final FoodSummary? food;
   final TrainingSummary? training;
+  final ValueChanged<int> onOpenProgressRecord;
 
   @override
   Widget build(BuildContext context) {
@@ -2342,14 +2349,14 @@ class _ProgressPreview extends StatelessWidget {
           snapshot.briefRecorded ? 'COMPLETE' : 'NO DATA',
           progress: lamps[3],
           compact: true,
-          onTap: () => Navigator.of(context).pushNamed(AppRoutes.commandCenter),
+          onTap: () => onOpenProgressRecord(3),
         ),
         _LcdProgressCard(
           'DEBRIEF',
           snapshot.debriefRecorded ? 'COMPLETE' : 'NO DATA',
           progress: lamps[4],
           compact: true,
-          onTap: () => Navigator.of(context).pushNamed(AppRoutes.commandCenter),
+          onTap: () => onOpenProgressRecord(4),
         ),
       ],
     );
