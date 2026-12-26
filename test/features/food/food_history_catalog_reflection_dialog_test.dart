@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:or_app/features/food/services/food_history_catalog_registration_store.dart';
+import 'package:or_app/features/food/widgets/food_supply_v13.dart';
 import 'package:or_app/features/food/widgets/food_history_catalog_reflection_dialog.dart';
 
 void main() {
@@ -25,11 +26,15 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final supplyTheme = foodSupplyTheme(ThemeData(fontFamily: 'MPlus1Code'));
+      final testTheme = supplyTheme.copyWith(
+        textTheme: supplyTheme.textTheme.apply(fontFamily: 'MPlus1Code'),
+      );
       FoodHistoryReflectionChoice? selected;
 
       await tester.pumpWidget(
         MaterialApp(
-          theme: ThemeData(fontFamily: 'MPlus1Code'),
+          theme: testTheme,
           builder: (_, child) => RepaintBoundary(
             key: const ValueKey('food-reflection-capture'),
             child: child!,
