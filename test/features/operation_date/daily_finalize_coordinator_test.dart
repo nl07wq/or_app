@@ -65,6 +65,34 @@ void main() {
       },
     );
 
+    test(
+      'shared readiness validation accepts the prepared active date',
+      () async {
+        final fixture = await _fixture('2026-07-31');
+        await fixture.coordinator.prepareDailyDebrief(
+          targetLocalDate: OperationLocalDate.parse('2026-07-31'),
+        );
+
+        await expectLater(
+          fixture.coordinator.validateReadyForFinalize(),
+          completes,
+        );
+      },
+    );
+
+    test('shared readiness validation rejects an inactive debrief', () async {
+      final fixture = await _fixture('2026-07-31');
+      await fixture.coordinator.prepareDailyDebrief(
+        targetLocalDate: OperationLocalDate.parse('2026-07-31'),
+      );
+      fixture.debriefActive = false;
+
+      await expectLater(
+        fixture.coordinator.validateReadyForFinalize(),
+        throwsA(isA<StateError>()),
+      );
+    });
+
     test('finalize is read-only blocked when DD is not ACTIVE', () async {
       final fixture = await _fixture('2026-07-31');
       await fixture.coordinator.prepareDailyDebrief(

@@ -596,17 +596,10 @@ class _DailyCommandPageState extends State<_DailyCommandPage> {
     OperationState state,
     DailyDebriefRecord? debrief,
   ) async {
-    if (state.phase != OperationPhase.awaitingDebrief) return false;
-    final container = AppRepositoryRegistry.container;
-    if (debrief == null ||
-        await container.dailyDebriefSources.projectLifecycle(debrief) !=
-            DailyDebriefLifecycleStatus.active) {
-      return false;
-    }
     try {
       await DailyFinalizeCoordinatorFactory.production()
-          .validateCurrentSourceSnapshot(state);
-      return true;
+          .validateReadyForFinalize(state);
+      return debrief?.localDate == state.operationDate.value;
     } catch (_) {
       return false;
     }

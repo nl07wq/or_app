@@ -161,10 +161,7 @@ class DailyFinalizeCoordinator {
           StateError('Daily close is not awaiting a debrief.'),
         );
       }
-      _verifyAttemptKey(state);
-      await validateAwaitingState(state);
-      await validateCurrentSourceSnapshot(state);
-      await validatePreparedDailyDebrief(targetLocalDate.value);
+      await validateReadyForFinalize(state);
 
       try {
         final backup = await _backupVerifier.generateAndVerify();
@@ -176,6 +173,21 @@ class DailyFinalizeCoordinator {
         throw DailyFinalizeException(_integrity.failureCode(error), error);
       }
     });
+  }
+
+  /// Applies the same authoritative checks used by [finalize] to readiness
+  /// surfaces. A saved record's existence alone is not sufficient: the
+  /// operation attempt, current source snapshot, and active same-date
+  /// debrief must all still match.
+  Future<void> validateReadyForFinalize([OperationState? value]) async {
+    final state = value ?? await _operationState.requireCurrent();
+    if (state.phase != OperationPhase.awaitingDebrief) {
+      throw StateError('Daily close is not awaiting a debrief.');
+    }
+    _verifyAttemptKey(state);
+    await validateAwaitingState(state);
+    await validateCurrentSourceSnapshot(state);
+    await validatePreparedDailyDebrief(state.operationDate.value);
   }
 
   Future<DailyFinalizeResult?> recover() async {

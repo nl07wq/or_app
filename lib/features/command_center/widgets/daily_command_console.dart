@@ -308,10 +308,10 @@ class _DailyCommandConsoleState extends State<DailyCommandConsole>
       model.foodCompletion,
       model.activityCompletion,
     ];
-    final ready =
-        model.validation.canFinalize &&
-        finalizeReady &&
-        phase == OperationPhase.awaitingDebrief;
+    final ready = finalizeReady && phase == OperationPhase.awaitingDebrief;
+    final debriefIsCurrent = phase == OperationPhase.awaitingDebrief
+        ? finalizeReady
+        : widget.debriefRecorded;
     final finalized =
         widget.savedFinalization ||
         phase == OperationPhase.finalizedPendingBackup ||
@@ -342,7 +342,11 @@ class _DailyCommandConsoleState extends State<DailyCommandConsole>
           onTap: () => widget.onOpenReport(BriefDebriefTab.dailyBrief),
         ),
         _LogRow(
-          item: _reportItem('DEBRIEF', widget.debriefRecorded),
+          item: _reportItem(
+            'DEBRIEF',
+            debriefIsCurrent,
+            incomplete: widget.debriefRecorded && !debriefIsCurrent,
+          ),
           entry: _entry,
           index: 5,
           onTap: () => widget.onOpenReport(BriefDebriefTab.dailyDebrief),
@@ -434,7 +438,9 @@ class _DailyCommandConsoleState extends State<DailyCommandConsole>
                               ),
                               width: two ? (width - 16) / 2 : width,
                               child: Text(
-                                'DAILY DEBRIEF',
+                                widget.debriefRecorded
+                                    ? 'DAILY DEBRIEF\n更新または検証が必要'
+                                    : 'DAILY DEBRIEF',
                                 style: _prose(11, color),
                               ),
                             ),
@@ -730,14 +736,19 @@ class _FinalizeBorderGlintPainter extends CustomPainter {
       phase != oldDelegate.phase || active != oldDelegate.active;
 }
 
-DailyCommandCompletionItem _reportItem(String label, bool recorded) =>
-    DailyCommandCompletionItem(
-      label: label,
-      state: recorded
-          ? DailyCommandModuleState.recorded
-          : DailyCommandModuleState.missing,
-      missingRequirements: const [],
-    );
+DailyCommandCompletionItem _reportItem(
+  String label,
+  bool recorded, {
+  bool incomplete = false,
+}) => DailyCommandCompletionItem(
+  label: label,
+  state: recorded
+      ? DailyCommandModuleState.recorded
+      : incomplete
+      ? DailyCommandModuleState.invalid
+      : DailyCommandModuleState.missing,
+  missingRequirements: const [],
+);
 
 class _HousingPlate extends StatelessWidget {
   const _HousingPlate({

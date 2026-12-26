@@ -20,7 +20,6 @@ import '../../operation_date/models/operation_state.dart';
 import '../../operation_date/models/daily_finalize_result.dart';
 import '../../operation_date/models/operation_local_date.dart';
 import '../../operation_date/services/daily_finalize_coordinator_factory.dart';
-import '../../report_sync/models/daily_debrief_record.dart';
 import '../../report_sync/models/daily_debrief_state.dart';
 import '../../repositories/app_repository_container.dart';
 import '../../themes/base_camp/base_camp_presentation.dart';
@@ -356,20 +355,12 @@ class _DailyLogSectionState extends State<DailyLogSection> {
     final state = await container.operationState.requireCurrent();
     var finalizeReady = false;
     if (state.phase == OperationPhase.awaitingDebrief) {
-      final debrief = await container.dailyDebriefs.readByLocalDate(
-        state.operationDate.value,
-      );
-      finalizeReady =
-          debrief != null &&
-          await container.dailyDebriefSources.projectLifecycle(debrief) ==
-              DailyDebriefLifecycleStatus.active;
-      if (finalizeReady) {
-        try {
-          await DailyFinalizeCoordinatorFactory.production()
-              .validateCurrentSourceSnapshot(state);
-        } catch (_) {
-          finalizeReady = false;
-        }
+      try {
+        await DailyFinalizeCoordinatorFactory.production()
+            .validateReadyForFinalize(state);
+        finalizeReady = true;
+      } catch (_) {
+        finalizeReady = false;
       }
     }
     return _DailyCloseUiState(phase: state.phase, finalizeReady: finalizeReady);

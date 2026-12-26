@@ -81,6 +81,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('食品DB登録後の反映'), findsOneWidget);
       expect(find.text('食品名称の長いテストデータ'), findsOneWidget);
+      expect(find.text('名称'), findsOneWidget);
+      expect(find.text('栄養／基準量'), findsOneWidget);
+      expect(find.text('ブランド'), findsNothing);
+      expect(find.text('カテゴリ'), findsNothing);
       expect(tester.takeException(), isNull);
       const captureDir = String.fromEnvironment('FOOD_REFLECTION_CAPTURE_DIR');
       if (captureDir.isNotEmpty) {

@@ -26,6 +26,11 @@ class FoodHistoryCatalogRecordReview {
   final DailyMealV2? updatedV2Meal;
 
   bool get canUpdateRecord => recordUpdateDisabledReason == null;
+
+  bool get hasContentChanges => changedFields.any((field) => field != 'サムネイル');
+
+  bool get onlyThumbnailChanged =>
+      changedFields.length == 1 && changedFields.single == 'サムネイル';
 }
 
 /// Builds the comparison and candidate update from immutable history plus the

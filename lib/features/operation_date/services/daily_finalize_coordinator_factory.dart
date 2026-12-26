@@ -42,7 +42,9 @@ abstract final class DailyFinalizeCoordinatorFactory {
       saveDailyAggregate: container.dailyAggregates.put,
       validatePreparedDailyDebrief: (date) async {
         final record = await container.dailyDebriefs.readByLocalDate(date);
-        if (record == null) {
+        if (record == null ||
+            record.localDate != date ||
+            record.sources.dailyAggregate.operationDate != date) {
           throw StateError('DAILY DEBRIEF is required before finalize.');
         }
         final lifecycle = await container.dailyDebriefSources.projectLifecycle(

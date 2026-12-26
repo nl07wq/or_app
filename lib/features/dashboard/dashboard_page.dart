@@ -66,7 +66,6 @@ import '../operation_date/services/daily_finalize_coordinator_factory.dart';
 import '../operation_date/services/operation_date_service.dart';
 import '../operation_date/state/finalize_date_transition.dart';
 import '../operation_date/widgets/operation_date_presentation_switcher.dart';
-import '../report_sync/models/daily_debrief_record.dart';
 import '../report_sync/models/daily_debrief_state.dart';
 import '../report_sync/models/morning_brief_state.dart';
 import '../schedule/models/schedule_plan_revision.dart';
@@ -2394,13 +2393,10 @@ class _DashboardOperationOverviewState
     if (state.phase == OperationPhase.awaitingDebrief) {
       final debrief = await AppRepositoryRegistry.container.dailyDebriefs
           .readByLocalDate(state.operationDate.value);
-      if (debrief != null &&
-          await AppRepositoryRegistry.container.dailyDebriefSources
-                  .projectLifecycle(debrief) ==
-              DailyDebriefLifecycleStatus.active) {
+      if (debrief?.localDate == state.operationDate.value) {
         try {
           await DailyFinalizeCoordinatorFactory.production()
-              .validateCurrentSourceSnapshot(state);
+              .validateReadyForFinalize(state);
           dailyDebriefFinalizeReady = true;
         } catch (_) {}
       }

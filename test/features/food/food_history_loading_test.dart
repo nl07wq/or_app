@@ -424,13 +424,7 @@ void main() {
       await tester.tap(save);
       await tester.pumpAndSettle();
       expect(find.byType(FoodCatalogEditorPage), findsNothing);
-      expect(find.text('食品DB登録後の反映'), findsOneWidget);
-      final reflection = find.byKey(
-        const ValueKey('food-reflection-thumbnail-only'),
-      );
-      await tester.ensureVisible(reflection);
-      await tester.tap(reflection);
-      await tester.pumpAndSettle();
+      expect(find.text('食品DB登録後の反映'), findsNothing);
       expect(find.text('ADD TO FOOD DATABASE'), findsNothing);
       final registered = find.widgetWithText(OutlinedButton, 'REGISTERED');
       expect(registered, findsOneWidget);
@@ -494,55 +488,72 @@ void main() {
     expect(find.text('ADD TO FOOD DATABASE'), findsOneWidget);
   });
 
-  testWidgets('canceling catalog reflection keeps only the DB registration', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    _seed(database, _meal(id: 'legacy-cancel', date: '2026-07-26'));
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: BaseCampRetroTheme.apply(ThemeData.dark()),
-        home: const FoodHistoryPage(),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Rice'));
-    await tester.pumpAndSettle();
-    final action = find.widgetWithText(OutlinedButton, 'ADD TO FOOD DATABASE');
-    await tester.ensureVisible(action);
-    await tester.tap(action);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('SAVE'));
-    await tester.pumpAndSettle();
-    expect(find.text('食品DB登録後の反映'), findsOneWidget);
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('food-reflection-cancel')),
-    );
-    await tester.tap(find.byKey(const ValueKey('food-reflection-cancel')));
-    await tester.pumpAndSettle();
+  testWidgets(
+    'canceling catalog reflection keeps record unchanged and can be reopened',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      _seed(database, _meal(id: 'legacy-cancel', date: '2026-07-26'));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: BaseCampRetroTheme.apply(ThemeData.dark()),
+          home: const FoodHistoryPage(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Rice'));
+      await tester.pumpAndSettle();
+      final action = find.widgetWithText(
+        OutlinedButton,
+        'ADD TO FOOD DATABASE',
+      );
+      await tester.ensureVisible(action);
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, 'Different Rice');
+      await tester.tap(find.text('SAVE'));
+      await tester.pumpAndSettle();
+      expect(find.text('食品DB登録後の反映'), findsOneWidget);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('food-reflection-cancel')),
+      );
+      await tester.tap(find.byKey(const ValueKey('food-reflection-cancel')));
+      await tester.pumpAndSettle();
 
-    final key = FoodHistoryCatalogRegistrationStore.legacyItemKey(
-      'legacy-cancel',
-      0,
-    );
-    expect(
-      await FoodHistoryCatalogRegistrationStore.readReflections(),
-      isNot(contains(key)),
-    );
-    expect(await FoodRepository.getAll(), hasLength(1));
-    final savedMeal = (await FoodRepository.getAll()).single;
-    expect(savedMeal.id, 'legacy-cancel');
-    expect(savedMeal.items.single.name, 'Rice');
-    expect(
-      await FoodHistoryCatalogRegistrationStore.readAll(),
-      containsPair(key, isNotEmpty),
-    );
-    expect(find.text('REGISTERED'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+      final key = FoodHistoryCatalogRegistrationStore.legacyItemKey(
+        'legacy-cancel',
+        0,
+      );
+      expect(
+        await FoodHistoryCatalogRegistrationStore.readReflections(),
+        isNot(contains(key)),
+      );
+      expect(await FoodRepository.getAll(), hasLength(1));
+      final savedMeal = (await FoodRepository.getAll()).single;
+      expect(savedMeal.id, 'legacy-cancel');
+      expect(savedMeal.items.single.name, 'Rice');
+      expect(
+        await FoodHistoryCatalogRegistrationStore.readAll(),
+        containsPair(key, isNotEmpty),
+      );
+      final chooseAgain = find.text('反映方法を選択');
+      expect(chooseAgain, findsOneWidget);
+      await tester.ensureVisible(chooseAgain);
+      await tester.tap(chooseAgain);
+      await tester.pumpAndSettle();
+      expect(find.text('食品DB登録後の反映'), findsOneWidget);
+      final databaseOnly = find.byKey(
+        const ValueKey('food-reflection-database-only'),
+      );
+      await tester.ensureVisible(databaseOnly);
+      await tester.tap(databaseOnly);
+      await tester.pumpAndSettle();
+      expect(find.text('REGISTERED'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('BASE CAMP V2 history registration opens the supply editor', (
     tester,
@@ -595,6 +606,60 @@ void main() {
       FoodHistoryReflectionChoice.databaseOnly,
     );
     expect(find.text('REGISTERED'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('V2 substantive reflection updates only the selected item', (
+    tester,
+  ) async {
+    _seedV2(database, foodReferenceId: null, name: 'V2 history item');
+    const mealId = '44444444-4444-4444-8444-444444444444';
+    const itemId = '55555555-5555-4555-8555-555555555555';
+    final original = await AppRepositoryRegistry.container.dailyMealsV2
+        .readById(mealId);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: BaseCampRetroTheme.apply(ThemeData.dark()),
+        home: const FoodHistoryPage(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('V2 history item'));
+    await tester.pumpAndSettle();
+    final action = find.widgetWithText(OutlinedButton, 'ADD TO FOOD DATABASE');
+    await tester.ensureVisible(action);
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'Updated V2 food');
+    final save = find.text('SAVE');
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(find.text('食品DB登録後の反映'), findsOneWidget);
+    expect(find.text('名称'), findsOneWidget);
+    expect(find.text('カテゴリ'), findsOneWidget);
+    expect(find.text('ブランド'), findsNothing);
+    final recordUpdate = find.byKey(
+      const ValueKey('food-reflection-record-update'),
+    );
+    await tester.ensureVisible(recordUpdate);
+    await tester.tap(recordUpdate);
+    await tester.pumpAndSettle();
+
+    final updated = await AppRepositoryRegistry.container.dailyMealsV2.readById(
+      mealId,
+    );
+    expect(updated?.mealId, original?.mealId);
+    expect(updated?.items, hasLength(1));
+    expect(updated?.items.single.mealItemId, itemId);
+    expect(updated?.items.single.nameSnapshot, 'Updated V2 food');
+    expect(updated?.items.single.foodReferenceId, isNotNull);
+    expect(updated?.items.single.nutritionConsumed.calories, 200);
+    final key = FoodHistoryCatalogRegistrationStore.v2ItemKey(mealId, itemId);
+    expect(
+      (await FoodHistoryCatalogRegistrationStore.readReflections())[key],
+      FoodHistoryReflectionChoice.recordUpdated,
+    );
     expect(tester.takeException(), isNull);
   });
 

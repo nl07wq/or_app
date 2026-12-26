@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/food_history_catalog_registration_store.dart';
+import 'food_supply_v13.dart';
 
 class FoodHistoryCatalogReflectionDialog extends StatelessWidget {
   const FoodHistoryCatalogReflectionDialog({
@@ -23,9 +24,35 @@ class FoodHistoryCatalogReflectionDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final rows = beforeValues.keys.toList(growable: false);
+    final supply = isFoodSupply(context);
+    final background = supply ? const Color(0xffe7ddbf) : colors.surface;
+    final panel = supply ? const Color(0xfff1e8cf) : colors.surfaceContainer;
+    final primary = supply ? const Color(0xff3e4936) : colors.primary;
+    final ink = supply ? const Color(0xff3d4937) : colors.onSurface;
+    final muted = supply ? const Color(0xff66705a) : colors.onSurfaceVariant;
+    final outline = supply ? const Color(0xff9b8d6d) : colors.outlineVariant;
+    final rows = beforeValues.keys
+        .where(changedFields.contains)
+        .toList(growable: false);
     return AlertDialog(
-      title: const Text('食品DB登録後の反映'),
+      backgroundColor: background,
+      surfaceTintColor: Colors.transparent,
+      title: DecoratedBox(
+        decoration: BoxDecoration(
+          color: supply ? const Color(0xff3e4936) : Colors.transparent,
+          borderRadius: BorderRadius.circular(5),
+        ),
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: supply ? 12 : 0,
+            vertical: supply ? 9 : 0,
+          ),
+          child: Text(
+            '食品DB登録後の反映',
+            style: supply ? const TextStyle(color: Color(0xfff0e8d2)) : null,
+          ),
+        ),
+      ),
       content: SizedBox(
         width: double.maxFinite,
         child: ConstrainedBox(
@@ -36,21 +63,27 @@ class FoodHistoryCatalogReflectionDialog extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(foodName, style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: 8),
-                const Text('履歴の値と、保存した食品DBの値を比較してください。'),
+                Text(
+                  foodName,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    color: ink,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '履歴と食品DBの変更項目',
+                  style: TextStyle(color: muted, fontSize: 12),
+                ),
                 const SizedBox(height: 10),
                 for (final label in rows)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        border: Border.all(
-                          color: changedFields.contains(label)
-                              ? colors.primary
-                              : colors.outlineVariant,
-                        ),
-                        borderRadius: BorderRadius.circular(5),
+                        color: panel,
+                        border: Border.all(color: outline),
+                        borderRadius: BorderRadius.circular(supply ? 4 : 5),
                       ),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
@@ -65,31 +98,45 @@ class FoodHistoryCatalogReflectionDialog extends StatelessWidget {
                                 Expanded(
                                   child: Text(
                                     label,
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.labelMedium,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelMedium
+                                        ?.copyWith(
+                                          color: ink,
+                                          fontWeight: FontWeight.w700,
+                                        ),
                                   ),
                                 ),
-                                if (changedFields.contains(label))
-                                  Text(
-                                    '変更',
-                                    style: TextStyle(
-                                      color: colors.primary,
-                                      fontWeight: FontWeight.bold,
-                                    ),
+                                Text(
+                                  '変更',
+                                  style: TextStyle(
+                                    color: primary,
+                                    fontWeight: FontWeight.bold,
                                   ),
+                                ),
                               ],
                             ),
                             const SizedBox(height: 3),
-                            Text('履歴: ${beforeValues[label]}'),
-                            Text('DB: ${afterValues[label]}'),
+                            Text(
+                              '履歴: ${beforeValues[label]}',
+                              style: TextStyle(color: muted),
+                            ),
+                            Text(
+                              'DB: ${afterValues[label]}',
+                              style: TextStyle(color: ink),
+                            ),
                           ],
                         ),
                       ),
                     ),
                   ),
-                const SizedBox(height: 4),
-                Text('食事合計への影響: $mealImpact'),
+                if (mealImpact.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    '記録も更新した場合の食事合計: $mealImpact',
+                    style: TextStyle(color: muted, fontSize: 12),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 SizedBox(
                   width: double.infinity,
@@ -139,7 +186,7 @@ class FoodHistoryCatalogReflectionDialog extends StatelessWidget {
                   child: TextButton(
                     key: const ValueKey('food-reflection-cancel'),
                     onPressed: () => Navigator.pop(context),
-                    child: const Text('キャンセル'),
+                    child: const Text('あとで選ぶ'),
                   ),
                 ),
               ],
