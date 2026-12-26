@@ -12,6 +12,8 @@ import 'food_edit_page.dart';
 import 'meal_analysis_page.dart';
 import 'services/food_submit_service.dart';
 import 'services/food_history_catalog_registration_store.dart';
+import 'services/food_history_catalog_reflection.dart';
+import 'widgets/food_history_catalog_reflection_dialog.dart';
 import 'services/daily_meal_v2_editor.dart';
 import '../../core/models/meal_type.dart';
 import 'widgets/food_meal_type_icon.dart';
@@ -68,8 +70,8 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
   Map<String, FoodCatalogEntry> _catalogEntries = const {};
   Map<String, FoodRecipeDefinition> _recipeEntries = const {};
   Map<String, String> _catalogRegistrationByItem = const {};
+  Map<String, FoodHistoryReflectionChoice> _catalogReflectionByItem = const {};
   final Set<String> _registrationInProgress = <String>{};
-  final Set<String> _registeredHere = <String>{};
   Object? _loadError;
 
   @override
@@ -230,15 +232,22 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (final item in record.items)
+                  for (final indexedItem in record.items.asMap().entries)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           FoodThumbnail(
-                            visualKey: _catalogEntries[item.catalogReferenceId]
-                                ?.visualKey,
+                            visualKey: _historyVisualKey(
+                              _recordItemKey(
+                                record.identity,
+                                indexedItem.value,
+                                indexedItem.key,
+                              ),
+                              originalCatalogId:
+                                  indexedItem.value.catalogReferenceId,
+                            ),
                             baseCampArtwork: true,
                             size: 35,
                           ),
@@ -246,11 +255,11 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
                           Expanded(
                             child: Text(
                               [
-                                item.displayName,
-                                if (item.quantityLabel.isNotEmpty)
-                                  item.quantityLabel,
+                                indexedItem.value.displayName,
+                                if (indexedItem.value.quantityLabel.isNotEmpty)
+                                  indexedItem.value.quantityLabel,
                                 FoodNutritionFormatter.nutrition(
-                                  item.nutrition,
+                                  indexedItem.value.nutrition,
                                 ),
                               ].join(' · '),
                             ),
@@ -267,6 +276,8 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
                           i,
                         ),
                         onPressed: () => _addLegacyItemToCatalog(
+                          legacy,
+                          i,
                           legacy.items[i],
                           FoodHistoryCatalogRegistrationStore.legacyItemKey(
                             legacy.id,
@@ -283,7 +294,7 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
                           item.mealItemId,
                         ),
                         hasMaster: _hasActiveMasterReference(item),
-                        onPressed: () => _addV2ItemToCatalog(v2.mealId, item),
+                        onPressed: () => _addV2ItemToCatalog(v2, item),
                       ),
                   if (record.memo case final memo?) Text(memo),
                   Wrap(
@@ -465,7 +476,10 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
       if (AppRepositoryRegistry.hasContainer) {
         final registrations =
             await FoodHistoryCatalogRegistrationStore.readAll();
+        final reflections =
+            await FoodHistoryCatalogRegistrationStore.readReflections();
         _catalogRegistrationByItem = registrations;
+        _catalogReflectionByItem = reflections;
         _historyOrder = await AppRepositoryRegistry.container.foodMixedRead
             .readHistory();
         final referenceIds =
@@ -503,6 +517,7 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
         _catalogEntries = const {};
         _recipeEntries = const {};
         _catalogRegistrationByItem = const {};
+        _catalogReflectionByItem = const {};
       }
     } catch (error) {
       loadError = error;
@@ -698,7 +713,9 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
                     ListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
-                      leading: const FoodThumbnail(visualKey: null),
+                      leading: FoodThumbnail(
+                        visualKey: _historyVisualKey(registrationKey),
+                      ),
                       title: MixedScriptText(
                         item.hasMeasuredAmount
                             ? item.amountMode == FoodAmountMode.baseMultiplier
@@ -723,8 +740,12 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
                     _catalogAction(
                       context,
                       registrationKey,
-                      onPressed: () =>
-                          _addLegacyItemToCatalog(item, registrationKey),
+                      onPressed: () => _addLegacyItemToCatalog(
+                        meal,
+                        index,
+                        item,
+                        registrationKey,
+                      ),
                     ),
                   ],
                 );
@@ -745,6 +766,8 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
   }
 
   Future<void> _addLegacyItemToCatalog(
+    MealData meal,
+    int itemIndex,
     FoodItem item,
     String registrationKey,
   ) async {
@@ -782,13 +805,54 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
         ),
       );
       if (saved != null) {
+        await FoodHistoryCatalogRegistrationStore.clearReflection(
+          recordItemKey: registrationKey,
+        );
         await FoodHistoryCatalogRegistrationStore.link(
           recordItemKey: registrationKey,
           catalogId: saved.foodId,
         );
         if (mounted) {
-          _registeredHere.add(registrationKey);
-          await _loadRecords(showLoading: false);
+          final review = FoodHistoryCatalogReflection.reviewLegacy(
+            meal: meal,
+            itemIndex: itemIndex,
+            saved: saved,
+            originalVisualKey: null,
+          );
+          final disabledReason = await _reflectionDisabledReason(
+            date: DateTime.parse(meal.date),
+            structuralReason: review.recordUpdateDisabledReason,
+          );
+          await _showCatalogReflection(
+            key: registrationKey,
+            saved: saved,
+            review: review,
+            disabledReason: disabledReason,
+            updateRecord: review.updatedLegacyMeal == null
+                ? null
+                : () async {
+                    final all = await FoodRepository.getAll();
+                    final latest = all.where((value) => value.id == meal.id);
+                    if (latest.length != 1 ||
+                        itemIndex >= latest.single.items.length ||
+                        latest.single.items[itemIndex].toJson().toString() !=
+                            meal.items[itemIndex].toJson().toString()) {
+                      throw StateError('履歴の対象食品が登録中に変更されています。再読み込みしてください。');
+                    }
+                    final items = List<FoodItem>.from(
+                      latest.single.items,
+                    )..[itemIndex] = review.updatedLegacyMeal!.items[itemIndex];
+                    final updated = MealData(
+                      id: latest.single.id,
+                      date: latest.single.date,
+                      mealType: latest.single.mealType,
+                      items: items,
+                      memo: latest.single.memo,
+                      waterMl: latest.single.waterMl,
+                    );
+                    await FoodSubmitService.update(updated);
+                  },
+          );
         }
       }
     } finally {
@@ -797,6 +861,121 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
       }
     }
   }
+
+  Future<String?> _reflectionDisabledReason({
+    required DateTime date,
+    required String? structuralReason,
+  }) async {
+    if (structuralReason != null) return structuralReason;
+    if (appInitializationController.value.isReadOnly) {
+      return '読み取り専用モードのため正式記録を更新できません。';
+    }
+    try {
+      if (await DailyLogMutationGuard.isDateLocked(date)) {
+        return 'この日はDaily Log確定済みのため、正式記録を更新できません。';
+      }
+    } catch (_) {
+      return 'Daily Logの状態を確認できないため、正式記録を更新できません。';
+    }
+    return null;
+  }
+
+  Future<void> _showCatalogReflection({
+    required String key,
+    required FoodCatalogEntry saved,
+    required FoodHistoryCatalogRecordReview review,
+    required String? disabledReason,
+    required Future<void> Function()? updateRecord,
+  }) async {
+    final choice = await showDialog<FoodHistoryReflectionChoice>(
+      context: context,
+      builder: (_) => FoodHistoryCatalogReflectionDialog(
+        foodName: saved.name,
+        beforeValues: review.beforeValues,
+        afterValues: review.afterValues,
+        changedFields: review.changedFields,
+        mealImpact: review.mealImpact,
+        recordUpdateDisabledReason: disabledReason,
+      ),
+    );
+    if (!mounted) return;
+    if (choice == null) {
+      // The catalog save and duplicate-prevention link are complete, but a
+      // dismissed comparison must not imply a history-reflection choice.
+      await _loadRecords(showLoading: false);
+      return;
+    }
+    final selected = choice;
+    try {
+      await FoodHistoryCatalogRegistrationStore.setReflection(
+        recordItemKey: key,
+        choice: selected,
+      );
+      if (selected == FoodHistoryReflectionChoice.recordUpdated) {
+        if (updateRecord == null || disabledReason != null) {
+          throw StateError(disabledReason ?? '正式記録を更新できません。');
+        }
+        await updateRecord();
+      }
+      await _loadRecords(showLoading: false);
+    } on ConfirmedDailyLogException catch (error) {
+      await FoodHistoryCatalogRegistrationStore.setReflection(
+        recordItemKey: key,
+        choice: FoodHistoryReflectionChoice.databaseOnly,
+      );
+      if (mounted) showConfirmedLogMessage(context, error);
+      await _loadRecords(showLoading: false);
+    } catch (error) {
+      await FoodHistoryCatalogRegistrationStore.setReflection(
+        recordItemKey: key,
+        choice: FoodHistoryReflectionChoice.databaseOnly,
+      );
+      if (mounted) {
+        FoodSavedFloatingHud.showFor(
+          context,
+          label: 'MEAL',
+          failed: true,
+          detail: error is StateError
+              ? error.message.toString()
+              : '履歴の反映に失敗しました。正式記録は再確認してください。',
+        );
+      }
+      await _loadRecords(showLoading: false);
+    }
+  }
+
+  FoodVisualKey? _historyVisualKey(
+    String recordItemKey, {
+    String? originalCatalogId,
+  }) {
+    final choice = _catalogReflectionByItem[recordItemKey];
+    final linkedCatalogId = _catalogRegistrationByItem[recordItemKey];
+    if (choice == FoodHistoryReflectionChoice.thumbnailOnly ||
+        choice == FoodHistoryReflectionChoice.recordUpdated) {
+      final entry = linkedCatalogId == null
+          ? null
+          : _catalogEntries[linkedCatalogId];
+      return entry == null || entry.isArchived ? null : entry.visualKey;
+    }
+    final original = originalCatalogId == null
+        ? null
+        : _catalogEntries[originalCatalogId];
+    return original == null || original.isArchived ? null : original.visualKey;
+  }
+
+  String _recordItemKey(
+    FoodRecordIdentity record,
+    FoodUnifiedItemReadModel item,
+    int index,
+  ) => record.recordKind == FoodRecordKind.dailyMealV2
+      ? FoodHistoryCatalogRegistrationStore.v2ItemKey(
+          record.recordId,
+          item.temporaryKey,
+        )
+      : FoodHistoryCatalogRegistrationStore.legacyItemKey(
+          record.recordId,
+          index,
+        );
 
   Widget _buildV2MealCard(DailyMealV2 meal) {
     final record = _analysisRecord(
@@ -878,9 +1057,13 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
                 dense: true,
                 contentPadding: EdgeInsets.zero,
                 leading: FoodThumbnail(
-                  visualKey: item.foodReferenceId == null
-                      ? null
-                      : _catalogEntries[item.foodReferenceId!]?.visualKey,
+                  visualKey: _historyVisualKey(
+                    FoodHistoryCatalogRegistrationStore.v2ItemKey(
+                      meal.mealId,
+                      item.mealItemId,
+                    ),
+                    originalCatalogId: item.foodReferenceId,
+                  ),
                 ),
                 title: MixedScriptText(item.nameSnapshot),
                 subtitle: Column(
@@ -909,7 +1092,7 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
                   item.mealItemId,
                 ),
                 hasMaster: _hasActiveMasterReference(item),
-                onPressed: () => _addV2ItemToCatalog(meal.mealId, item),
+                onPressed: () => _addV2ItemToCatalog(meal, item),
               ),
             ],
           ],
@@ -926,11 +1109,8 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
   }) {
     final baseCamp = BaseCampPresentation.isActive(context);
     final linked = _hasActiveCatalogRegistration(registrationKey);
-    final justRegistered =
-        baseCamp && linked && _registeredHere.contains(registrationKey);
     if (appInitializationController.value.isReadOnly ||
-        hasMaster ||
-        linked && !justRegistered) {
+        (!linked && hasMaster)) {
       return const SizedBox.shrink();
     }
     final pending = _registrationInProgress.contains(registrationKey);
@@ -938,9 +1118,9 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
       return Align(
         alignment: Alignment.centerRight,
         child: TextButton.icon(
-          onPressed: pending ? null : onPressed,
-          icon: const Icon(Icons.add_business),
-          label: const Text('ADD TO FOOD DATABASE'),
+          onPressed: pending || linked ? null : onPressed,
+          icon: Icon(linked ? Icons.check : Icons.add_business),
+          label: Text(linked ? 'REGISTERED' : 'ADD TO FOOD DATABASE'),
         ).actionableFeedback(),
       );
     }
@@ -952,10 +1132,10 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
           valueListenable: DeviceSettingsController.instance,
           builder: (context, settings, _) {
             final inverted = settings.baseCampLcdNegative;
-            final ink = inverted || justRegistered
+            final ink = inverted || linked
                 ? const Color(0xffd0e4ba)
                 : const Color(0xfff0f4df);
-            final background = justRegistered
+            final background = linked
                 ? (inverted ? const Color(0xff35492b) : const Color(0xff425638))
                 : (inverted
                       ? const Color(0xff202b1b)
@@ -963,13 +1143,11 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
             final border = inverted
                 ? const Color(0xff80956c)
                 : const Color(0xff344729);
-            final label = justRegistered
-                ? 'REGISTERED'
-                : 'ADD TO FOOD DATABASE';
+            final label = linked ? 'REGISTERED' : 'ADD TO FOOD DATABASE';
             return OutlinedButton.icon(
               key: ValueKey('food-catalog-registration-$registrationKey'),
-              onPressed: pending || justRegistered ? null : onPressed,
-              icon: Icon(justRegistered ? Icons.check : Icons.add, size: 16),
+              onPressed: pending || linked ? null : onPressed,
+              icon: Icon(linked ? Icons.check : Icons.add, size: 16),
               label: Text(
                 label,
                 textAlign: TextAlign.center,
@@ -1029,12 +1207,12 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
   }
 
   Future<void> _addV2ItemToCatalog(
-    String mealId,
+    DailyMealV2 meal,
     DailyMealItemSnapshot item,
   ) async {
     if (!AppRepositoryRegistry.hasContainer) return;
     final registrationKey = FoodHistoryCatalogRegistrationStore.v2ItemKey(
-      mealId,
+      meal.mealId,
       item.mealItemId,
     );
     if (_hasActiveCatalogRegistration(registrationKey) ||
@@ -1060,13 +1238,71 @@ class _FoodHistoryPageState extends State<FoodHistoryPage> {
         ),
       );
       if (saved != null) {
+        await FoodHistoryCatalogRegistrationStore.clearReflection(
+          recordItemKey: registrationKey,
+        );
         await FoodHistoryCatalogRegistrationStore.link(
           recordItemKey: registrationKey,
           catalogId: saved.foodId,
         );
         if (mounted) {
-          _registeredHere.add(registrationKey);
-          await _loadRecords(showLoading: false);
+          final review = FoodHistoryCatalogReflection.reviewV2(
+            meal: meal,
+            item: item,
+            saved: saved,
+            originalVisualKey: item.foodReferenceId == null
+                ? null
+                : _catalogEntries[item.foodReferenceId!]?.visualKey,
+            timestamp: DateTime.now().toUtc(),
+          );
+          final disabledReason = await _reflectionDisabledReason(
+            date: DateTime.parse(meal.localDate),
+            structuralReason: review.recordUpdateDisabledReason,
+          );
+          await _showCatalogReflection(
+            key: registrationKey,
+            saved: saved,
+            review: review,
+            disabledReason: disabledReason,
+            updateRecord: review.updatedV2Meal == null
+                ? null
+                : () async {
+                    final repository =
+                        AppRepositoryRegistry.container.dailyMealsV2;
+                    final latest = await repository.readById(meal.mealId);
+                    final matching = latest?.items
+                        .where((value) => value.mealItemId == item.mealItemId)
+                        .toList();
+                    if (latest == null ||
+                        matching == null ||
+                        matching.length != 1 ||
+                        matching.single.toJson().toString() !=
+                            item.toJson().toString()) {
+                      throw StateError('履歴の対象食品が登録中に変更されています。再読み込みしてください。');
+                    }
+                    final updatedItem = review.updatedV2Meal!.items
+                        .where((value) => value.mealItemId == item.mealItemId)
+                        .single;
+                    final updated = DailyMealV2(
+                      mealId: latest.mealId,
+                      recordVersion: latest.recordVersion,
+                      localDate: latest.localDate,
+                      mealType: latest.mealType,
+                      items: [
+                        for (final current in latest.items)
+                          if (current.mealItemId == item.mealItemId)
+                            updatedItem
+                          else
+                            current,
+                      ],
+                      memo: latest.memo,
+                      waterMl: latest.waterMl,
+                      createdAt: latest.createdAt,
+                      updatedAt: DateTime.now().toUtc(),
+                    );
+                    await FoodSubmitService.updateV2(updated);
+                  },
+          );
         }
       }
     } finally {

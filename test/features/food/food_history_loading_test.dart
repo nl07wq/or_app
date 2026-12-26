@@ -1,6 +1,8 @@
 import 'package:or_app/features/themes/base_camp/base_camp_retro_theme.dart';
 import 'package:or_app/core/services/device_settings_controller.dart';
 import 'package:or_app/features/food/food_catalog_page.dart';
+import 'package:or_app/features/food/services/food_history_catalog_registration_store.dart';
+import 'package:or_app/features/food/widgets/food_thumbnail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
 
@@ -8,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:or_app/core/models/food_item.dart';
 import 'package:or_app/core/models/meal_data.dart';
+import 'package:or_app/core/repositories/food_repository.dart';
 import 'package:or_app/core/state/app_initialization_state.dart';
 import 'package:or_app/data/indexed_db/indexed_db_store_names.dart';
 import 'package:or_app/features/food/food_history_page.dart';
@@ -406,11 +409,28 @@ void main() {
             .supply,
         isTrue,
       );
+      await tester.tap(
+        find.byKey(const ValueKey('food-catalog-thumbnail-change')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('food-thumbnail-choice-grain')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('DONE'));
+      await tester.pumpAndSettle();
       final save = find.text('SAVE');
       await tester.ensureVisible(save);
       await tester.tap(save);
       await tester.pumpAndSettle();
       expect(find.byType(FoodCatalogEditorPage), findsNothing);
+      expect(find.text('食品DB登録後の反映'), findsOneWidget);
+      final reflection = find.byKey(
+        const ValueKey('food-reflection-thumbnail-only'),
+      );
+      await tester.ensureVisible(reflection);
+      await tester.tap(reflection);
+      await tester.pumpAndSettle();
       expect(find.text('ADD TO FOOD DATABASE'), findsNothing);
       final registered = find.widgetWithText(OutlinedButton, 'REGISTERED');
       expect(registered, findsOneWidget);
@@ -418,6 +438,20 @@ void main() {
       expect(
         await AppRepositoryRegistry.container.foodCatalog.list(),
         hasLength(2),
+      );
+      final registrationKey = FoodHistoryCatalogRegistrationStore.legacyItemKey(
+        'legacy-cta',
+        0,
+      );
+      expect(
+        (await FoodHistoryCatalogRegistrationStore.readReflections())[registrationKey],
+        FoodHistoryReflectionChoice.thumbnailOnly,
+      );
+      expect(
+        tester
+            .widgetList<FoodThumbnail>(find.byType(FoodThumbnail))
+            .any((thumbnail) => thumbnail.visualKey == FoodVisualKey.grain),
+        isTrue,
       );
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
@@ -428,8 +462,16 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Rice'));
+      await tester.pumpAndSettle();
       expect(find.text('ADD TO FOOD DATABASE'), findsNothing);
-      expect(find.text('REGISTERED'), findsNothing);
+      expect(find.text('REGISTERED'), findsOneWidget);
+      expect(
+        tester
+            .widgetList<FoodThumbnail>(find.byType(FoodThumbnail))
+            .any((thumbnail) => thumbnail.visualKey == FoodVisualKey.grain),
+        isTrue,
+      );
     },
   );
 
@@ -452,10 +494,63 @@ void main() {
     expect(find.text('ADD TO FOOD DATABASE'), findsOneWidget);
   });
 
+  testWidgets('canceling catalog reflection keeps only the DB registration', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    _seed(database, _meal(id: 'legacy-cancel', date: '2026-07-26'));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: BaseCampRetroTheme.apply(ThemeData.dark()),
+        home: const FoodHistoryPage(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rice'));
+    await tester.pumpAndSettle();
+    final action = find.widgetWithText(OutlinedButton, 'ADD TO FOOD DATABASE');
+    await tester.ensureVisible(action);
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('SAVE'));
+    await tester.pumpAndSettle();
+    expect(find.text('食品DB登録後の反映'), findsOneWidget);
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('food-reflection-cancel')),
+    );
+    await tester.tap(find.byKey(const ValueKey('food-reflection-cancel')));
+    await tester.pumpAndSettle();
+
+    final key = FoodHistoryCatalogRegistrationStore.legacyItemKey(
+      'legacy-cancel',
+      0,
+    );
+    expect(
+      await FoodHistoryCatalogRegistrationStore.readReflections(),
+      isNot(contains(key)),
+    );
+    expect(await FoodRepository.getAll(), hasLength(1));
+    final savedMeal = (await FoodRepository.getAll()).single;
+    expect(savedMeal.id, 'legacy-cancel');
+    expect(savedMeal.items.single.name, 'Rice');
+    expect(
+      await FoodHistoryCatalogRegistrationStore.readAll(),
+      containsPair(key, isNotEmpty),
+    );
+    expect(find.text('REGISTERED'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('BASE CAMP V2 history registration opens the supply editor', (
     tester,
   ) async {
     _seedV2(database, foodReferenceId: null, name: 'V2 history item');
+    final mealId = '44444444-4444-4444-8444-444444444444';
+    final original = await AppRepositoryRegistry.container.dailyMealsV2
+        .readById(mealId);
     await tester.pumpWidget(
       MaterialApp(
         theme: BaseCampRetroTheme.apply(ThemeData.dark()),
@@ -476,6 +571,30 @@ void main() {
           .supply,
       isTrue,
     );
+    final save = find.text('SAVE');
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(find.text('食品DB登録後の反映'), findsOneWidget);
+    final databaseOnly = find.byKey(
+      const ValueKey('food-reflection-database-only'),
+    );
+    await tester.ensureVisible(databaseOnly);
+    await tester.tap(databaseOnly);
+    await tester.pumpAndSettle();
+    final updated = await AppRepositoryRegistry.container.dailyMealsV2.readById(
+      mealId,
+    );
+    expect(updated?.toJson(), original?.toJson());
+    final registrationKey = FoodHistoryCatalogRegistrationStore.v2ItemKey(
+      mealId,
+      '55555555-5555-4555-8555-555555555555',
+    );
+    expect(
+      (await FoodHistoryCatalogRegistrationStore.readReflections())[registrationKey],
+      FoodHistoryReflectionChoice.databaseOnly,
+    );
+    expect(find.text('REGISTERED'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -808,8 +927,18 @@ void _seedV2(
           value: 1,
           unit: FoodQuantityUnit.serving,
         ),
-        nutritionPerBase: NutritionSnapshot(calories: 200),
-        nutritionConsumed: NutritionSnapshot(calories: 200),
+        nutritionPerBase: NutritionSnapshot(
+          calories: 200,
+          protein: 4,
+          fat: 1,
+          carbohydrate: 45,
+        ),
+        nutritionConsumed: NutritionSnapshot(
+          calories: 200,
+          protein: 4,
+          fat: 1,
+          carbohydrate: 45,
+        ),
         provenanceSnapshot: FoodDataProvenance(
           sourceType: FoodProvenanceSourceType.userInput,
           capturedAt: timestamp,

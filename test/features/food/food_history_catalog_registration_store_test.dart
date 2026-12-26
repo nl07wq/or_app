@@ -30,6 +30,10 @@ void main() {
         legacy: 'catalog-a',
         v2: 'catalog-b',
       });
+      expect(
+        await FoodHistoryCatalogRegistrationStore.readReflections(),
+        isEmpty,
+      );
     },
   );
 
@@ -38,5 +42,35 @@ void main() {
       FoodHistoryCatalogRegistrationStore.legacyItemKey('meal-a', 0),
       isNot(FoodHistoryCatalogRegistrationStore.legacyItemKey('meal-b', 0)),
     );
+  });
+
+  test('persists each explicit history reflection independently', () async {
+    final thumbnail = FoodHistoryCatalogRegistrationStore.v2ItemKey(
+      'meal-a',
+      'item-a',
+    );
+    final databaseOnly = FoodHistoryCatalogRegistrationStore.legacyItemKey(
+      'meal-b',
+      2,
+    );
+    await FoodHistoryCatalogRegistrationStore.setReflection(
+      recordItemKey: thumbnail,
+      choice: FoodHistoryReflectionChoice.thumbnailOnly,
+    );
+    await FoodHistoryCatalogRegistrationStore.setReflection(
+      recordItemKey: databaseOnly,
+      choice: FoodHistoryReflectionChoice.databaseOnly,
+    );
+
+    expect(await FoodHistoryCatalogRegistrationStore.readReflections(), {
+      thumbnail: FoodHistoryReflectionChoice.thumbnailOnly,
+      databaseOnly: FoodHistoryReflectionChoice.databaseOnly,
+    });
+    await FoodHistoryCatalogRegistrationStore.clearReflection(
+      recordItemKey: thumbnail,
+    );
+    expect(await FoodHistoryCatalogRegistrationStore.readReflections(), {
+      databaseOnly: FoodHistoryReflectionChoice.databaseOnly,
+    });
   });
 }
