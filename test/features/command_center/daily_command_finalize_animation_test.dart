@@ -54,22 +54,29 @@ void main() {
         )
         .width;
     expect(track, greaterThan(0));
-    await tester.pump(const Duration(milliseconds: 950));
+    final buttonRect = tester.getRect(button);
+    final trackRect = tester.getRect(
+      find.byKey(const ValueKey('daily-command-finalize-indicator-track')),
+    );
+    expect(trackRect.top, greaterThan(buttonRect.center.dy));
+    expect(trackRect.right, closeTo(buttonRect.right - 8, 2));
+    await tester.pump(const Duration(milliseconds: 750));
+    expect(tester.getSize(indicator).width, closeTo(track * .5, 2));
     if (Platform.environment['FINALIZE_EVIDENCE'] == '1') {
-      await _capture(tester, evidenceKey, 'finalize-indicator-0950.png');
+      await _capture(tester, evidenceKey, 'finalize-indicator-0750.png');
     }
-    await tester.pump(const Duration(milliseconds: 950));
+    await tester.pump(const Duration(milliseconds: 750));
     if (Platform.environment['FINALIZE_EVIDENCE'] == '1') {
-      await _capture(tester, evidenceKey, 'finalize-indicator-1900.png');
+      await _capture(tester, evidenceKey, 'finalize-indicator-1500.png');
     }
     final full = tester.getSize(indicator).width;
     expect(full, closeTo(track, 1));
-    await tester.pump(const Duration(milliseconds: 850));
+    await tester.pump(const Duration(milliseconds: 2400));
     expect(tester.getSize(indicator).width, closeTo(full, 1));
     if (Platform.environment['FINALIZE_EVIDENCE'] == '1') {
-      await _capture(tester, evidenceKey, 'finalize-indicator-2750.png');
+      await _capture(tester, evidenceKey, 'finalize-indicator-3900.png');
     }
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 150));
     expect(tester.getSize(indicator).width, lessThan(track * .06));
 
     await tester.tap(button);
