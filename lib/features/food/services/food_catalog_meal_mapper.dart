@@ -69,7 +69,7 @@ class FoodCatalogMealMapper {
         usageSetUsesPackage ?? List<bool?>.filled(meal.items.length, null);
     final packageBases =
         packageBaseQuantities ??
-        catalogSources.map((entry) => entry?.packageBaseQuantity).toList();
+        List<FoodQuantityDefinition?>.filled(meal.items.length, null);
     final semantics = quantitySemantics ?? List.filled(meal.items.length, null);
     for (var index = 0; index < meal.items.length; index++) {
       final item = meal.items[index];

@@ -25,6 +25,12 @@ void main() {
           value: 100,
           unit: FoodQuantityUnit.gram,
         ),
+        packageBaseQuantity: FoodQuantityDefinition(
+          value: 80,
+          unit: FoodQuantityUnit.gram,
+        ),
+        packageQuantity: 1,
+        packageUnit: FoodQuantityUnit.pack,
         nutrition: NutritionSnapshot(
           calories: 200,
           protein: 4,
@@ -74,6 +80,12 @@ void main() {
       expect(item.nutritionConsumed.calories, 100);
       expect(item.quantity.value, 50);
       expect(item.quantity.unit, FoodQuantityUnit.gram);
+      expect(item.usageSetAmount, isNull);
+      expect(item.usageSetQuantity, isNull);
+      expect(item.usageSetUnit, isNull);
+      expect(item.usageSetUsesPackage, isNull);
+      expect(item.packageBaseQuantitySnapshot, isNull);
+      expect(item.quantitySemantics, isNull);
       expect(
         item.provenanceSnapshot.sourceType,
         FoodProvenanceSourceType.userInput,
