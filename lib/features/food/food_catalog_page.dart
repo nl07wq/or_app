@@ -2490,10 +2490,12 @@ class FoodCatalogDetailPage extends StatelessWidget {
     super.key,
     required this.entry,
     required this.repository,
+    this.supply = true,
   });
 
   final FoodCatalogEntry entry;
   final FoodCatalogRepository repository;
+  final bool supply;
 
   Future<void> _edit(BuildContext context) async {
     final saved = await Navigator.push<FoodCatalogEntry>(
@@ -2502,7 +2504,7 @@ class FoodCatalogDetailPage extends StatelessWidget {
         builder: (_) => FoodCatalogEditorPage(
           repository: repository,
           initialEntry: entry,
-          supply: true,
+          supply: supply,
         ),
       ),
     );
@@ -2527,7 +2529,7 @@ class FoodCatalogDetailPage extends StatelessWidget {
     final nutrition = entry.nutrition;
     final hasChart = FoodPfcBalanceCard.hasBalance(nutrition);
     return FoodFeatureScaffold(
-      supply: true,
+      supply: supply,
       appBar:
           foodSupplyAppBar(
             context,

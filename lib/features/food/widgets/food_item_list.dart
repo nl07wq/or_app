@@ -142,12 +142,16 @@ class FoodItemList extends StatelessWidget {
                                   ),
                                 ),
                                 if (item.hasMeasuredAmount)
-                                  Text(
-                                    'AMOUNT ${FoodNutritionFormatter.amount(item.amount!)}',
-                                    key: ValueKey('meal-item-amount-$index'),
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.bodySmall,
+                                  Flexible(
+                                    fit: FlexFit.loose,
+                                    child: Text(
+                                      'AMOUNT ${FoodNutritionFormatter.amount(item.amount!)}',
+                                      key: ValueKey('meal-item-amount-$index'),
+                                      softWrap: true,
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.bodySmall,
+                                    ),
                                   )
                                 else ...[
                                   IconButton(

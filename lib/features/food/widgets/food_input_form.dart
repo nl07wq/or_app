@@ -29,6 +29,7 @@ import '../services/food_input_capture_gateway.dart';
 import 'food_meal_type_icon.dart';
 import '../services/food_nutrition_recalculation.dart';
 import '../services/food_recipe_nutrition.dart';
+import '../services/open_food_facts_lookup.dart';
 import '../services/food_meal_master_expander.dart';
 import '../services/japanese_nutrition_ocr_parser.dart';
 import '../services/japanese_package_ocr_parser.dart';
@@ -39,6 +40,7 @@ import 'food_ocr_scanner.dart';
 import 'food_thumbnail.dart';
 import 'food_total_card.dart';
 import 'food_supply_v13.dart';
+import 'open_food_facts_candidate_page.dart';
 
 class FoodInputForm extends StatefulWidget {
   final Future<bool> Function(MealData data) onSave;
@@ -56,6 +58,7 @@ class FoodInputForm extends StatefulWidget {
   final FoodEntrySources? initialSources;
   final Map<String, FoodCatalogEntry> visualCatalogEntries;
   final FoodInputCaptureGateway? captureGateway;
+  final OpenFoodFactsLookup? openFoodFactsLookup;
   final ScrollController? scrollController;
 
   const FoodInputForm({
@@ -68,6 +71,7 @@ class FoodInputForm extends StatefulWidget {
     this.initialSources,
     this.visualCatalogEntries = const {},
     this.captureGateway,
+    this.openFoodFactsLookup,
     this.scrollController,
   });
 
@@ -216,6 +220,7 @@ class _FoodInputFormState extends State<FoodInputForm> {
   DateTime? _editDate;
   bool _capturingNutrition = false;
   bool _capturingBarcode = false;
+  bool _searchingBarcode = false;
   bool _basisLinkedToPackage = true;
   _FoodEntryInputMode _inputMode = _FoodEntryInputMode.manual;
   _DatabaseFoodSelection? _pendingDatabaseSelection;
@@ -1075,6 +1080,108 @@ class _FoodInputFormState extends State<FoodInputForm> {
     } finally {
       if (mounted) setState(() => _capturingBarcode = false);
     }
+  }
+
+  Future<void> _searchBarcode() async {
+    if (_searchingBarcode || _isSaving) return;
+    final code = barcodeController.text.trim();
+    if (code.isEmpty) {
+      setState(() => inputError = '検索するJANコードを入力してください');
+      return;
+    }
+    setState(() {
+      _searchingBarcode = true;
+      inputError = null;
+    });
+    try {
+      if (AppRepositoryRegistry.hasContainer) {
+        final existing = findExactOpenFoodFactsCatalogMatch(
+          await AppRepositoryRegistry.container.foodCatalog.list(),
+          code,
+        );
+        if (existing != null) {
+          if (!mounted) return;
+          await Navigator.push<void>(
+            context,
+            MaterialPageRoute(
+              builder: (_) => FoodCatalogDetailPage(
+                entry: existing,
+                repository: AppRepositoryRegistry.container.foodCatalog,
+                supply: isFoodSupply(context),
+              ),
+            ),
+          );
+          return;
+        }
+      }
+      final result = await (widget.openFoodFactsLookup ?? OpenFoodFactsLookup())
+          .lookup(code);
+      if (!mounted) return;
+      final candidate = result.candidate;
+      if (candidate == null) {
+        setState(
+          () => inputError = result.message ?? '商品情報を取得できませんでした。手入力できます。',
+        );
+        return;
+      }
+      final applied = await Navigator.push<OpenFoodFactsCandidate>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => OpenFoodFactsCandidatePage(
+            candidate: candidate,
+            supply: isFoodSupply(context),
+          ),
+        ),
+      );
+      if (applied != null && mounted) _applyOpenFoodFactsCandidate(applied);
+    } catch (_) {
+      if (mounted) {
+        setState(() => inputError = '商品検索に失敗しました。通信状態を確認して再試行してください。');
+      }
+    } finally {
+      if (mounted) setState(() => _searchingBarcode = false);
+    }
+  }
+
+  void _applyOpenFoodFactsCandidate(OpenFoodFactsCandidate candidate) {
+    final basis = candidate.basis;
+    if (basis == null) return;
+    setState(() {
+      foodNameController.text = candidate.name ?? '';
+      brandController.text = candidate.brand ?? '';
+      barcodeController.text = candidate.code;
+      category = FoodCatalogCategory.packagedFood;
+      baseUnit = basis.unit;
+      baseAmountController.text = _formatAmount(basis.value);
+      // The selected candidate describes one nutrition basis. Set the use
+      // amount to that same physical quantity so preview totals remain aligned.
+      amountController.text = _formatAmount(basis.value);
+      final package = parseOpenFoodFactsQuantityText(candidate.quantityText);
+      packageQuantityController.text = package == null
+          ? ''
+          : _formatAmount(package.value);
+      packageUnit = package?.unit;
+      _basisLinkedToPackage = false;
+      _rawCalories = candidate.nutrition.calories;
+      _rawProtein = candidate.nutrition.protein;
+      _rawFat = candidate.nutrition.fat;
+      _rawCarbohydrate = candidate.nutrition.carbohydrate;
+      calorieController.text = candidate.nutrition.calories == null
+          ? ''
+          : FoodNutritionFormatter.calories(candidate.nutrition.calories!);
+      proteinController.text = candidate.nutrition.protein == null
+          ? ''
+          : FoodNutritionFormatter.macro(candidate.nutrition.protein!);
+      fatController.text = candidate.nutrition.fat == null
+          ? ''
+          : FoodNutritionFormatter.macro(candidate.nutrition.fat!);
+      carbohydrateController.text = candidate.nutrition.carbohydrate == null
+          ? ''
+          : FoodNutritionFormatter.macro(candidate.nutrition.carbohydrate!);
+      inputError = null;
+      _currentCatalogSource = null;
+      _currentRecipeSource = null;
+    });
   }
 
   void _applyNutritionOcr(NutritionOcrDraft draft) {
@@ -3410,7 +3517,12 @@ class _FoodInputFormState extends State<FoodInputForm> {
                     onScanBarcode: _isSaving || _capturingBarcode
                         ? null
                         : _scanBarcode,
+                    onSearchBarcode:
+                        _isSaving || _capturingBarcode || _searchingBarcode
+                        ? null
+                        : _searchBarcode,
                     barcodeScanInProgress: _capturingBarcode,
+                    barcodeSearchInProgress: _searchingBarcode,
                     onReadNutrition: _isSaving || _capturingNutrition
                         ? null
                         : _scanOcr,

@@ -46,7 +46,9 @@ class FoodInputFields extends StatelessWidget {
   final VoidCallback onFatChanged;
   final VoidCallback onCarbohydrateChanged;
   final VoidCallback? onScanBarcode;
+  final VoidCallback? onSearchBarcode;
   final bool barcodeScanInProgress;
+  final bool barcodeSearchInProgress;
   final VoidCallback? onReadNutrition;
   final bool nutritionCaptureInProgress;
   final VoidCallback? onRecalculateNutrition;
@@ -88,7 +90,9 @@ class FoodInputFields extends StatelessWidget {
     this.fatFocusNode,
     this.carbohydrateFocusNode,
     this.onScanBarcode,
+    this.onSearchBarcode,
     this.barcodeScanInProgress = false,
+    this.barcodeSearchInProgress = false,
     this.onReadNutrition,
     this.nutritionCaptureInProgress = false,
     this.onRecalculateNutrition,
@@ -162,17 +166,52 @@ class FoodInputFields extends StatelessWidget {
                 onChanged: onChanged,
               ),
             ),
-            FoodFormMetrics.horizontalGap,
+            const SizedBox(width: 4),
             OutlinedButton.icon(
-              key: const ValueKey('food-entry-barcode-scan'),
-              onPressed: onScanBarcode,
-              icon: const Icon(Icons.qr_code_scanner),
-              label: Text(barcodeScanInProgress ? '...' : 'SCAN'),
+              key: const ValueKey('food-entry-barcode-search'),
+              onPressed: onSearchBarcode,
+              icon: barcodeSearchInProgress
+                  ? const SizedBox.square(
+                      dimension: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.search, size: 18),
+              label: const Text('検索'),
               style: OutlinedButton.styleFrom(
-                minimumSize: FoodFormMetrics.barcodeButtonSize,
-                padding: FoodFormMetrics.barcodeButtonPadding,
+                minimumSize: const Size(62, 44),
+                padding: const EdgeInsets.symmetric(horizontal: 5),
+                visualDensity: VisualDensity.compact,
               ),
             ).actionableFeedback(),
+            const SizedBox(width: 4),
+            if (supply)
+              IconButton(
+                key: const ValueKey('food-entry-barcode-scan'),
+                tooltip: 'SCAN',
+                onPressed: onScanBarcode,
+                icon: barcodeScanInProgress
+                    ? const SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.qr_code_scanner, size: 20),
+                constraints: const BoxConstraints.tightFor(
+                  width: 44,
+                  height: 44,
+                ),
+                padding: EdgeInsets.zero,
+              ).actionableFeedback()
+            else
+              OutlinedButton.icon(
+                key: const ValueKey('food-entry-barcode-scan'),
+                onPressed: onScanBarcode,
+                icon: const Icon(Icons.qr_code_scanner),
+                label: Text(barcodeScanInProgress ? '...' : 'SCAN'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: FoodFormMetrics.barcodeButtonSize,
+                  padding: FoodFormMetrics.barcodeButtonPadding,
+                ),
+              ).actionableFeedback(),
           ],
         ),
 
