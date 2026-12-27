@@ -489,7 +489,7 @@ class _FinalizeDayButtonState extends State<_FinalizeDayButton>
     with SingleTickerProviderStateMixin {
   late final AnimationController _cycle = AnimationController(
     vsync: this,
-    duration: const Duration(seconds: 3),
+    duration: const Duration(seconds: 4),
   );
   bool _pressed = false;
 
@@ -565,7 +565,7 @@ class _FinalizeDayButtonState extends State<_FinalizeDayButton>
               ? .32
               : _pressed
               ? 0.0
-              : (_cycle.value / (1900 / 3000)).clamp(0.0, 1.0).toDouble();
+              : (_cycle.value / (1500 / 4000)).clamp(0.0, 1.0).toDouble();
           final borderActive =
               widget.ready &&
               widget.onPressed != null &&
@@ -643,32 +643,27 @@ class _FinalizeDayButtonState extends State<_FinalizeDayButton>
                   Positioned(
                     left: 8,
                     right: 8,
-                    top: 2,
-                    height: 2,
+                    bottom: 6,
+                    height: 3,
                     child: LayoutBuilder(
-                      builder: (context, constraints) => SizedBox.expand(
-                        key: const ValueKey(
-                          'daily-command-finalize-indicator-track',
-                        ),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: SizedBox(
-                            key: const ValueKey(
-                              'daily-command-finalize-indicator',
+                      builder: (context, constraints) => IgnorePointer(
+                        child: SizedBox.expand(
+                          key: const ValueKey(
+                            'daily-command-finalize-indicator-track',
+                          ),
+                          child: CustomPaint(
+                            painter: _FinalizeIndicatorPainter(
+                              progress: indicatorProgress,
+                              glow: !reduced,
                             ),
-                            width: constraints.maxWidth * indicatorProgress,
-                            height: 2,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: _peak,
-                                boxShadow: reduced
-                                    ? const []
-                                    : const [
-                                        BoxShadow(
-                                          color: Color(0x9c80ef70),
-                                          blurRadius: 4,
-                                        ),
-                                      ],
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: SizedBox(
+                                key: const ValueKey(
+                                  'daily-command-finalize-indicator',
+                                ),
+                                width: constraints.maxWidth * indicatorProgress,
+                                height: 3,
                               ),
                             ),
                           ),
@@ -683,6 +678,49 @@ class _FinalizeDayButtonState extends State<_FinalizeDayButton>
       );
     },
   );
+}
+
+class _FinalizeIndicatorPainter extends CustomPainter {
+  const _FinalizeIndicatorPainter({
+    required this.progress,
+    required this.glow,
+  });
+
+  final double progress;
+  final bool glow;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    const segments = 24;
+    const gap = 0.6;
+    final segmentWidth = (size.width - gap * (segments - 1)) / segments;
+    if (segmentWidth <= 0) return;
+    final dim = Paint()..color = _peak.withValues(alpha: .22);
+    final lit = Paint()..color = _peak;
+    final halo = Paint()
+      ..color = _peak.withValues(alpha: .55)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2);
+
+    for (var i = 0; i < segments; i++) {
+      final left = i * (segmentWidth + gap);
+      final rect = Rect.fromLTWH(left, 0, segmentWidth, size.height);
+      canvas.drawRect(rect, dim);
+    }
+    canvas.save();
+    canvas.clipRect(Rect.fromLTWH(0, 0, size.width * progress, size.height));
+    for (var i = 0; i < segments; i++) {
+      final left = i * (segmentWidth + gap);
+      final rect = Rect.fromLTWH(left, 0, segmentWidth, size.height);
+      if (glow) canvas.drawRect(rect, halo);
+      canvas.drawRect(rect, lit);
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _FinalizeIndicatorPainter oldDelegate) =>
+      progress != oldDelegate.progress || glow != oldDelegate.glow;
 }
 
 class _FinalizeBorderGlintPainter extends CustomPainter {
