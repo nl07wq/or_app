@@ -390,7 +390,7 @@ void main() {
         'PACKAGE QUANTITY',
         'PACKAGE UNIT',
         'NUTRITION BASIS',
-        'BASIS UNIT',
+        'UNIT',
         'CALORIES',
         'PROTEIN',
         'FAT',

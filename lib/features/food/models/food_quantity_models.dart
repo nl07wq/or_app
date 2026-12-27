@@ -44,6 +44,20 @@ enum FoodMealQuantitySemantics {
 /// Shared Meal usage calculation. Registered basis remains immutable; AMOUNT
 /// and QUANTITY both contribute positively to consumed TOTAL.
 abstract final class FoodMealUsage {
+  static FoodQuantityDefinition? packageQuantityInBase({
+    required double? packageQuantity,
+    required FoodQuantityUnit? packageUnit,
+    required FoodQuantityUnit baseUnit,
+  }) {
+    if (packageQuantity == null ||
+        !packageQuantity.isFinite ||
+        packageQuantity <= 0 ||
+        packageUnit != baseUnit) {
+      return null;
+    }
+    return FoodQuantityDefinition(value: packageQuantity, unit: packageUnit!);
+  }
+
   static double physicalTotal({
     required double amount,
     required double quantity,

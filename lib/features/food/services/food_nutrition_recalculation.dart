@@ -5,8 +5,6 @@ class FoodNutritionRecalculationPreview {
   const FoodNutritionRecalculationPreview({
     required this.packageQuantity,
     required this.packageUnit,
-    required this.packageBaseQuantity,
-    required this.packageBaseUnit,
     required this.basisQuantity,
     required this.basisUnit,
     required this.current,
@@ -15,8 +13,6 @@ class FoodNutritionRecalculationPreview {
 
   final double packageQuantity;
   final FoodQuantityUnit packageUnit;
-  final double packageBaseQuantity;
-  final FoodQuantityUnit packageBaseUnit;
   final double basisQuantity;
   final FoodQuantityUnit basisUnit;
   final NutritionSnapshot current;
@@ -27,8 +23,6 @@ abstract final class FoodNutritionRecalculation {
   static String? blockedReason({
     required double? packageQuantity,
     required FoodQuantityUnit? packageUnit,
-    required double? packageBaseQuantity,
-    required FoodQuantityUnit? packageBaseUnit,
     required double? basisQuantity,
     required FoodQuantityUnit basisUnit,
     required NutritionSnapshot nutrition,
@@ -39,14 +33,8 @@ abstract final class FoodNutritionRecalculation {
     if (!packageQuantity.isFinite || packageQuantity <= 0) {
       return 'PACKAGE QUANTITY MUST BE GREATER THAN ZERO';
     }
-    if (packageBaseQuantity == null || packageBaseUnit == null) {
-      return 'SET EXPLICIT EDIBLE PACKAGE CONTENT';
-    }
-    if (!packageBaseQuantity.isFinite || packageBaseQuantity <= 0) {
-      return 'EDIBLE PACKAGE CONTENT MUST BE GREATER THAN ZERO';
-    }
-    if (packageBaseUnit != basisUnit) {
-      return 'PACKAGE EDIBLE CONTENT AND BASE UNITS MUST MATCH';
+    if (packageUnit != basisUnit) {
+      return 'PACKAGE AND NUTRITION BASIS UNITS MUST MATCH';
     }
     if (basisQuantity == null ||
         !basisQuantity.isFinite ||
@@ -60,8 +48,6 @@ abstract final class FoodNutritionRecalculation {
   static FoodNutritionRecalculationPreview preview({
     required double? packageQuantity,
     required FoodQuantityUnit? packageUnit,
-    required double? packageBaseQuantity,
-    required FoodQuantityUnit? packageBaseUnit,
     required double? basisQuantity,
     required FoodQuantityUnit basisUnit,
     required NutritionSnapshot nutrition,
@@ -69,21 +55,25 @@ abstract final class FoodNutritionRecalculation {
     final reason = blockedReason(
       packageQuantity: packageQuantity,
       packageUnit: packageUnit,
-      packageBaseQuantity: packageBaseQuantity,
-      packageBaseUnit: packageBaseUnit,
       basisQuantity: basisQuantity,
       basisUnit: basisUnit,
       nutrition: nutrition,
     );
     if (reason != null) throw StateError(reason);
-    final factor = basisQuantity! / packageBaseQuantity!;
+    final packageValue = packageQuantity;
+    final basisValue = basisQuantity;
+    final packageValueUnit = packageUnit;
+    if (packageValue == null ||
+        basisValue == null ||
+        packageValueUnit == null) {
+      throw StateError('PACKAGE AND NUTRITION BASIS ARE REQUIRED');
+    }
+    final factor = basisValue / packageValue;
     double? scaled(double? value) => value == null ? null : value * factor;
     return FoodNutritionRecalculationPreview(
-      packageQuantity: packageQuantity!,
-      packageUnit: packageUnit!,
-      packageBaseQuantity: packageBaseQuantity,
-      packageBaseUnit: packageBaseUnit!,
-      basisQuantity: basisQuantity,
+      packageQuantity: packageValue,
+      packageUnit: packageValueUnit,
+      basisQuantity: basisValue,
       basisUnit: basisUnit,
       current: nutrition,
       recalculated: NutritionSnapshot(
@@ -103,11 +93,6 @@ String foodManualNutritionValidationMessage(String reason) => switch (reason) {
   'PACKAGE QUANTITY MUST BE GREATER THAN ZERO' => '表示量は0より大きい値を入力してください',
   'NUTRITION BASIS MUST BE GREATER THAN ZERO' => '登録基準量は0より大きい値を入力してください',
   'PACKAGE AND NUTRITION BASIS UNITS MUST MATCH' => '表示量と登録基準量の単位を一致させてください',
-  'SET EXPLICIT EDIBLE PACKAGE CONTENT' => 'PACKAGEから換算する場合は可食内容量を明示してください',
-  'EDIBLE PACKAGE CONTENT MUST BE GREATER THAN ZERO' =>
-    '可食内容量は0より大きい値を入力してください',
-  'PACKAGE EDIBLE CONTENT AND BASE UNITS MUST MATCH' =>
-    '可食内容量とBASEの単位を一致させてください',
   'ENTER AT LEAST ONE NUTRITION VALUE' => '栄養成分を1項目以上入力してください',
   'NUTRITION VALUES MUST BE ZERO OR GREATER.' => '栄養成分は0以上の値を入力してください',
   _ => reason,

@@ -4,8 +4,11 @@ import 'package:or_app/core/widgets/operation_button.dart';
 import 'package:or_app/features/food/food_catalog_page.dart';
 import 'package:or_app/features/food/models/food_catalog_models.dart';
 import 'package:or_app/features/food/models/food_quantity_models.dart';
+import 'package:or_app/features/food/models/nutrition_models.dart';
 import 'package:or_app/features/food/repository/food_catalog_repository.dart';
 import 'package:or_app/features/food/services/food_input_capture_gateway.dart';
+import 'package:or_app/features/food/widgets/food_supply_v13.dart';
+import 'package:or_app/features/themes/base_camp/base_camp_presentation.dart';
 
 void main() {
   testWidgets('blocked catalog recalculation retains unavailable feedback', (
@@ -150,6 +153,136 @@ void main() {
     expect(saved.packageQuantity, 240);
     expect(saved.nutrition.calories, closeTo(112.9166667, 0.000001));
     expect(saved.nutrition.carbohydrate, 0);
+  });
+
+  testWidgets(
+    'BASE CAMP recalculation uses paper palette and keeps edits pending',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 760));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final repository = _Repository();
+      final draft = FoodCatalogDraft(
+        name: 'Soy sauce',
+        category: FoodCatalogCategory.packagedFood,
+        packageQuantity: 500,
+        packageUnit: FoodQuantityUnit.gram,
+        baseQuantity: FoodQuantityDefinition(
+          value: 100,
+          unit: FoodQuantityUnit.gram,
+        ),
+        nutrition: NutritionSnapshot(
+          calories: 250,
+          protein: 25,
+          fat: 25,
+          carbohydrate: 50,
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: BaseCampScreenEntry(
+            screen: BaseCampScreen.food,
+            child: FoodCatalogEditorPage(
+              repository: repository,
+              supply: true,
+              draft: draft,
+            ),
+          ),
+        ),
+      );
+      final action = find.byKey(
+        const ValueKey('food-catalog-recalculate-nutrition'),
+      );
+      await tester.ensureVisible(action);
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      expect(find.text('RECALCULATE NUTRITION'), findsWidgets);
+      expect(find.textContaining('500g'), findsWidgets);
+      expect(find.textContaining('100g'), findsWidgets);
+      expect(
+        tester.widget<Dialog>(find.byType(Dialog)).backgroundColor,
+        supplyBackground,
+      );
+      expect(
+        find.byKey(const ValueKey('nutrition-recalculation-cancel')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('nutrition-recalculation-apply')),
+        findsOneWidget,
+      );
+      expect(repository.entries, isEmpty);
+      await tester.tap(
+        find.byKey(const ValueKey('nutrition-recalculation-cancel')),
+      );
+      await tester.pumpAndSettle();
+      expect(repository.entries, isEmpty);
+
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('nutrition-recalculation-apply')),
+      );
+      await tester.pumpAndSettle();
+      final calories = tester.widgetList<TextField>(find.byType(TextField));
+      expect(calories.any((field) => field.controller?.text == '50'), isTrue);
+      expect(repository.entries, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('BASE CAMP recalculation fits 390px at 1.5x text scale', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(
+            size: Size(390, 844),
+            textScaler: TextScaler.linear(1.5),
+          ),
+          child: BaseCampScreenEntry(
+            screen: BaseCampScreen.food,
+            child: FoodCatalogEditorPage(
+              repository: _Repository(),
+              supply: true,
+              draft: FoodCatalogDraft(
+                name: 'Soy sauce',
+                category: FoodCatalogCategory.packagedFood,
+                packageQuantity: 500,
+                packageUnit: FoodQuantityUnit.gram,
+                baseQuantity: FoodQuantityDefinition(
+                  value: 100,
+                  unit: FoodQuantityUnit.gram,
+                ),
+                nutrition: NutritionSnapshot(calories: 250),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final action = find.byKey(
+      const ValueKey('food-catalog-recalculate-nutrition'),
+    );
+    await tester.ensureVisible(action);
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+    final dialog = tester.getRect(find.byType(Dialog));
+    for (final key in [
+      'nutrition-recalculation-cancel',
+      'nutrition-recalculation-apply',
+    ]) {
+      final button = find.byKey(ValueKey(key));
+      expect(dialog.contains(tester.getRect(button).topLeft), isTrue);
+      expect(dialog.contains(tester.getRect(button).bottomRight), isTrue);
+    }
+    await tester.tap(
+      find.byKey(const ValueKey('nutrition-recalculation-cancel')),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('OCR previews before applying and never saves before SAVE', (
@@ -367,7 +500,13 @@ void main() {
   });
 }
 
-Finder _field(String label) => find.widgetWithText(TextField, label);
+Finder _field(String label) => switch (label) {
+  'PACKAGE QUANTITY' => find.byKey(
+    const ValueKey('food-catalog-package-quantity'),
+  ),
+  'NUTRITION BASIS' => find.byKey(const ValueKey('food-catalog-base-quantity')),
+  _ => find.widgetWithText(TextField, label),
+};
 
 String _fieldText(WidgetTester tester, String label) =>
     tester.widget<TextField>(_field(label)).controller!.text;

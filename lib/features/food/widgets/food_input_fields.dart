@@ -23,7 +23,6 @@ class FoodInputFields extends StatelessWidget {
   final TextEditingController brandController;
   final TextEditingController barcodeController;
   final TextEditingController packageQuantityController;
-  final TextEditingController packageBaseQuantityController;
   final TextEditingController calorieController;
   final TextEditingController proteinController;
   final TextEditingController fatController;
@@ -34,7 +33,6 @@ class FoodInputFields extends StatelessWidget {
   final TextEditingController foodMemoController;
   final FoodCatalogCategory category;
   final FoodQuantityUnit? packageUnit;
-  final FoodQuantityUnit packageBaseUnit;
   final FoodQuantityUnit usageUnit;
   final bool packageUsageSelected;
   final FoodQuantityUnit baseUnit;
@@ -46,8 +44,6 @@ class FoodInputFields extends StatelessWidget {
   final ValueChanged<FoodCatalogCategory> onCategoryChanged;
   final ValueChanged<String> onPackageQuantityChanged;
   final ValueChanged<FoodQuantityUnit?> onPackageUnitChanged;
-  final ValueChanged<String> onPackageBaseQuantityChanged;
-  final ValueChanged<FoodQuantityUnit> onPackageBaseUnitChanged;
   final ValueChanged<bool> onPackageUsageChanged;
   final VoidCallback onCaloriesChanged;
   final VoidCallback onProteinChanged;
@@ -72,7 +68,6 @@ class FoodInputFields extends StatelessWidget {
     required this.brandController,
     required this.barcodeController,
     required this.packageQuantityController,
-    required this.packageBaseQuantityController,
     required this.calorieController,
     required this.proteinController,
     required this.fatController,
@@ -83,7 +78,6 @@ class FoodInputFields extends StatelessWidget {
     required this.foodMemoController,
     required this.category,
     required this.packageUnit,
-    required this.packageBaseUnit,
     required this.usageUnit,
     required this.packageUsageSelected,
     required this.baseUnit,
@@ -94,8 +88,6 @@ class FoodInputFields extends StatelessWidget {
     required this.onCategoryChanged,
     required this.onPackageQuantityChanged,
     required this.onPackageUnitChanged,
-    required this.onPackageBaseQuantityChanged,
-    required this.onPackageBaseUnitChanged,
     required this.onPackageUsageChanged,
     required this.onCaloriesChanged,
     required this.onProteinChanged,
@@ -310,47 +302,6 @@ class FoodInputFields extends StatelessWidget {
           },
         ),
 
-        if (packageUnit != null) ...[
-          _compactGap,
-          FoodQuantityUnitField<FoodQuantityUnit>(
-            key: ValueKey('food-entry-package-edible-${packageBaseUnit.name}'),
-            controller: packageBaseQuantityController,
-            group: 'package-edible',
-            label: 'PACKAGE EDIBLE CONTENT',
-            quantityKey: const ValueKey('food-entry-package-edible-quantity'),
-            unitKey: ValueKey(
-              'food-entry-package-edible-unit-${packageBaseUnit.name}',
-            ),
-            value: packageBaseUnit,
-            valueLabel: _quantityUnitLabel(packageBaseUnit),
-            fitLabels: foodQuantityUnitDisplayLabels,
-            items: FoodQuantityUnit.values
-                .where(
-                  (unit) =>
-                      unit != FoodQuantityUnit.pack ||
-                      baseUnit == FoodQuantityUnit.pack,
-                )
-                .map(
-                  (unit) => DropdownMenuItem(
-                    value: unit,
-                    child: Text(_quantityUnitLabel(unit)),
-                  ),
-                )
-                .toList(growable: false),
-            onUnitChanged: (unit) {
-              if (unit != null) onPackageBaseUnitChanged(unit);
-            },
-            onQuantityChanged: onPackageBaseQuantityChanged,
-          ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              'ENTER THE EDIBLE BASE AMOUNT IN 1 PACKAGE',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ),
-        ],
-
         if (!recipeSelected) ...[
           _compactGap,
           DropdownButtonFormField<bool>(
@@ -364,9 +315,7 @@ class FoodInputFields extends StatelessWidget {
                 value: false,
                 child: Text('BASE · ${_quantityUnitLabel(baseUnit)}'),
               ),
-              if (packageUnit != null &&
-                  packageBaseQuantityController.text.trim().isNotEmpty &&
-                  packageBaseUnit == baseUnit)
+              if (_hasUsablePackage)
                 const DropdownMenuItem(value: true, child: Text('PACKAGE')),
             ],
             onChanged: (value) {
@@ -506,8 +455,8 @@ class FoodInputFields extends StatelessWidget {
                       baseUnit,
                       usageUnit,
                       packageUsageSelected,
-                      packageBaseQuantityController.text,
-                      packageBaseUnit,
+                      packageQuantityController.text,
+                      packageUnit,
                     ),
                   ],
                   _compactGap,
@@ -554,8 +503,8 @@ class FoodInputFields extends StatelessWidget {
                   baseUnit,
                   usageUnit,
                   packageUsageSelected,
-                  packageBaseQuantityController.text,
-                  packageBaseUnit,
+                  packageQuantityController.text,
+                  packageUnit,
                 ),
                 _compactGap,
                 memo,
@@ -593,20 +542,20 @@ class FoodInputFields extends StatelessWidget {
     FoodQuantityUnit baseUnit,
     FoodQuantityUnit selectedUnit,
     bool usePackage,
-    String packageBaseText,
-    FoodQuantityUnit packageBaseUnit,
+    String packageQuantityText,
+    FoodQuantityUnit? packageUnit,
   ) {
     final amount = double.tryParse(amountText.trim());
     final quantity = double.tryParse(quantityText.trim());
-    final packageBase = double.tryParse(packageBaseText.trim());
+    final packageQuantity = double.tryParse(packageQuantityText.trim());
     final amountInBase = !usePackage && selectedUnit == baseUnit
         ? amount
         : (usePackage || selectedUnit == FoodQuantityUnit.pack) &&
-              packageBase != null &&
-              packageBase.isFinite &&
-              packageBase > 0 &&
-              packageBaseUnit == baseUnit
-        ? packageBase * (amount ?? 0)
+              packageQuantity != null &&
+              packageQuantity.isFinite &&
+              packageQuantity > 0 &&
+              packageUnit == baseUnit
+        ? packageQuantity * (amount ?? 0)
         : null;
     final total =
         amountInBase == null ||
@@ -621,6 +570,14 @@ class FoodInputFields extends StatelessWidget {
       alignment: Alignment.centerLeft,
       child: Text('TOTAL  $total', key: const ValueKey('food-quantity-total')),
     );
+  }
+
+  bool get _hasUsablePackage {
+    final quantity = double.tryParse(packageQuantityController.text.trim());
+    return quantity != null &&
+        quantity.isFinite &&
+        quantity > 0 &&
+        packageUnit == baseUnit;
   }
 
   String _recalculationActionLabel() {

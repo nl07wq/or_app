@@ -92,6 +92,131 @@ void main() {
     );
   });
 
+  test('PACKAGE QTY converts only when its unit matches NUTRITION BASIS', () {
+    final package = FoodMealUsage.packageQuantityInBase(
+      packageQuantity: 500,
+      packageUnit: FoodQuantityUnit.gram,
+      baseUnit: FoodQuantityUnit.gram,
+    );
+    expect(package?.value, 500);
+    expect(
+      FoodMealUsage.physicalTotal(
+        amount: 1,
+        quantity: 1,
+        selectedUnit: FoodQuantityUnit.pack,
+        baseUnit: FoodQuantityUnit.gram,
+        usePackage: true,
+        packageBaseQuantity: package,
+      ),
+      500,
+    );
+    expect(
+      FoodMealUsage.packageQuantityInBase(
+        packageQuantity: 500,
+        packageUnit: FoodQuantityUnit.milliliter,
+        baseUnit: FoodQuantityUnit.gram,
+      ),
+      isNull,
+    );
+    final pieces = FoodMealUsage.packageQuantityInBase(
+      packageQuantity: 8,
+      packageUnit: FoodQuantityUnit.piece,
+      baseUnit: FoodQuantityUnit.piece,
+    );
+    expect(pieces?.value, 8);
+    expect(
+      FoodMealUsage.physicalTotal(
+        amount: 1,
+        quantity: 1,
+        selectedUnit: FoodQuantityUnit.pack,
+        baseUnit: FoodQuantityUnit.piece,
+        usePackage: true,
+        packageBaseQuantity: pieces,
+      ),
+      8,
+    );
+  });
+
+  test(
+    '500g PACKAGE QTY snapshot drives totals and ignores legacy 80g data',
+    () {
+      final timestamp = DateTime.utc(2026, 12, 28);
+      final provenance = FoodDataProvenance(
+        sourceType: FoodProvenanceSourceType.userInput,
+        capturedAt: timestamp,
+      );
+      final catalog = FoodCatalogEntry(
+        foodId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        name: 'Soy sauce',
+        category: FoodCatalogCategory.packagedFood,
+        baseQuantity: FoodQuantityDefinition(
+          value: 100,
+          unit: FoodQuantityUnit.gram,
+        ),
+        packageQuantity: 500,
+        packageUnit: FoodQuantityUnit.gram,
+        packageBaseQuantity: FoodQuantityDefinition(
+          value: 80,
+          unit: FoodQuantityUnit.gram,
+        ),
+        nutrition: NutritionSnapshot(
+          calories: 50,
+          protein: 5,
+          fat: 5,
+          carbohydrate: 10,
+        ),
+        nutritionStatus: NutritionStatus.declared,
+        provenance: provenance,
+        isArchived: false,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      );
+      final packageSnapshot = FoodMealUsage.packageQuantityInBase(
+        packageQuantity: catalog.packageQuantity,
+        packageUnit: catalog.packageUnit,
+        baseUnit: catalog.baseQuantity.unit,
+      );
+      final mapped = FoodCatalogMealMapper.map(
+        meal: MealData(
+          date: '2026-12-28',
+          mealType: '昼食',
+          memo: '',
+          id: '',
+          items: [
+            const FoodItem(
+              name: 'Soy sauce',
+              calories: 50,
+              protein: 5,
+              fat: 5,
+              carbohydrate: 10,
+              amount: 500,
+              baseAmount: 100,
+              baseUnit: FoodBaseUnit.g,
+              amountMode: FoodAmountMode.physicalAmount,
+            ),
+          ],
+        ),
+        catalogSources: [catalog],
+        usageSetAmounts: [1],
+        usageSetQuantities: [1],
+        usageSetUnits: [FoodQuantityUnit.pack],
+        usageSetUsesPackage: [true],
+        packageBaseQuantities: [packageSnapshot],
+        quantitySemantics: [FoodMealQuantitySemantics.multiplicativeV22],
+        localDate: '2026-12-28',
+        timestamp: timestamp,
+        idGenerator: FoodMealIdGenerator(nextInt: (_) => 1),
+      );
+      final item = DailyMealV2.fromJson(mapped.toJson()).items.single;
+      expect(item.quantity.value, 500);
+      expect(item.packageBaseQuantitySnapshot?.value, 500);
+      expect(item.nutritionConsumed.calories, 250);
+      expect(item.nutritionConsumed.protein, 25);
+      expect(item.nutritionConsumed.fat, 25);
+      expect(item.nutritionConsumed.carbohydrate, 50);
+    },
+  );
+
   test('BASE and explicit PACKAGE conversions preserve physical nutrition', () {
     final base = FoodMealUsage.physicalTotal(
       amount: 10,

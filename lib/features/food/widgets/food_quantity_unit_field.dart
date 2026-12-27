@@ -67,7 +67,7 @@ class FoodQuantityUnitField<T> extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(
             child: FoodSupplyField(
-              label: group == 'package' ? 'PACKAGE UNIT' : 'BASIS UNIT',
+              label: group == 'package' ? 'PACKAGE UNIT' : 'UNIT',
               child: DropdownButtonFormField<T>(
                 key: unitKey,
                 initialValue: value,
@@ -152,9 +152,7 @@ class FoodQuantityUnitField<T> extends StatelessWidget {
                       child: Padding(
                         padding: const EdgeInsets.only(left: 10),
                         child: _QuantityHeaderLabel(
-                          text: group == 'package'
-                              ? 'PACKAGE UNIT'
-                              : 'BASIS UNIT',
+                          text: group == 'package' ? 'PACKAGE UNIT' : 'UNIT',
                           color: labelColor,
                           maximumFontSize: 10,
                         ),

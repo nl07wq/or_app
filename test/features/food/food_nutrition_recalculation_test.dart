@@ -8,8 +8,6 @@ void main() {
     final preview = FoodNutritionRecalculation.preview(
       packageQuantity: 150,
       packageUnit: FoodQuantityUnit.gram,
-      packageBaseQuantity: 150,
-      packageBaseUnit: FoodQuantityUnit.gram,
       basisQuantity: 100,
       basisUnit: FoodQuantityUnit.gram,
       nutrition: NutritionSnapshot(
@@ -30,8 +28,6 @@ void main() {
     final preview = FoodNutritionRecalculation.preview(
       packageQuantity: 240,
       packageUnit: FoodQuantityUnit.gram,
-      packageBaseQuantity: 240,
-      packageBaseUnit: FoodQuantityUnit.gram,
       basisQuantity: 100,
       basisUnit: FoodQuantityUnit.gram,
       nutrition: NutritionSnapshot(
@@ -52,8 +48,6 @@ void main() {
     final liquid = FoodNutritionRecalculation.preview(
       packageQuantity: 500,
       packageUnit: FoodQuantityUnit.milliliter,
-      packageBaseQuantity: 500,
-      packageBaseUnit: FoodQuantityUnit.milliliter,
       basisQuantity: 100,
       basisUnit: FoodQuantityUnit.milliliter,
       nutrition: NutritionSnapshot(calories: 250),
@@ -61,8 +55,6 @@ void main() {
     final pieces = FoodNutritionRecalculation.preview(
       packageQuantity: 6,
       packageUnit: FoodQuantityUnit.piece,
-      packageBaseQuantity: 6,
-      packageBaseUnit: FoodQuantityUnit.piece,
       basisQuantity: 1,
       basisUnit: FoodQuantityUnit.piece,
       nutrition: NutritionSnapshot(protein: 12),
@@ -72,25 +64,45 @@ void main() {
     expect(pieces.recalculated.protein, 2);
   });
 
-  test('blocks incompatible units and preserves missing values', () {
+  test('recalculates one-piece basis from an eight-piece package', () {
+    final preview = FoodNutritionRecalculation.preview(
+      packageQuantity: 8,
+      packageUnit: FoodQuantityUnit.piece,
+      basisQuantity: 1,
+      basisUnit: FoodQuantityUnit.piece,
+      nutrition: NutritionSnapshot(
+        calories: 408,
+        protein: 4.8,
+        fat: 24,
+        carbohydrate: 44,
+      ),
+    );
+
+    expect(preview.recalculated.calories, 51);
+    expect(preview.recalculated.protein, closeTo(.6, .000001));
+    expect(preview.recalculated.fat, 3);
+    expect(preview.recalculated.carbohydrate, 5.5);
+  });
+
+  test('blocks different package and nutrition basis units', () {
     final nutrition = NutritionSnapshot(calories: 240, carbohydrate: 0);
     expect(
       FoodNutritionRecalculation.blockedReason(
         packageQuantity: 240,
         packageUnit: FoodQuantityUnit.gram,
-        packageBaseQuantity: 240,
-        packageBaseUnit: FoodQuantityUnit.gram,
         basisQuantity: 1,
         basisUnit: FoodQuantityUnit.serving,
         nutrition: nutrition,
       ),
-      'PACKAGE EDIBLE CONTENT AND BASE UNITS MUST MATCH',
+      'PACKAGE AND NUTRITION BASIS UNITS MUST MATCH',
     );
+  });
+
+  test('preserves missing values during same-unit recalculation', () {
+    final nutrition = NutritionSnapshot(calories: 240, carbohydrate: 0);
     final preview = FoodNutritionRecalculation.preview(
       packageQuantity: 240,
       packageUnit: FoodQuantityUnit.gram,
-      packageBaseQuantity: 240,
-      packageBaseUnit: FoodQuantityUnit.gram,
       basisQuantity: 100,
       basisUnit: FoodQuantityUnit.gram,
       nutrition: nutrition,

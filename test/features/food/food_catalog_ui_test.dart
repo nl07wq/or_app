@@ -1202,13 +1202,13 @@ void main() {
       ),
     );
 
-    expect(find.text('BASE · NUTRITION BASIS'), findsOneWidget);
-    expect(find.text('PACKAGE'), findsOneWidget);
+    expect(find.text('NUTRITION BASIS'), findsOneWidget);
+    expect(find.text('PACKAGE QTY'), findsOneWidget);
     expect(find.text('市販・包装食品'), findsOneWidget);
     for (final label in [
       'CATEGORY',
-      'BASE · NUTRITION BASIS',
-      'PACKAGE',
+      'NUTRITION BASIS',
+      'PACKAGE QTY',
       'BRAND',
       'BARCODE / JAN',
       'MEMO',
@@ -2000,9 +2000,6 @@ String _fieldText(WidgetTester tester, String label) {
   final key = switch (label) {
     'PACKAGE QUANTITY' => const ValueKey('food-catalog-package-quantity'),
     'NUTRITION BASIS' => const ValueKey('food-catalog-base-quantity'),
-    'PACKAGE EDIBLE CONTENT' => const ValueKey(
-      'food-catalog-package-edible-quantity',
-    ),
     _ => null,
   };
   final field = key == null

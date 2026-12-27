@@ -235,29 +235,17 @@ void main() {
 
     controllers.amount.text = '1';
     controllers.quantity.text = '1';
-    controllers.packageBaseQuantity.text = '80';
+    controllers.packageQuantity.text = '80';
     await tester.pumpWidget(
       _subject(
         controllers,
         width: 320,
-        packageUnit: FoodQuantityUnit.pack,
+        packageUnit: FoodQuantityUnit.gram,
         usageUnit: FoodQuantityUnit.pack,
       ),
     );
     expect(find.text('TOTAL  80g'), findsOneWidget);
 
-    controllers.packageBaseQuantity.text = '2';
-    await tester.pumpWidget(
-      _subject(
-        controllers,
-        width: 320,
-        baseUnit: FoodQuantityUnit.pack,
-        packageUnit: FoodQuantityUnit.serving,
-        usageUnit: FoodQuantityUnit.pack,
-        packageBaseUnit: FoodQuantityUnit.pack,
-      ),
-    );
-    expect(find.text('TOTAL  2pack'), findsOneWidget);
     final usagePicker = tester.widget<DropdownButton<bool>>(
       find.descendant(
         of: find.byKey(const ValueKey('food-entry-usage-unit-package')),
@@ -267,16 +255,22 @@ void main() {
     expect(usagePicker.value, true);
     expect(usagePicker.items?.map((item) => item.value), [false, true]);
 
-    controllers.packageBaseQuantity.clear();
     await tester.pumpWidget(
       _subject(
         controllers,
         width: 320,
-        packageUnit: FoodQuantityUnit.pack,
+        packageUnit: FoodQuantityUnit.piece,
         usageUnit: FoodQuantityUnit.gram,
       ),
     );
     expect(find.text('TOTAL  1g'), findsOneWidget);
+    final incompatiblePicker = tester.widget<DropdownButton<bool>>(
+      find.descendant(
+        of: find.byKey(const ValueKey('food-entry-usage-unit-gram')),
+        matching: find.byType(DropdownButton<bool>),
+      ),
+    );
+    expect(incompatiblePicker.items?.map((item) => item.value), [false]);
     expect(tester.takeException(), isNull);
   });
 
@@ -526,21 +520,11 @@ void main() {
     expect(find.text('NUTRITION DATA · 50g'), findsOneWidget);
 
     await tester.pumpWidget(
-      _subject(
-        controllers,
-        width: 320,
-        baseUnit: FoodQuantityUnit.milliliter,
-        packageBaseUnit: FoodQuantityUnit.milliliter,
-      ),
+      _subject(controllers, width: 320, baseUnit: FoodQuantityUnit.milliliter),
     );
     controllers.base.text = '250';
     await tester.pumpWidget(
-      _subject(
-        controllers,
-        width: 320,
-        baseUnit: FoodQuantityUnit.milliliter,
-        packageBaseUnit: FoodQuantityUnit.milliliter,
-      ),
+      _subject(controllers, width: 320, baseUnit: FoodQuantityUnit.milliliter),
     );
     expect(find.text('250mLあたりに換算'), findsOneWidget);
     expect(find.text('NUTRITION DATA · 250mL'), findsOneWidget);
@@ -749,7 +733,6 @@ Widget _subject(
   FoodQuantityUnit baseUnit = FoodQuantityUnit.gram,
   FoodQuantityUnit? packageUnit = FoodQuantityUnit.gram,
   FoodQuantityUnit? usageUnit,
-  FoodQuantityUnit packageBaseUnit = FoodQuantityUnit.gram,
   double textScale = 1,
   String? recalculationBlockReason,
   FocusNode? calorieFocusNode,
@@ -767,7 +750,6 @@ Widget _subject(
           brandController: controllers.brand,
           barcodeController: controllers.barcode,
           packageQuantityController: controllers.packageQuantity,
-          packageBaseQuantityController: controllers.packageBaseQuantity,
           calorieController: controllers.calories,
           proteinController: controllers.protein,
           fatController: controllers.fat,
@@ -778,7 +760,6 @@ Widget _subject(
           foodMemoController: controllers.memo,
           category: FoodCatalogCategory.preparedFood,
           packageUnit: packageUnit,
-          packageBaseUnit: packageBaseUnit,
           usageUnit: usageUnit ?? baseUnit,
           packageUsageSelected: usageUnit == FoodQuantityUnit.pack,
           baseUnit: baseUnit,
@@ -788,8 +769,6 @@ Widget _subject(
           onCategoryChanged: (_) {},
           onPackageQuantityChanged: (_) {},
           onPackageUnitChanged: (_) {},
-          onPackageBaseQuantityChanged: (_) {},
-          onPackageBaseUnitChanged: (_) {},
           onPackageUsageChanged: (_) {},
           onCaloriesChanged: () {},
           onProteinChanged: () {},
@@ -864,7 +843,6 @@ class _Controllers {
   final brand = TextEditingController();
   final barcode = TextEditingController();
   final packageQuantity = TextEditingController(text: '150');
-  final packageBaseQuantity = TextEditingController();
   final calories = TextEditingController();
   final protein = TextEditingController();
   final fat = TextEditingController();
@@ -880,7 +858,6 @@ class _Controllers {
       brand,
       barcode,
       packageQuantity,
-      packageBaseQuantity,
       calories,
       protein,
       fat,

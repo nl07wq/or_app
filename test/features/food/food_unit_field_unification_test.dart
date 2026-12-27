@@ -68,7 +68,7 @@ void main() {
             'PACKAGE QUANTITY',
             'PACKAGE UNIT',
             'NUTRITION BASIS',
-            'BASIS UNIT',
+            'UNIT',
           ]) {
             final texts = tester.widgetList<Text>(find.text(header));
             expect(texts, isNotEmpty);
@@ -183,10 +183,7 @@ void main() {
           .data,
       'pack',
     );
-    expect(
-      find.byKey(const ValueKey('food-entry-package-edible-unit-value')),
-      findsOneWidget,
-    );
+    expect(find.text('PACKAGE EDIBLE CONTENT'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -251,17 +248,10 @@ void main() {
           .data,
       'pack',
     );
-    expect(
-      tester
-          .widget<Text>(
-            find.byKey(const ValueKey('food-entry-package-edible-unit-value')),
-          )
-          .data,
-      'g',
-    );
+    expect(find.text('PACKAGE EDIBLE CONTENT'), findsNothing);
   });
 
-  testWidgets('explicit edible PACKAGE content survives catalog save/reopen', (
+  testWidgets('package quantity and nutrition basis survive save/reopen', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(390, 900));
@@ -283,9 +273,12 @@ void main() {
     await _selectUnit(tester, package, 'piece');
     await _enter(
       tester,
-      find.byKey(const ValueKey('food-catalog-package-edible-quantity')),
-      '80',
+      find.byKey(const ValueKey('food-catalog-base-quantity')),
+      '1',
     );
+    final basis = find.byKey(const ValueKey('food-catalog-base-unit-gram'));
+    await tester.ensureVisible(basis);
+    await _selectUnit(tester, basis, 'piece');
     for (final (label, value) in [
       ('CALORIES', '51'),
       ('PROTEIN', '0.6'),
@@ -302,29 +295,17 @@ void main() {
     final saved = (await repository.list()).single;
     expect(saved.packageQuantity, 8);
     expect(saved.packageUnit, FoodQuantityUnit.piece);
-    expect(saved.packageBaseQuantity?.value, 80);
-    expect(saved.packageBaseQuantity?.unit, FoodQuantityUnit.gram);
+    expect(saved.baseQuantity.value, 1);
+    expect(saved.baseQuantity.unit, FoodQuantityUnit.piece);
 
     await tester.pumpWidget(
       _editorHarness(repository: repository, initialEntry: saved),
     );
     await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('PACKAGE EDIBLE CONTENT'), findsNothing);
     expect(
-      tester
-          .widget<TextField>(
-            find.byKey(const ValueKey('food-catalog-package-edible-quantity')),
-          )
-          .controller!
-          .text,
-      '80',
-    );
-    expect(
-      tester
-          .widget<Text>(
-            find.byKey(const ValueKey('food-entry-package-edible-unit-value')),
-          )
-          .data,
-      'g',
+      find.byKey(const ValueKey('food-catalog-package-quantity')),
+      findsOneWidget,
     );
     expect(tester.takeException(), isNull);
   });
@@ -361,7 +342,6 @@ Widget _manualHarness({
           brandController: controllers.brand,
           barcodeController: controllers.barcode,
           packageQuantityController: controllers.packageQuantity,
-          packageBaseQuantityController: controllers.packageBaseQuantity,
           calorieController: controllers.calories,
           proteinController: controllers.protein,
           fatController: controllers.fat,
@@ -372,7 +352,6 @@ Widget _manualHarness({
           foodMemoController: controllers.memo,
           category: FoodCatalogCategory.preparedFood,
           packageUnit: null,
-          packageBaseUnit: FoodQuantityUnit.gram,
           usageUnit: FoodQuantityUnit.gram,
           packageUsageSelected: false,
           baseUnit: FoodQuantityUnit.gram,
@@ -382,8 +361,6 @@ Widget _manualHarness({
           onCategoryChanged: (_) {},
           onPackageQuantityChanged: (_) {},
           onPackageUnitChanged: (_) {},
-          onPackageBaseQuantityChanged: (_) {},
-          onPackageBaseUnitChanged: (_) {},
           onPackageUsageChanged: (_) {},
           onCaloriesChanged: () {},
           onProteinChanged: () {},
@@ -491,7 +468,6 @@ class _ManualControllers {
   final brand = TextEditingController();
   final barcode = TextEditingController();
   final packageQuantity = TextEditingController(text: '1');
-  final packageBaseQuantity = TextEditingController();
   final calories = TextEditingController();
   final protein = TextEditingController();
   final fat = TextEditingController();
@@ -507,7 +483,6 @@ class _ManualControllers {
       brand,
       barcode,
       packageQuantity,
-      packageBaseQuantity,
       calories,
       protein,
       fat,

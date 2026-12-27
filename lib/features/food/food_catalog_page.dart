@@ -1120,7 +1120,6 @@ class FoodCatalogDraft {
     this.barcodeFormat,
     this.packageQuantity,
     this.packageUnit,
-    this.packageBaseQuantity,
     this.visualKey,
     this.memo,
   }) : assert(
@@ -1137,7 +1136,6 @@ class FoodCatalogDraft {
   final FoodBarcodeFormat? barcodeFormat;
   final double? packageQuantity;
   final FoodQuantityUnit? packageUnit;
-  final FoodQuantityDefinition? packageBaseQuantity;
   final FoodVisualKey? visualKey;
   final String? memo;
 }
@@ -1147,7 +1145,6 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
   final _brand = TextEditingController();
   final _barcode = TextEditingController();
   final _packageQuantity = TextEditingController();
-  final _packageBaseQuantity = TextEditingController();
   final _baseQuantity = TextEditingController();
   final _calories = TextEditingController();
   final _protein = TextEditingController();
@@ -1161,7 +1158,6 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
   FoodCatalogCategory _category = FoodCatalogCategory.packagedFood;
   FoodVisualKey? _visualKey;
   FoodQuantityUnit? _packageUnit;
-  FoodQuantityUnit _packageBaseUnit = FoodQuantityUnit.gram;
   FoodQuantityUnit _baseUnit = FoodQuantityUnit.gram;
   bool _saving = false;
   bool _capturing = false;
@@ -1186,9 +1182,6 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
       _brand.text = draft.brand ?? '';
       _barcode.text = draft.barcodeValue ?? '';
       _packageQuantity.text = _number(draft.packageQuantity);
-      _packageBaseQuantity.text = _number(draft.packageBaseQuantity?.value);
-      _packageBaseUnit =
-          draft.packageBaseQuantity?.unit ?? FoodQuantityUnit.gram;
       _memo.text = draft.memo ?? '';
       _category = draft.category;
       _visualKey = draft.visualKey ?? entry?.visualKey;
@@ -1199,9 +1192,6 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
       _brand.text = entry.brand ?? '';
       _barcode.text = entry.barcodeValue ?? '';
       _packageQuantity.text = _number(entry.packageQuantity);
-      _packageBaseQuantity.text = _number(entry.packageBaseQuantity?.value);
-      _packageBaseUnit =
-          entry.packageBaseQuantity?.unit ?? FoodQuantityUnit.gram;
       _baseQuantity.text = _number(entry.baseQuantity.value);
       _setNutrition(entry.nutrition);
       _memo.text = entry.memo ?? '';
@@ -1218,18 +1208,8 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
     setState(() {});
   }
 
-  void _packageBaseQuantityChanged(String value) {
-    setState(() {});
-  }
-
   void _packageUnitChanged(FoodQuantityUnit? value) {
-    setState(() {
-      _packageUnit = value;
-      if (value == null) {
-        _packageBaseQuantity.clear();
-        _packageBaseUnit = _baseUnit;
-      }
-    });
+    setState(() => _packageUnit = value);
   }
 
   void _baseQuantityChanged(String _) {
@@ -1482,8 +1462,6 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
     return FoodNutritionRecalculation.blockedReason(
       packageQuantity: double.tryParse(_packageQuantity.text.trim()),
       packageUnit: _packageUnit,
-      packageBaseQuantity: double.tryParse(_packageBaseQuantity.text.trim()),
-      packageBaseUnit: _packageBaseUnit,
       basisQuantity: double.tryParse(_baseQuantity.text.trim()),
       basisUnit: _baseUnit,
       nutrition: _editableNutrition(),
@@ -1491,11 +1469,10 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
   }
 
   Future<void> _previewNutritionRecalculation() async {
+    final supply = widget.supply || isFoodSupply(context);
     final preview = FoodNutritionRecalculation.preview(
       packageQuantity: double.tryParse(_packageQuantity.text.trim()),
       packageUnit: _packageUnit,
-      packageBaseQuantity: double.tryParse(_packageBaseQuantity.text.trim()),
-      packageBaseUnit: _packageBaseUnit,
       basisQuantity: double.tryParse(_baseQuantity.text.trim()),
       basisUnit: _baseUnit,
       nutrition: _editableNutrition(),
@@ -1508,7 +1485,7 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'FROM  ${_number(preview.packageBaseQuantity)}${_unit(preview.packageBaseUnit)} edible/package',
+              'FROM  ${_number(preview.packageQuantity)}${_unit(preview.packageUnit)}',
             ),
             Text(
               'TO  ${_number(preview.basisQuantity)}${_unit(preview.basisUnit)}',
@@ -1519,24 +1496,130 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
               before: preview.current.calories,
               after: preview.recalculated.calories,
               calories: true,
+              supply: supply,
             ),
             _NutritionRecalculationRow(
               label: 'PROTEIN',
               before: preview.current.protein,
               after: preview.recalculated.protein,
+              supply: supply,
             ),
             _NutritionRecalculationRow(
               label: 'FAT',
               before: preview.current.fat,
               after: preview.recalculated.fat,
+              supply: supply,
             ),
             _NutritionRecalculationRow(
               label: 'CARBOHYDRATE',
               before: preview.current.carbohydrate,
               after: preview.recalculated.carbohydrate,
+              supply: supply,
             ),
           ],
         );
+        if (supply) {
+          return Dialog(
+            backgroundColor: supplyBackground,
+            insetPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 24,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+              side: const BorderSide(color: supplyBorder),
+            ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const FoodSupplyStrip('RECALCULATE NUTRITION'),
+                    AppSpacing.gapMD,
+                    Text(
+                      'FROM · PACKAGE QTY  ${_number(preview.packageQuantity)}${_unit(preview.packageUnit)}',
+                      style: const TextStyle(
+                        color: supplyInk,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      'TO · NUTRITION BASIS  ${_number(preview.basisQuantity)}${_unit(preview.basisUnit)}',
+                      style: const TextStyle(color: supplyMuted),
+                    ),
+                    const Divider(color: supplyBorder),
+                    ...[
+                      _NutritionRecalculationRow(
+                        label: 'CALORIES',
+                        before: preview.current.calories,
+                        after: preview.recalculated.calories,
+                        calories: true,
+                        supply: true,
+                      ),
+                      _NutritionRecalculationRow(
+                        label: 'PROTEIN',
+                        before: preview.current.protein,
+                        after: preview.recalculated.protein,
+                        supply: true,
+                      ),
+                      _NutritionRecalculationRow(
+                        label: 'FAT',
+                        before: preview.current.fat,
+                        after: preview.recalculated.fat,
+                        supply: true,
+                      ),
+                      _NutritionRecalculationRow(
+                        label: 'CARBOHYDRATE',
+                        before: preview.current.carbohydrate,
+                        after: preview.recalculated.carbohydrate,
+                        supply: true,
+                      ),
+                    ],
+                    AppSpacing.gapSM,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            key: const ValueKey(
+                              'nutrition-recalculation-cancel',
+                            ),
+                            onPressed: () =>
+                                Navigator.pop(dialogContext, false),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: supplyInk,
+                              side: const BorderSide(color: supplyBorder),
+                              backgroundColor: supplyPanel,
+                              minimumSize: const Size(0, 48),
+                            ),
+                            child: const Text('CANCEL'),
+                          ).actionableFeedback(),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: FilledButton(
+                            key: const ValueKey(
+                              'nutrition-recalculation-apply',
+                            ),
+                            onPressed: () => Navigator.pop(dialogContext, true),
+                            style: FilledButton.styleFrom(
+                              foregroundColor: supplyLight,
+                              backgroundColor: supplyActive,
+                              minimumSize: const Size(0, 48),
+                            ),
+                            child: const Text('APPLY'),
+                          ).actionableFeedback(),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }
         if (BaseCampPresentation.isActive(context)) {
           return BaseCampTerminalPopup(
             title: 'RECALCULATE NUTRITION',
@@ -1586,7 +1669,6 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
       _brand,
       _barcode,
       _packageQuantity,
-      _packageBaseQuantity,
       _baseQuantity,
       _calories,
       _protein,
@@ -1620,20 +1702,6 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
         (_packageQuantity.text.trim().isNotEmpty && package == null) ||
         (package == null) != (_packageUnit == null)) {
       _showSaveFailure('ENTER VALID FOOD AND QUANTITY VALUES');
-      return;
-    }
-    final packageBaseText = _packageBaseQuantity.text.trim();
-    final packageBaseValue = packageBaseText.isEmpty
-        ? null
-        : double.tryParse(packageBaseText);
-    if ((packageBaseText.isNotEmpty &&
-            (packageBaseValue == null || packageBaseValue <= 0)) ||
-        (packageBaseValue != null && package == null)) {
-      _showSaveFailure('ENTER A VALID EDIBLE PACKAGE CONTENT AMOUNT.');
-      return;
-    }
-    if (packageBaseValue != null && _packageBaseUnit != _baseUnit) {
-      _showSaveFailure('PACKAGE EDIBLE CONTENT MUST USE THE BASE UNIT.');
       return;
     }
     final barcode = _barcode.text.trim().isEmpty ? null : _barcode.text.trim();
@@ -1689,12 +1757,11 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
       barcodeFormat: barcode == null ? null : _detectBarcodeFormat(barcode),
       packageQuantity: package,
       packageUnit: _packageUnit,
-      packageBaseQuantity: packageBaseValue == null
-          ? null
-          : FoodQuantityDefinition(
-              value: packageBaseValue,
-              unit: _packageBaseUnit,
-            ),
+      // Retain legacy conversion metadata when editing an existing catalog
+      // record, but do not expose it or use it for new package calculations.
+      packageBaseQuantity: existing?.packageBaseQuantity?.unit == _baseUnit
+          ? existing?.packageBaseQuantity
+          : null,
       visualKey: _visualKey,
       createdAt: existing?.createdAt ?? timestamp,
       updatedAt: timestamp,
@@ -1903,25 +1970,6 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
                             onTextChanged: _baseQuantityChanged,
                             onChanged: _baseUnitChanged,
                           ),
-                        ),
-                        AppSpacing.gapSM,
-                        _quantityRow(
-                          controller: _packageBaseQuantity,
-                          label: 'PACKAGE EDIBLE CONTENT',
-                          value: _packageBaseQuantity.text.isEmpty
-                              ? FoodQuantityUnit.gram
-                              : _packageBaseUnit,
-                          physicalOnly: _baseUnit != FoodQuantityUnit.pack,
-                          fieldId: 'package-edible',
-                          onTextChanged: _packageBaseQuantityChanged,
-                          onChanged: (unit) {
-                            if (unit == null) return;
-                            setState(() => _packageBaseUnit = unit);
-                          },
-                        ),
-                        Text(
-                          'OPTIONAL · edible amount in one package; does not infer from gross weight',
-                          style: Theme.of(context).textTheme.bodySmall,
                         ),
                         FoodFormMetrics.gap,
                         _nutritionEditorPanel(),
@@ -2334,12 +2382,14 @@ class _NutritionRecalculationRow extends StatelessWidget {
     required this.before,
     required this.after,
     this.calories = false,
+    this.supply = false,
   });
 
   final String label;
   final double? before;
   final double? after;
   final bool calories;
+  final bool supply;
 
   String _value(double? value) {
     if (value == null) return 'NOT AVAILABLE';
@@ -2349,17 +2399,52 @@ class _NutritionRecalculationRow extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-    child: Row(
-      children: [
-        Expanded(
-          child: Text(label, style: Theme.of(context).textTheme.labelLarge),
+  Widget build(BuildContext context) {
+    if (supply) {
+      return Container(
+        margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+        decoration: BoxDecoration(
+          color: supplyPanel,
+          border: Border.all(color: supplyBorder),
+          borderRadius: BorderRadius.circular(4),
         ),
-        Text('${_value(before)}  →  ${_value(after)}'),
-      ],
-    ),
-  );
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: const TextStyle(color: supplyInk)),
+            const SizedBox(height: 3),
+            Wrap(
+              spacing: 8,
+              runSpacing: 2,
+              children: [
+                Text(
+                  'FROM ${_value(before)}',
+                  style: const TextStyle(color: supplyMuted),
+                ),
+                Text('→', style: const TextStyle(color: supplyInk)),
+                Text(
+                  'TO ${_value(after)}',
+                  style: const TextStyle(color: supplyInk),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(label, style: Theme.of(context).textTheme.labelLarge),
+          ),
+          Text('${_value(before)}  →  ${_value(after)}'),
+        ],
+      ),
+    );
+  }
 }
 
 class _FoodVisualSelection {
@@ -2645,19 +2730,11 @@ class FoodCatalogDetailPage extends StatelessWidget {
                         'CATEGORY',
                         foodCatalogCategoryLabel(entry.category),
                       ),
-                      _detail(
-                        'BASE · NUTRITION BASIS',
-                        _basis(entry.baseQuantity),
-                      ),
+                      _detail('NUTRITION BASIS', _basis(entry.baseQuantity)),
                       if (entry.packageQuantity != null)
                         _detail(
-                          'PACKAGE',
+                          'PACKAGE QTY',
                           '${_format(entry.packageQuantity!)}${_unit(entry.packageUnit!)}',
-                        ),
-                      if (entry.packageBaseQuantity != null)
-                        _detail(
-                          'PACKAGE EDIBLE CONTENT',
-                          '${_basis(entry.packageBaseQuantity!)} PER PACKAGE',
                         ),
                       if (entry.barcodeValue != null)
                         _detail(
