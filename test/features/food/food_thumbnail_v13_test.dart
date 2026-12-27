@@ -32,6 +32,7 @@ void main() {
       'noodles',
       'bread',
       'friedFood',
+      'fuel',
     ];
     expect(FoodVisualKey.values.map((key) => key.stableId), ids);
     for (final id in ['not_set', ...ids]) {
@@ -124,7 +125,7 @@ void main() {
         }
       });
       await tester.pumpAndSettle();
-      expect(find.byType(SvgPicture), findsNWidgets(19));
+      expect(find.byType(SvgPicture), findsNWidgets(20));
       expect(tester.takeException(), isNull);
       final render =
           boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;

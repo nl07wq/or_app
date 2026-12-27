@@ -22,6 +22,7 @@ abstract final class FoodVisualIconResolver {
     FoodVisualKey.drink => Icons.local_drink_outlined,
     FoodVisualKey.condiment => Icons.soup_kitchen_outlined,
     FoodVisualKey.protein => Icons.fitness_center_outlined,
+    FoodVisualKey.fuel => Symbols.bolt,
     FoodVisualKey.soup => Symbols.skillet,
     FoodVisualKey.surimi => Icons.restaurant_menu,
     FoodVisualKey.riceBall => Symbols.rice_bowl,

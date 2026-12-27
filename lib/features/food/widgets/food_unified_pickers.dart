@@ -114,7 +114,6 @@ class _FoodThumbnailPickerState extends State<FoodThumbnailPicker> {
     FoodVisualKey.snack,
     FoodVisualKey.drink,
     FoodVisualKey.condiment,
-    FoodVisualKey.protein,
     FoodVisualKey.plate,
     FoodVisualKey.soup,
     FoodVisualKey.surimi,
@@ -122,6 +121,8 @@ class _FoodThumbnailPickerState extends State<FoodThumbnailPicker> {
     FoodVisualKey.noodles,
     FoodVisualKey.bread,
     FoodVisualKey.friedFood,
+    FoodVisualKey.protein,
+    FoodVisualKey.fuel,
   ];
   String name(FoodVisualKey? key) =>
       key == null ? 'NOT SET' : foodVisualKeyLabel(key);

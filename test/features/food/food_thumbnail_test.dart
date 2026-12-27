@@ -23,6 +23,7 @@ void main() {
   const materialIcons = <FoodVisualKey, IconData>{
     FoodVisualKey.snack: Icons.cookie_outlined,
     FoodVisualKey.drink: Icons.local_drink_outlined,
+    FoodVisualKey.fuel: Symbols.bolt,
     FoodVisualKey.noodles: Symbols.ramen_dining,
     FoodVisualKey.bread: Symbols.bakery_dining,
     FoodVisualKey.soup: Symbols.skillet,
@@ -31,7 +32,7 @@ void main() {
   test(
     'custom assets and preserved Material Symbols cover every visual key',
     () {
-      expect(FoodVisualKey.values, hasLength(18));
+      expect(FoodVisualKey.values, hasLength(19));
       expect(
         {...customAssets.keys, ...materialIcons.keys},
         containsAll(
@@ -57,7 +58,7 @@ void main() {
   );
 
   test(
-    'thumbnail selector preserves existing order and appends new choices',
+    'visual keys retain stable IDs and append fuel without rewriting older IDs',
     () {
       expect(FoodVisualKey.values.map((key) => key.stableId).toList(), [
         'meat',
@@ -78,6 +79,7 @@ void main() {
         'noodles',
         'bread',
         'friedFood',
+        'fuel',
       ]);
     },
   );

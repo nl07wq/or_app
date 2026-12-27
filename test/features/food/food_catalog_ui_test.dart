@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:or_app/core/services/touch_ripple_audio.dart';
 import 'package:or_app/core/widgets/global_touch_ripple.dart';
 import 'package:or_app/features/food/food_catalog_page.dart';
@@ -617,6 +618,7 @@ void main() {
     Future<void> open(FoodCatalogEntry entry) async {
       await tester.pumpWidget(
         MaterialApp(
+          key: ValueKey('fuel-editor-app-${entry.visualKey?.stableId}'),
           home: BaseCampScreenEntry(
             screen: BaseCampScreen.food,
             child: Builder(
@@ -669,6 +671,10 @@ void main() {
   testWidgets('thumbnail selector exposes exact options and persists edits', (
     tester,
   ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
     final original = _entry(
       id: '11111111-1111-4111-8111-111111111111',
       name: 'Visual Food',
@@ -711,7 +717,7 @@ void main() {
           .widget<GridView>(find.byType(GridView))
           .childrenDelegate
           .estimatedChildCount,
-      18,
+      19,
     );
     final expectedChoiceKeys = {
       'food-thumbnail-choice-not-set',
@@ -720,7 +726,7 @@ void main() {
           'food-thumbnail-choice-${key.stableId}',
     };
     final seenChoiceKeys = <String>{};
-    for (var page = 0; page < 5; page++) {
+    for (var page = 0; page < 8; page++) {
       for (final inkWell in tester.widgetList<InkWell>(find.byType(InkWell))) {
         final value = switch (inkWell.key) {
           ValueKey<String>(value: final value) => value,
@@ -817,6 +823,137 @@ void main() {
     saved = (await repository.list()).single;
     expect(saved.visualKey, isNull);
     expect(saved.category, FoodCatalogCategory.beverage);
+  });
+
+  testWidgets('FUEL thumbnail can be selected, saved and reopened', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final original = _entry(
+      id: '11111111-1111-4111-8111-111111111111',
+      name: 'Fuel item',
+    );
+    final repository = _MemoryCatalogRepository([original]);
+
+    Future<void> openEditor(FoodCatalogEntry entry) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          key: ValueKey('fuel-editor-app-${entry.visualKey?.stableId}'),
+          home: BaseCampScreenEntry(
+            screen: BaseCampScreen.food,
+            child: Navigator(
+              onGenerateRoute: (_) => MaterialPageRoute<void>(
+                builder: (context) => Scaffold(
+                  body: TextButton(
+                    key: const ValueKey('open-fuel-editor'),
+                    onPressed: () => Navigator.push<void>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => FoodCatalogEditorPage(
+                          repository: repository,
+                          initialEntry: entry,
+                        ),
+                      ),
+                    ),
+                    child: const Text('OPEN'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('open-fuel-editor')));
+      await tester.pumpAndSettle();
+    }
+
+    await openEditor(original);
+    final change = find.byKey(const ValueKey('food-catalog-thumbnail-change'));
+    await tester.ensureVisible(change);
+    await tester.tap(change);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('food-thumbnail-choice-protein')),
+    );
+    await tester.pump();
+    await tester.tap(find.text('DONE'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('SAVE'));
+    await tester.tap(find.text('SAVE'));
+    await tester.pumpAndSettle();
+    final proteinSaved = (await repository.list()).single;
+    expect(proteinSaved.visualKey, FoodVisualKey.protein);
+
+    await openEditor(proteinSaved);
+    await tester.ensureVisible(change);
+    await tester.tap(change);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('food-thumbnail-choice-fuel')));
+    await tester.pump();
+    await tester.tap(find.text('DONE'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('SAVE'));
+    await tester.tap(find.text('SAVE'));
+    await tester.pumpAndSettle();
+    final saved = (await repository.list()).single;
+    expect(saved.visualKey, FoodVisualKey.fuel);
+
+    await openEditor(saved);
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('food-catalog-thumbnail-field')),
+    );
+    expect(find.text('FUEL'), findsOneWidget);
+    expect(find.byKey(const ValueKey('food-thumbnail-fuel')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('FUEL thumbnail persists and renders in Standard', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final original = _entry(
+      id: '22222222-2222-4222-8222-222222222222',
+      name: 'Standard fuel item',
+    );
+    final repository = _MemoryCatalogRepository([original]);
+
+    Future<void> openEditor(FoodCatalogEntry entry) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          key: ValueKey('standard-fuel-editor-${entry.visualKey?.stableId}'),
+          home: FoodCatalogEditorPage(
+            repository: repository,
+            initialEntry: entry,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await openEditor(original);
+    final change = find.byKey(const ValueKey('food-catalog-thumbnail-change'));
+    await tester.ensureVisible(change);
+    await tester.tap(change);
+    await tester.pumpAndSettle();
+    await _tapThumbnailChoice(tester, 'fuel');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('SAVE'));
+    await tester.tap(find.text('SAVE'));
+    await tester.pumpAndSettle();
+    final saved = (await repository.list()).single;
+    expect(saved.visualKey, FoodVisualKey.fuel);
+
+    await openEditor(saved);
+    expect(find.text('FUEL'), findsOneWidget);
+    expect(find.byKey(const ValueKey('food-thumbnail-fuel')), findsOneWidget);
+    expect(find.byType(SvgPicture), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('thumbnail selector remains usable at 320px', (tester) async {
@@ -1866,16 +2003,25 @@ String _fieldText(WidgetTester tester, String label) => tester
 
 Future<void> _tapThumbnailChoice(WidgetTester tester, String stableId) async {
   final choice = find.byKey(ValueKey('food-thumbnail-choice-$stableId'));
-  for (var page = 0; page < 5; page++) {
-    if (choice.evaluate().isNotEmpty) {
-      await tester.ensureVisible(choice);
-      await tester.tap(choice);
-      return;
-    }
-    await tester.drag(find.byType(GridView), const Offset(0, -250));
+  final scrollable = find.descendant(
+    of: find.byType(GridView),
+    matching: find.byType(Scrollable),
+  );
+  await tester.scrollUntilVisible(
+    choice,
+    120,
+    scrollable: scrollable.first,
+    maxScrolls: 8,
+  );
+  for (var attempt = 0; attempt < 8; attempt++) {
+    final rect = tester.getRect(choice);
+    final viewportHeight =
+        tester.view.physicalSize.height / tester.view.devicePixelRatio;
+    if (rect.top >= 0 && rect.bottom <= viewportHeight) break;
+    await tester.drag(find.byType(GridView), const Offset(0, -120));
     await tester.pumpAndSettle();
   }
-  fail('Thumbnail choice was not rendered: $stableId');
+  await tester.tap(choice);
 }
 
 FoodCatalogEntry _entry({
