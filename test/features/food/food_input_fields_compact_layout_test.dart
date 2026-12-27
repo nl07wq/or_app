@@ -6,7 +6,6 @@ import 'package:or_app/features/food/models/food_catalog_models.dart';
 import 'package:or_app/features/food/models/food_quantity_models.dart';
 import 'package:or_app/features/food/widgets/food_input_fields.dart';
 import 'package:or_app/features/themes/base_camp/base_camp_presentation.dart';
-import 'package:or_app/features/themes/base_camp/base_camp_retro_theme.dart';
 
 void main() {
   testWidgets(
@@ -44,8 +43,15 @@ void main() {
       final stepperBounds = tester.getRect(
         find.byKey(const ValueKey('food-amount-stepper-column')),
       );
-      expect(amountBounds.top, memoBounds.top);
-      expect(amountBounds.bottom, memoBounds.bottom);
+      final quantityBounds = tester.getRect(
+        find.byKey(const ValueKey('food-quantity-input')),
+      );
+      final totalBounds = tester.getRect(
+        find.byKey(const ValueKey('food-quantity-total')),
+      );
+      expect(amountBounds.top, lessThan(quantityBounds.top));
+      expect(quantityBounds.bottom, lessThanOrEqualTo(totalBounds.top));
+      expect(totalBounds.bottom, lessThanOrEqualTo(memoBounds.top));
       expect(stepperBounds.top, amountBounds.top);
       expect(stepperBounds.bottom, amountBounds.bottom);
       expect(stepperBounds.width, FoodNumericStepper.width);
@@ -212,6 +218,101 @@ void main() {
     }
   });
 
+  testWidgets('BASE and PACKAGE AMOUNT × QUANTITY show physical TOTAL', (
+    tester,
+  ) async {
+    final controllers = _Controllers();
+    addTearDown(controllers.dispose);
+    await tester.pumpWidget(
+      _subject(controllers, width: 320, usageUnit: FoodQuantityUnit.gram),
+    );
+    controllers.amount.text = '10';
+    controllers.quantity.text = '8';
+    await tester.pumpWidget(
+      _subject(controllers, width: 320, usageUnit: FoodQuantityUnit.gram),
+    );
+    expect(find.text('TOTAL  80g'), findsOneWidget);
+
+    controllers.amount.text = '1';
+    controllers.quantity.text = '1';
+    controllers.packageBaseQuantity.text = '80';
+    await tester.pumpWidget(
+      _subject(
+        controllers,
+        width: 320,
+        packageUnit: FoodQuantityUnit.pack,
+        usageUnit: FoodQuantityUnit.pack,
+      ),
+    );
+    expect(find.text('TOTAL  80g'), findsOneWidget);
+
+    controllers.packageBaseQuantity.text = '2';
+    await tester.pumpWidget(
+      _subject(
+        controllers,
+        width: 320,
+        baseUnit: FoodQuantityUnit.pack,
+        packageUnit: FoodQuantityUnit.serving,
+        usageUnit: FoodQuantityUnit.pack,
+        packageBaseUnit: FoodQuantityUnit.pack,
+      ),
+    );
+    expect(find.text('TOTAL  2pack'), findsOneWidget);
+    final usagePicker = tester.widget<DropdownButton<bool>>(
+      find.descendant(
+        of: find.byKey(const ValueKey('food-entry-usage-unit-package')),
+        matching: find.byType(DropdownButton<bool>),
+      ),
+    );
+    expect(usagePicker.value, true);
+    expect(usagePicker.items?.map((item) => item.value), [false, true]);
+
+    controllers.packageBaseQuantity.clear();
+    await tester.pumpWidget(
+      _subject(
+        controllers,
+        width: 320,
+        packageUnit: FoodQuantityUnit.pack,
+        usageUnit: FoodQuantityUnit.gram,
+      ),
+    );
+    expect(find.text('TOTAL  1g'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final width in [320.0, 390.0]) {
+    for (final scale in [1.0, 1.5]) {
+      testWidgets(
+        'quantity fields stay visible at ${width.toInt()}px ×$scale',
+        (tester) async {
+          final controllers = _Controllers();
+          addTearDown(controllers.dispose);
+          await tester.binding.setSurfaceSize(Size(width, 844));
+          addTearDown(() => tester.binding.setSurfaceSize(null));
+          await tester.pumpWidget(
+            _subject(controllers, width: width - 32, textScale: scale),
+          );
+          for (final key in [
+            const ValueKey('food-amount-input'),
+            const ValueKey('food-quantity-input'),
+            const ValueKey('food-quantity-total'),
+          ]) {
+            expect(find.byKey(key), findsOneWidget);
+            expect(
+              tester.getRect(find.byKey(key)).left,
+              greaterThanOrEqualTo(0),
+            );
+            expect(
+              tester.getRect(find.byKey(key)).right,
+              lessThanOrEqualTo(width),
+            );
+          }
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
+
   testWidgets('Memo grows from one line to two visible lines and then caps', (
     tester,
   ) async {
@@ -231,8 +332,7 @@ void main() {
     final twoLineMemo = tester.getRect(memo);
     expect(twoLineStepper.top, twoLineAmount.top);
     expect(twoLineStepper.bottom, twoLineAmount.bottom);
-    expect(twoLineMemo.top, twoLineAmount.top);
-    expect(twoLineMemo.bottom, twoLineAmount.bottom);
+    expect(twoLineMemo.top, greaterThan(twoLineAmount.bottom));
 
     await tester.enterText(memo, 'first line\nsecond line\nthird line');
     await tester.pump();
@@ -242,7 +342,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('900px retains the explicit three-part amount row', (
+  testWidgets('900px keeps AMOUNT, QUANTITY and TOTAL readable', (
     tester,
   ) async {
     final controllers = _Controllers();
@@ -252,16 +352,18 @@ void main() {
     await tester.pumpWidget(_subject(controllers, width: 560));
 
     final amount = tester.getRect(_amount());
-    final stepper = tester.getRect(
-      find.byKey(const ValueKey('food-amount-stepper-column')),
+    final quantity = tester.getRect(
+      find.byKey(const ValueKey('food-quantity-input')),
+    );
+    final total = tester.getRect(
+      find.byKey(const ValueKey('food-quantity-total')),
     );
     final memo = tester.getRect(_field('MEMO'));
-    expect(amount.top, stepper.top);
-    expect(stepper.top, memo.top);
-    expect(amount.bottom, stepper.bottom);
-    expect(stepper.bottom, memo.bottom);
-    expect(amount.center.dx, lessThan(memo.center.dx));
-    expect(memo.width, greaterThan(amount.width));
+    expect(amount.top, lessThan(quantity.top));
+    expect(quantity.bottom, lessThanOrEqualTo(total.top));
+    expect(total.bottom, lessThanOrEqualTo(memo.top));
+    expect(amount.width, greaterThan(200));
+    expect(quantity.width, greaterThan(amount.width));
   });
 
   testWidgets(
@@ -389,7 +491,7 @@ void main() {
           );
           final text = tester.widget<Text>(valueText);
           fittedSizes.add(text.style!.fontSize!);
-          expect(text.style?.fontFamily, baseCampPixelFontFamily);
+          expect(text.style?.fontFamily, 'IBMPlexMono');
           expect(text.maxLines, 1);
           expect(text.softWrap, isFalse);
           expect(text.overflow, TextOverflow.visible);
@@ -424,11 +526,21 @@ void main() {
     expect(find.text('NUTRITION DATA · 50g'), findsOneWidget);
 
     await tester.pumpWidget(
-      _subject(controllers, width: 320, baseUnit: FoodQuantityUnit.milliliter),
+      _subject(
+        controllers,
+        width: 320,
+        baseUnit: FoodQuantityUnit.milliliter,
+        packageBaseUnit: FoodQuantityUnit.milliliter,
+      ),
     );
     controllers.base.text = '250';
     await tester.pumpWidget(
-      _subject(controllers, width: 320, baseUnit: FoodQuantityUnit.milliliter),
+      _subject(
+        controllers,
+        width: 320,
+        baseUnit: FoodQuantityUnit.milliliter,
+        packageBaseUnit: FoodQuantityUnit.milliliter,
+      ),
     );
     expect(find.text('250mLあたりに換算'), findsOneWidget);
     expect(find.text('NUTRITION DATA · 250mL'), findsOneWidget);
@@ -553,20 +665,26 @@ void main() {
     );
     await tester.showKeyboard(find.widgetWithText(TextField, 'CALORIES'));
     expect(calories.hasFocus, isTrue);
-    await tester.tap(
-      find.byKey(const ValueKey('food-nutrition-focus-previous')),
+    final previous = find.byKey(
+      const ValueKey('food-nutrition-focus-previous'),
     );
+    await tester.ensureVisible(previous);
+    await tester.tap(previous);
     await tester.pump();
     expect(calories.hasFocus, isTrue);
-    await tester.tap(find.byKey(const ValueKey('food-nutrition-focus-next')));
+    final next = find.byKey(const ValueKey('food-nutrition-focus-next'));
+    await tester.ensureVisible(next);
+    await tester.tap(next);
     await tester.pump();
     expect(protein.hasFocus, isTrue);
     controllers.protein.text = '12.3';
-    await tester.tap(find.byKey(const ValueKey('food-nutrition-focus-next')));
+    await tester.ensureVisible(next);
+    await tester.tap(next);
     await tester.pump();
     expect(fat.hasFocus, isTrue);
     controllers.fat.text = '4.5';
-    await tester.tap(find.byKey(const ValueKey('food-nutrition-focus-next')));
+    await tester.ensureVisible(next);
+    await tester.tap(next);
     await tester.pump();
     expect(carbohydrate.hasFocus, isTrue);
     controllers.carbohydrate.text = '21.0';
@@ -630,6 +748,9 @@ Widget _subject(
   required double width,
   FoodQuantityUnit baseUnit = FoodQuantityUnit.gram,
   FoodQuantityUnit? packageUnit = FoodQuantityUnit.gram,
+  FoodQuantityUnit? usageUnit,
+  FoodQuantityUnit packageBaseUnit = FoodQuantityUnit.gram,
+  double textScale = 1,
   String? recalculationBlockReason,
   FocusNode? calorieFocusNode,
   FocusNode? proteinFocusNode,
@@ -646,15 +767,20 @@ Widget _subject(
           brandController: controllers.brand,
           barcodeController: controllers.barcode,
           packageQuantityController: controllers.packageQuantity,
+          packageBaseQuantityController: controllers.packageBaseQuantity,
           calorieController: controllers.calories,
           proteinController: controllers.protein,
           fatController: controllers.fat,
           carbohydrateController: controllers.carbohydrate,
           baseAmountController: controllers.base,
           amountController: controllers.amount,
+          quantityController: controllers.quantity,
           foodMemoController: controllers.memo,
           category: FoodCatalogCategory.preparedFood,
           packageUnit: packageUnit,
+          packageBaseUnit: packageBaseUnit,
+          usageUnit: usageUnit ?? baseUnit,
+          packageUsageSelected: usageUnit == FoodQuantityUnit.pack,
           baseUnit: baseUnit,
           onChanged: (_) {},
           onBaseAmountChanged: (_) {},
@@ -662,6 +788,9 @@ Widget _subject(
           onCategoryChanged: (_) {},
           onPackageQuantityChanged: (_) {},
           onPackageUnitChanged: (_) {},
+          onPackageBaseQuantityChanged: (_) {},
+          onPackageBaseUnitChanged: (_) {},
+          onPackageUsageChanged: (_) {},
           onCaloriesChanged: () {},
           onProteinChanged: () {},
           onFatChanged: () {},
@@ -678,9 +807,15 @@ Widget _subject(
   );
   return MaterialApp(
     theme: StandardTheme.theme,
-    home: baseCamp
-        ? BaseCampScreenEntry(screen: BaseCampScreen.food, child: scaffold)
-        : scaffold,
+    home: MediaQuery(
+      data: MediaQueryData(
+        size: Size(width, 844),
+        textScaler: TextScaler.linear(textScale),
+      ),
+      child: baseCamp
+          ? BaseCampScreenEntry(screen: BaseCampScreen.food, child: scaffold)
+          : scaffold,
+    ),
   );
 }
 
@@ -729,12 +864,14 @@ class _Controllers {
   final brand = TextEditingController();
   final barcode = TextEditingController();
   final packageQuantity = TextEditingController(text: '150');
+  final packageBaseQuantity = TextEditingController();
   final calories = TextEditingController();
   final protein = TextEditingController();
   final fat = TextEditingController();
   final carbohydrate = TextEditingController();
   final base = TextEditingController(text: '100');
   final amount = TextEditingController(text: '1');
+  final quantity = TextEditingController(text: '1');
   final memo = TextEditingController();
 
   void dispose() {
@@ -743,12 +880,14 @@ class _Controllers {
       brand,
       barcode,
       packageQuantity,
+      packageBaseQuantity,
       calories,
       protein,
       fat,
       carbohydrate,
       base,
       amount,
+      quantity,
       memo,
     ]) {
       controller.dispose();

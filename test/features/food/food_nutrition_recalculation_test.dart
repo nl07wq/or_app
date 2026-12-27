@@ -8,6 +8,8 @@ void main() {
     final preview = FoodNutritionRecalculation.preview(
       packageQuantity: 150,
       packageUnit: FoodQuantityUnit.gram,
+      packageBaseQuantity: 150,
+      packageBaseUnit: FoodQuantityUnit.gram,
       basisQuantity: 100,
       basisUnit: FoodQuantityUnit.gram,
       nutrition: NutritionSnapshot(
@@ -28,6 +30,8 @@ void main() {
     final preview = FoodNutritionRecalculation.preview(
       packageQuantity: 240,
       packageUnit: FoodQuantityUnit.gram,
+      packageBaseQuantity: 240,
+      packageBaseUnit: FoodQuantityUnit.gram,
       basisQuantity: 100,
       basisUnit: FoodQuantityUnit.gram,
       nutrition: NutritionSnapshot(
@@ -48,6 +52,8 @@ void main() {
     final liquid = FoodNutritionRecalculation.preview(
       packageQuantity: 500,
       packageUnit: FoodQuantityUnit.milliliter,
+      packageBaseQuantity: 500,
+      packageBaseUnit: FoodQuantityUnit.milliliter,
       basisQuantity: 100,
       basisUnit: FoodQuantityUnit.milliliter,
       nutrition: NutritionSnapshot(calories: 250),
@@ -55,6 +61,8 @@ void main() {
     final pieces = FoodNutritionRecalculation.preview(
       packageQuantity: 6,
       packageUnit: FoodQuantityUnit.piece,
+      packageBaseQuantity: 6,
+      packageBaseUnit: FoodQuantityUnit.piece,
       basisQuantity: 1,
       basisUnit: FoodQuantityUnit.piece,
       nutrition: NutritionSnapshot(protein: 12),
@@ -70,15 +78,19 @@ void main() {
       FoodNutritionRecalculation.blockedReason(
         packageQuantity: 240,
         packageUnit: FoodQuantityUnit.gram,
+        packageBaseQuantity: 240,
+        packageBaseUnit: FoodQuantityUnit.gram,
         basisQuantity: 1,
         basisUnit: FoodQuantityUnit.serving,
         nutrition: nutrition,
       ),
-      'PACKAGE AND NUTRITION BASIS UNITS MUST MATCH',
+      'PACKAGE EDIBLE CONTENT AND BASE UNITS MUST MATCH',
     );
     final preview = FoodNutritionRecalculation.preview(
       packageQuantity: 240,
       packageUnit: FoodQuantityUnit.gram,
+      packageBaseQuantity: 240,
+      packageBaseUnit: FoodQuantityUnit.gram,
       basisQuantity: 100,
       basisUnit: FoodQuantityUnit.gram,
       nutrition: nutrition,

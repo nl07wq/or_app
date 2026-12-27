@@ -158,17 +158,20 @@ class _FoodInputFormState extends State<FoodInputForm> {
   final brandController = TextEditingController();
   final barcodeController = TextEditingController();
   final packageQuantityController = TextEditingController();
+  final packageBaseQuantityController = TextEditingController();
   final calorieController = TextEditingController();
   final proteinController = TextEditingController();
   final fatController = TextEditingController();
   final carbohydrateController = TextEditingController();
   final baseAmountController = TextEditingController();
   final amountController = TextEditingController();
+  final quantityController = TextEditingController(text: '1');
   final waterVolumeController = TextEditingController();
   final memoController = TextEditingController();
   final foodMemoController = TextEditingController();
   final _pendingQuantityController = TextEditingController();
   final _pendingUsedAmountController = TextEditingController();
+  bool _pendingUsageIsPackage = false;
   final _recipeQuantityController = TextEditingController(text: '1');
   final _foodSearchController = TextEditingController();
   final _foodSearchFocusNode = FocusNode();
@@ -201,10 +204,16 @@ class _FoodInputFormState extends State<FoodInputForm> {
   final List<double?> _usageSetAmounts = [];
   final List<double?> _usageSetQuantities = [];
   final List<FoodMealQuantitySemantics?> _quantitySemantics = [];
+  final List<FoodQuantityUnit?> _usageSetUnits = [];
+  final List<bool?> _usageSetUsesPackage = [];
+  final List<FoodQuantityDefinition?> _packageBaseQuantities = [];
   FoodCatalogEntry? _currentCatalogSource;
   FoodRecipeDefinition? _currentRecipeSource;
   FoodCatalogCategory category = FoodCatalogCategory.preparedFood;
   FoodQuantityUnit? packageUnit;
+  FoodQuantityUnit packageBaseUnit = FoodQuantityUnit.gram;
+  FoodQuantityUnit _currentUsageUnit = FoodQuantityUnit.gram;
+  bool _currentUsageIsPackage = false;
 
   int? _mealItemEditingIndex;
   String? _mealItemEditError;
@@ -221,7 +230,6 @@ class _FoodInputFormState extends State<FoodInputForm> {
   bool _capturingNutrition = false;
   bool _capturingBarcode = false;
   bool _searchingBarcode = false;
-  bool _basisLinkedToPackage = true;
   _FoodEntryInputMode _inputMode = _FoodEntryInputMode.manual;
   _DatabaseFoodSelection? _pendingDatabaseSelection;
   FoodRecipeDefinition? _pendingRecipeSource;
@@ -320,6 +328,16 @@ class _FoodInputFormState extends State<FoodInputForm> {
     _quantitySemantics.addAll(
       sources?.quantitySemantics ?? List.filled(meal.items.length, null),
     );
+    _usageSetUnits.addAll(
+      sources?.usageSetUnits ?? List.filled(meal.items.length, null),
+    );
+    _usageSetUsesPackage.addAll(
+      sources?.usageSetUsesPackage ??
+          List<bool?>.filled(meal.items.length, null),
+    );
+    _packageBaseQuantities.addAll(
+      sources?.packageBaseQuantities ?? List.filled(meal.items.length, null),
+    );
   }
 
   @override
@@ -328,12 +346,14 @@ class _FoodInputFormState extends State<FoodInputForm> {
     brandController.dispose();
     barcodeController.dispose();
     packageQuantityController.dispose();
+    packageBaseQuantityController.dispose();
     calorieController.dispose();
     proteinController.dispose();
     fatController.dispose();
     carbohydrateController.dispose();
     baseAmountController.dispose();
     amountController.dispose();
+    quantityController.dispose();
     waterVolumeController.dispose();
     memoController.dispose();
     foodMemoController.dispose();
@@ -368,17 +388,29 @@ class _FoodInputFormState extends State<FoodInputForm> {
 
     final currentCatalog = _currentCatalogSource;
     if (currentCatalog != null && _currentRecipeSource == null) {
-      final usedAmount = double.tryParse(amountController.text.trim());
-      if (usedAmount == null || !usedAmount.isFinite || usedAmount <= 0) {
+      final amount = double.tryParse(amountController.text.trim());
+      final multiplier = double.tryParse(quantityController.text.trim());
+      if (multiplier == null || !multiplier.isFinite || multiplier <= 0) {
         return null;
       }
-      return _databaseFoodItem(
-        currentCatalog,
-        usedAmount: usedAmount,
-        basisQuantity:
-            double.tryParse(baseAmountController.text.trim()) ??
-            _catalogSourceBaseAmount(currentCatalog),
-      );
+      if (amount == null || !amount.isFinite || amount <= 0) return null;
+      try {
+        final usedAmount = FoodMealUsage.physicalTotal(
+          amount: amount,
+          quantity: multiplier,
+          selectedUnit: _currentUsageUnit,
+          baseUnit: currentCatalog.baseQuantity.unit,
+          usePackage: _currentUsageIsPackage,
+          packageBaseQuantity: currentCatalog.packageBaseQuantity,
+        );
+        return _databaseFoodItem(
+          currentCatalog,
+          usedAmount: usedAmount,
+          basisQuantity: _catalogSourceBaseAmount(currentCatalog),
+        );
+      } on ArgumentError {
+        return null;
+      }
     }
 
     final calories =
@@ -416,16 +448,36 @@ class _FoodInputFormState extends State<FoodInputForm> {
 
     final baseAmount = double.tryParse(baseAmountController.text.trim());
     final amount = double.tryParse(amountController.text.trim());
+    final multiplier = double.tryParse(quantityController.text.trim());
     if (baseAmount == null ||
         !baseAmount.isFinite ||
         baseAmount <= 0 ||
         amount == null ||
         !amount.isFinite ||
-        amount <= 0) {
+        amount <= 0 ||
+        multiplier == null ||
+        !multiplier.isFinite ||
+        multiplier <= 0) {
       return null;
     }
 
     try {
+      final packageContent = double.tryParse(
+        packageBaseQuantityController.text.trim(),
+      );
+      final physicalAmount = FoodMealUsage.physicalTotal(
+        amount: amount,
+        quantity: multiplier,
+        selectedUnit: _currentUsageUnit,
+        baseUnit: baseUnit,
+        usePackage: _currentUsageIsPackage,
+        packageBaseQuantity: packageContent == null
+            ? null
+            : FoodQuantityDefinition(
+                value: packageContent,
+                unit: packageBaseUnit,
+              ),
+      );
       return FoodItem(
         name: name,
         calories: calories!,
@@ -433,7 +485,7 @@ class _FoodInputFormState extends State<FoodInputForm> {
         fat: fat!,
         carbohydrate: carbohydrate!,
         quantity: quantity,
-        amount: amount,
+        amount: physicalAmount,
         baseAmount: baseAmount,
         baseUnit: baseUnit == FoodQuantityUnit.milliliter
             ? FoodBaseUnit.ml
@@ -468,6 +520,7 @@ class _FoodInputFormState extends State<FoodInputForm> {
     brandController.clear();
     barcodeController.clear();
     packageQuantityController.clear();
+    packageBaseQuantityController.clear();
     foodMemoController.clear();
     calorieController.clear();
     proteinController.clear();
@@ -476,10 +529,13 @@ class _FoodInputFormState extends State<FoodInputForm> {
     _clearRawNutrition();
     baseAmountController.clear();
     amountController.clear();
+    quantityController.text = '1';
     baseUnit = FoodQuantityUnit.gram;
     category = FoodCatalogCategory.preparedFood;
     packageUnit = null;
-    _basisLinkedToPackage = true;
+    packageBaseUnit = FoodQuantityUnit.gram;
+    _currentUsageUnit = baseUnit;
+    _currentUsageIsPackage = false;
     _setDefaultMeasurementInputs();
     inputError = null;
     _currentCatalogSource = null;
@@ -489,10 +545,10 @@ class _FoodInputFormState extends State<FoodInputForm> {
   void _setDefaultMeasurementInputs() {
     baseAmountController.text = _formatAmount(_defaultBaseAmount);
     amountController.text = _formatAmount(_defaultAmount);
+    quantityController.text = '1';
   }
 
   void _onBaseAmountChanged(String source) {
-    _basisLinkedToPackage = false;
     _updateBaseAmount(source);
   }
 
@@ -518,6 +574,10 @@ class _FoodInputFormState extends State<FoodInputForm> {
     final result = FoodNutritionRecalculation.preview(
       packageQuantity: double.tryParse(packageQuantityController.text.trim()),
       packageUnit: packageUnit,
+      packageBaseQuantity: double.tryParse(
+        packageBaseQuantityController.text.trim(),
+      ),
+      packageBaseUnit: packageBaseUnit,
       basisQuantity: double.tryParse(baseAmountController.text.trim()),
       basisUnit: baseUnit,
       nutrition: nutrition,
@@ -567,6 +627,10 @@ class _FoodInputFormState extends State<FoodInputForm> {
     return FoodNutritionRecalculation.blockedReason(
       packageQuantity: double.tryParse(packageQuantityController.text.trim()),
       packageUnit: packageUnit,
+      packageBaseQuantity: double.tryParse(
+        packageBaseQuantityController.text.trim(),
+      ),
+      packageBaseUnit: packageBaseUnit,
       basisQuantity: double.tryParse(baseAmountController.text.trim()),
       basisUnit: baseUnit,
       nutrition: nutrition,
@@ -575,23 +639,29 @@ class _FoodInputFormState extends State<FoodInputForm> {
 
   void _onPackageQuantityChanged(String source) {
     setState(() => inputError = null);
-    if (!_basisLinkedToPackage || packageUnit == null) return;
-    if (packageUnit!.isPhysical) {
-      baseAmountController.text = source;
-      _updateBaseAmount(source);
-    }
   }
 
   void _onPackageUnitChanged(FoodQuantityUnit? unit) {
     setState(() {
       packageUnit = unit;
+      if (unit == null) {
+        packageBaseQuantityController.clear();
+        packageBaseUnit = baseUnit;
+        _currentUsageUnit = baseUnit;
+        _currentUsageIsPackage = false;
+      }
       inputError = null;
     });
-    if (!_basisLinkedToPackage || unit == null) return;
-    baseUnit = unit;
-    final source = unit.isPhysical ? packageQuantityController.text : '1';
-    baseAmountController.text = source;
-    _updateBaseAmount(source);
+  }
+
+  void _onPackageBaseQuantityChanged(String _) {
+    setState(() {
+      inputError = null;
+      if (_currentUsageIsPackage && _currentPackageBaseQuantity == null) {
+        _currentUsageUnit = baseUnit;
+        _currentUsageIsPackage = false;
+      }
+    });
   }
 
   void _clearForm() {
@@ -612,6 +682,8 @@ class _FoodInputFormState extends State<FoodInputForm> {
       _usageSetAmounts.clear();
       _usageSetQuantities.clear();
       _quantitySemantics.clear();
+      _usageSetUnits.clear();
+      _usageSetUsesPackage.clear();
       mealType = MealType.breakfast;
       memoController.clear();
       waterVolumeController.clear();
@@ -652,6 +724,7 @@ class _FoodInputFormState extends State<FoodInputForm> {
     }
 
     setState(() {
+      final isRecipe = _currentRecipeSource != null;
       items.add(item);
       _catalogSources.add(_currentCatalogSource);
       _recipeSources.add(_currentRecipeSource);
@@ -665,9 +738,24 @@ class _FoodInputFormState extends State<FoodInputForm> {
       _brandSnapshots.add(_currentCatalogSource?.brand);
       _categories.add(_currentCatalogSource?.category);
       _itemMemos.add(null);
-      _usageSetAmounts.add(null);
-      _usageSetQuantities.add(null);
-      _quantitySemantics.add(null);
+      _usageSetAmounts.add(
+        isRecipe ? null : double.tryParse(amountController.text.trim()),
+      );
+      _usageSetQuantities.add(
+        isRecipe ? null : double.tryParse(quantityController.text.trim()) ?? 1,
+      );
+      _usageSetUnits.add(
+        isRecipe
+            ? null
+            : _currentUsageIsPackage
+            ? FoodQuantityUnit.pack
+            : _currentUsageUnit,
+      );
+      _usageSetUsesPackage.add(isRecipe ? null : _currentUsageIsPackage);
+      _packageBaseQuantities.add(isRecipe ? null : _currentPackageBaseQuantity);
+      _quantitySemantics.add(
+        isRecipe ? null : FoodMealQuantitySemantics.multiplicativeV22,
+      );
       inputError = null;
       _clearFoodInputs();
     });
@@ -692,6 +780,9 @@ class _FoodInputFormState extends State<FoodInputForm> {
       _usageSetAmounts.removeAt(index);
       _usageSetQuantities.removeAt(index);
       _quantitySemantics.removeAt(index);
+      _usageSetUnits.removeAt(index);
+      _usageSetUsesPackage.removeAt(index);
+      _packageBaseQuantities.removeAt(index);
 
       if (_mealItemEditingIndex == index) {
         _cancelMealItemEdit();
@@ -705,6 +796,12 @@ class _FoodInputFormState extends State<FoodInputForm> {
   FoodQuantityUnit _sourceUnit(int index) => _catalogSources[index] == null
       ? _quantityUnits[index]
       : _catalogSourceUnit(_catalogSources[index]!);
+
+  FoodQuantityDefinition? get _currentPackageBaseQuantity {
+    final value = double.tryParse(packageBaseQuantityController.text.trim());
+    if (value == null || !value.isFinite || value <= 0) return null;
+    return FoodQuantityDefinition(value: value, unit: packageBaseUnit);
+  }
 
   void _setMealItemEditText(TextEditingController controller, double value) {
     final text = _formatAmount(value);
@@ -738,9 +835,7 @@ class _FoodInputFormState extends State<FoodInputForm> {
       return;
     }
     final isMultiplicative =
-        !isRecipe &&
-        _quantitySemantics[index] ==
-            FoodMealQuantitySemantics.multiplicativeV21;
+        !isRecipe && (_quantitySemantics[index]?.isMultiplicative ?? false);
     final usedAmount = isRecipe
         ? null
         : isMultiplicative
@@ -750,7 +845,7 @@ class _FoodInputFormState extends State<FoodInputForm> {
         ? item.multiplier
         : isMultiplicative
         ? _usageSetQuantities[index]!
-        : item.baseAmount!;
+        : 1.0;
     setState(() {
       _mealItemEditingIndex = index;
       _mealItemEditError = null;
@@ -761,6 +856,7 @@ class _FoodInputFormState extends State<FoodInputForm> {
         _setMealItemEditText(_mealItemUsedAmountController, usedAmount);
       }
       _setMealItemEditText(_mealItemQuantityController, quantity);
+      quantityController.text = '1';
     });
   }
 
@@ -768,7 +864,7 @@ class _FoodInputFormState extends State<FoodInputForm> {
     final index = _mealItemEditingIndex;
     final value = _FoodNumericTextValue.parse(text);
     if (index == null || value.state == _FoodNumericTextState.invalid) {
-      setState(() => _mealItemEditError = 'ENTER A VALID USED AMOUNT.');
+      setState(() => _mealItemEditError = 'ENTER A VALID AMOUNT.');
       return;
     }
     setState(() => _mealItemEditError = null);
@@ -828,19 +924,17 @@ class _FoodInputFormState extends State<FoodInputForm> {
       fat: item.fat,
       carbohydrate: item.carbohydrate,
       quantity: item.quantity,
-      amount:
-          _quantitySemantics[index] ==
-              FoodMealQuantitySemantics.multiplicativeV21
-          ? FoodMealUsage.totalUsedUnits(
-              usedAmount: usedAmount,
-              quantity: quantity,
-            )
-          : usedAmount,
-      baseAmount:
-          _quantitySemantics[index] ==
-              FoodMealQuantitySemantics.multiplicativeV21
-          ? item.baseAmount
-          : quantity,
+      amount: FoodMealUsage.physicalTotal(
+        amount: usedAmount,
+        quantity: quantity,
+        selectedUnit: _usageSetUnits[index] ?? _sourceUnit(index),
+        baseUnit: _sourceUnit(index),
+        usePackage: _usageSetUsesPackage[index] ?? false,
+        packageBaseQuantity:
+            _packageBaseQuantities[index] ??
+            _catalogSources[index]?.packageBaseQuantity,
+      ),
+      baseAmount: item.baseAmount,
       baseUnit: _sourceUnit(index) == FoodQuantityUnit.milliliter
           ? FoodBaseUnit.ml
           : FoodBaseUnit.g,
@@ -904,15 +998,17 @@ class _FoodInputFormState extends State<FoodInputForm> {
     }
     setState(() {
       items[index] = edited;
-      if (_quantitySemantics[index] ==
-          FoodMealQuantitySemantics.multiplicativeV21) {
-        _usageSetAmounts[index] = _FoodNumericTextValue.parse(
-          _mealItemUsedAmountController.text,
-        ).value!;
-        _usageSetQuantities[index] = _FoodNumericTextValue.parse(
-          _mealItemQuantityController.text,
-        ).value!;
-      }
+      _usageSetAmounts[index] = _FoodNumericTextValue.parse(
+        _mealItemUsedAmountController.text,
+      ).value!;
+      _usageSetQuantities[index] = _FoodNumericTextValue.parse(
+        _mealItemQuantityController.text,
+      ).value!;
+      _usageSetUnits[index] ??= _sourceUnit(index);
+      _usageSetUsesPackage[index] ??= false;
+      _packageBaseQuantities[index] ??=
+          _catalogSources[index]?.packageBaseQuantity;
+      _quantitySemantics[index] = FoodMealQuantitySemantics.multiplicativeV22;
       _mealItemEditingIndex = null;
       _mealItemEditError = null;
       _mealItemUsedAmountController.clear();
@@ -1161,7 +1257,10 @@ class _FoodInputFormState extends State<FoodInputForm> {
           ? ''
           : _formatAmount(package.value);
       packageUnit = package?.unit;
-      _basisLinkedToPackage = false;
+      packageBaseQuantityController.clear();
+      packageBaseUnit = baseUnit;
+      _currentUsageUnit = baseUnit;
+      _currentUsageIsPackage = false;
       _rawCalories = candidate.nutrition.calories;
       _rawProtein = candidate.nutrition.protein;
       _rawFat = candidate.nutrition.fat;
@@ -1193,13 +1292,6 @@ class _FoodInputFormState extends State<FoodInputForm> {
       if (draft.basisQuantity != null && draft.basisUnit != null) {
         baseAmountController.text = _formatAmount(draft.basisQuantity!);
         baseUnit = draft.basisUnit!;
-        _basisLinkedToPackage = false;
-      } else if (_basisLinkedToPackage && packageUnit != null) {
-        final source = packageUnit!.isPhysical
-            ? packageQuantityController.text
-            : '1';
-        baseAmountController.text = source;
-        baseUnit = packageUnit!;
       }
       if (draft.calories != null) {
         _rawCalories = draft.calories;
@@ -1232,12 +1324,6 @@ class _FoodInputFormState extends State<FoodInputForm> {
       if (draft.packageQuantity != null && draft.packageUnit != null) {
         packageQuantityController.text = _formatAmount(draft.packageQuantity!);
         packageUnit = draft.packageUnit;
-        if (_basisLinkedToPackage) {
-          baseAmountController.text = draft.packageUnit!.isPhysical
-              ? packageQuantityController.text
-              : '1';
-          baseUnit = draft.packageUnit!;
-        }
       }
       inputError = null;
     });
@@ -1251,6 +1337,7 @@ class _FoodInputFormState extends State<FoodInputForm> {
         _FoodEntryInputMode.databaseFood,
       );
       _pendingQuantityController.text = '1';
+      _pendingUsageIsPackage = false;
       _pendingUsedAmountController.text = _formatAmount(
         _catalogSourceBaseAmount(selection),
       );
@@ -1633,6 +1720,9 @@ class _FoodInputFormState extends State<FoodInputForm> {
     required List<FoodQuantityUnit> units,
     List<double?>? usageSetAmounts,
     List<double?>? usageSetQuantities,
+    List<FoodQuantityUnit?>? usageSetUnits,
+    List<bool?>? usageSetUsesPackage,
+    List<FoodQuantityDefinition?>? packageBaseQuantities,
     List<FoodMealQuantitySemantics?>? quantitySemantics,
   }) {
     items.addAll(newItems);
@@ -1656,6 +1746,16 @@ class _FoodInputFormState extends State<FoodInputForm> {
     _usageSetQuantities.addAll(
       usageSetQuantities ?? List<double?>.filled(newItems.length, null),
     );
+    _usageSetUnits.addAll(
+      usageSetUnits ?? List<FoodQuantityUnit?>.filled(newItems.length, null),
+    );
+    _usageSetUsesPackage.addAll(
+      usageSetUsesPackage ?? List<bool?>.filled(newItems.length, null),
+    );
+    _packageBaseQuantities.addAll(
+      packageBaseQuantities ??
+          foodSources.map((entry) => entry?.packageBaseQuantity),
+    );
     _quantitySemantics.addAll(
       quantitySemantics ??
           List<FoodMealQuantitySemantics?>.filled(newItems.length, null),
@@ -1678,12 +1778,21 @@ class _FoodInputFormState extends State<FoodInputForm> {
     }
     try {
       if (pending.value case final FoodCatalogEntry entry) {
+        final usePackage = _pendingUsageIsPackage;
+        final selectedUnit = usePackage
+            ? FoodQuantityUnit.pack
+            : _catalogSourceUnit(entry);
+        final totalPhysical = FoodMealUsage.physicalTotal(
+          amount: usedAmount!,
+          quantity: quantity,
+          selectedUnit: selectedUnit,
+          baseUnit: _catalogSourceUnit(entry),
+          usePackage: usePackage,
+          packageBaseQuantity: entry.packageBaseQuantity,
+        );
         final item = _databaseFoodItem(
           entry,
-          usedAmount: FoodMealUsage.totalUsedUnits(
-            usedAmount: usedAmount!,
-            quantity: quantity,
-          ),
+          usedAmount: totalPhysical,
           basisQuantity: _catalogSourceBaseAmount(entry),
         );
         if (item == null) {
@@ -1697,11 +1806,15 @@ class _FoodInputFormState extends State<FoodInputForm> {
             units: [_catalogSourceUnit(entry)],
             usageSetAmounts: [usedAmount],
             usageSetQuantities: [quantity],
-            quantitySemantics: [FoodMealQuantitySemantics.multiplicativeV21],
+            usageSetUnits: [selectedUnit],
+            usageSetUsesPackage: [usePackage],
+            packageBaseQuantities: [entry.packageBaseQuantity],
+            quantitySemantics: [FoodMealQuantitySemantics.multiplicativeV22],
           );
           _pendingDatabaseSelection = null;
           _pendingQuantityController.clear();
           _pendingUsedAmountController.clear();
+          _pendingUsageIsPackage = false;
           _resetDatabaseDiscovery(_FoodEntryInputMode.databaseFood);
           inputError = null;
         });
@@ -1756,9 +1869,22 @@ class _FoodInputFormState extends State<FoodInputForm> {
       _pendingDatabaseSelection = null;
       _pendingQuantityController.clear();
       _pendingUsedAmountController.clear();
+      _pendingUsageIsPackage = false;
       inputError = null;
     });
     _restoreDatabaseListScrollOffset();
+  }
+
+  void _changePendingUsageUnit(bool? usePackage) {
+    final pending = _pendingDatabaseSelection?.value;
+    if (usePackage == null || pending is! FoodCatalogEntry) return;
+    setState(() {
+      _pendingUsageIsPackage = usePackage;
+      _pendingUsedAmountController.text = _formatAmount(
+        usePackage ? 1 : _catalogSourceBaseAmount(pending),
+      );
+      inputError = null;
+    });
   }
 
   Future<void> _saveCurrentToCatalog() async {
@@ -1783,6 +1909,22 @@ class _FoodInputFormState extends State<FoodInputForm> {
       _showCatalogSaveFailure('ENTER A VALID USED AMOUNT.');
       return;
     }
+    final enteredAmount = double.parse(amountController.text.trim());
+    final enteredQuantity = double.parse(quantityController.text.trim());
+    final selectedUsageUnit = _currentUsageUnit;
+    final selectedUsePackage = _currentUsageIsPackage;
+    final packageBaseText = packageBaseQuantityController.text.trim();
+    final packageBaseValue = packageBaseText.isEmpty
+        ? null
+        : double.tryParse(packageBaseText);
+    if (packageBaseText.isNotEmpty &&
+        (packageBaseValue == null ||
+            packageBaseValue <= 0 ||
+            packageUnit == null ||
+            packageBaseUnit != baseUnit)) {
+      _showCatalogSaveFailure('ENTER VALID EDIBLE PACKAGE CONTENT.');
+      return;
+    }
     ActionableFeedbackRegion.dismissDeferred();
     final supply = isFoodSupply(context);
     final saved = await Navigator.push<FoodCatalogEntry>(
@@ -1799,6 +1941,12 @@ class _FoodInputFormState extends State<FoodInputForm> {
             barcodeValue: _nullableText(barcodeController.text),
             packageQuantity: packageQuantity,
             packageUnit: packageUnit,
+            packageBaseQuantity: packageBaseValue == null
+                ? null
+                : FoodQuantityDefinition(
+                    value: packageBaseValue,
+                    unit: packageBaseUnit,
+                  ),
             memo: _nullableText(foodMemoController.text),
             baseQuantity: FoodQuantityDefinition(
               value: item.baseAmount ?? 1,
@@ -1820,7 +1968,13 @@ class _FoodInputFormState extends State<FoodInputForm> {
     // -> FOOD return.
     _dismissRestoredInput();
     if (saved != null && mounted) {
-      _bindCurrentItemToCatalog(saved, consumedAmount);
+      _bindCurrentItemToCatalog(
+        saved,
+        enteredAmount: enteredAmount,
+        enteredQuantity: enteredQuantity,
+        selectedUsageUnit: selectedUsageUnit,
+        selectedUsePackage: selectedUsePackage,
+      );
     }
   }
 
@@ -1845,9 +1999,12 @@ class _FoodInputFormState extends State<FoodInputForm> {
   }
 
   void _bindCurrentItemToCatalog(
-    FoodCatalogEntry entry,
-    double consumedAmount,
-  ) {
+    FoodCatalogEntry entry, {
+    required double enteredAmount,
+    required double enteredQuantity,
+    required FoodQuantityUnit selectedUsageUnit,
+    required bool selectedUsePackage,
+  }) {
     setState(() {
       _currentCatalogSource = entry;
       _currentRecipeSource = null;
@@ -1858,12 +2015,21 @@ class _FoodInputFormState extends State<FoodInputForm> {
           ? ''
           : _formatAmount(entry.packageQuantity!);
       packageUnit = entry.packageUnit;
+      packageBaseQuantityController.text = entry.packageBaseQuantity == null
+          ? ''
+          : _formatAmount(entry.packageBaseQuantity!.value);
+      packageBaseUnit =
+          entry.packageBaseQuantity?.unit ?? entry.baseQuantity.unit;
       baseAmountController.text = _formatAmount(entry.baseQuantity.value);
       baseUnit = entry.baseQuantity.unit;
-      amountController.text = _formatAmount(consumedAmount);
+      _currentUsageUnit = selectedUsePackage
+          ? FoodQuantityUnit.pack
+          : entry.baseQuantity.unit;
+      _currentUsageIsPackage = selectedUsePackage;
+      amountController.text = _formatAmount(enteredAmount);
+      quantityController.text = _formatAmount(enteredQuantity);
       foodMemoController.text = entry.memo ?? '';
       category = entry.category;
-      _basisLinkedToPackage = false;
       _rawCalories = entry.nutrition.calories;
       _rawProtein = entry.nutrition.protein;
       _rawFat = entry.nutrition.fat;
@@ -1956,10 +2122,16 @@ class _FoodInputFormState extends State<FoodInputForm> {
       final itemMemos = List<String?>.from(_itemMemos);
       final usageSetAmounts = List<double?>.from(_usageSetAmounts);
       final usageSetQuantities = List<double?>.from(_usageSetQuantities);
+      final usageSetUnits = List<FoodQuantityUnit?>.from(_usageSetUnits);
+      final usageSetUsesPackage = List<bool?>.from(_usageSetUsesPackage);
+      final packageBaseQuantities = List<FoodQuantityDefinition?>.from(
+        _packageBaseQuantities,
+      );
       final quantitySemantics = List<FoodMealQuantitySemantics?>.from(
         _quantitySemantics,
       );
       if (_currentFoodItem() != null) {
+        final isRecipe = _currentRecipeSource != null;
         sources.add(_currentCatalogSource);
         recipeSources.add(_currentRecipeSource);
         recipeInstances.add(null);
@@ -1972,9 +2144,28 @@ class _FoodInputFormState extends State<FoodInputForm> {
         brandSnapshots.add(_currentCatalogSource?.brand);
         categories.add(_currentCatalogSource?.category);
         itemMemos.add(null);
-        usageSetAmounts.add(null);
-        usageSetQuantities.add(null);
-        quantitySemantics.add(null);
+        usageSetAmounts.add(
+          isRecipe ? null : double.tryParse(amountController.text.trim()),
+        );
+        usageSetQuantities.add(
+          isRecipe
+              ? null
+              : double.tryParse(quantityController.text.trim()) ?? 1,
+        );
+        usageSetUnits.add(
+          isRecipe
+              ? null
+              : _currentUsageIsPackage
+              ? FoodQuantityUnit.pack
+              : _currentUsageUnit,
+        );
+        usageSetUsesPackage.add(isRecipe ? null : _currentUsageIsPackage);
+        packageBaseQuantities.add(
+          isRecipe ? null : _currentPackageBaseQuantity,
+        );
+        quantitySemantics.add(
+          isRecipe ? null : FoodMealQuantitySemantics.multiplicativeV22,
+        );
       }
       final entrySources = FoodEntrySources(
         catalogSources: sources,
@@ -1991,6 +2182,9 @@ class _FoodInputFormState extends State<FoodInputForm> {
         memos: itemMemos,
         usageSetAmounts: usageSetAmounts,
         usageSetQuantities: usageSetQuantities,
+        usageSetUnits: usageSetUnits,
+        usageSetUsesPackage: usageSetUsesPackage,
+        packageBaseQuantities: packageBaseQuantities,
         quantitySemantics: quantitySemantics,
       );
       saved =
@@ -3053,12 +3247,37 @@ class _FoodInputFormState extends State<FoodInputForm> {
           Text(_pendingUnit(pending)),
           AppSpacing.gapMD,
           if (pending.value is FoodCatalogEntry) ...[
+            Builder(
+              builder: (context) {
+                final entry = pending.value as FoodCatalogEntry;
+                final baseUnit = _catalogSourceUnit(entry);
+                return DropdownButtonFormField<bool>(
+                  key: const ValueKey('food-db-selected-unit'),
+                  initialValue: _pendingUsageIsPackage,
+                  decoration: const InputDecoration(labelText: 'UNIT'),
+                  items: [
+                    DropdownMenuItem<bool>(
+                      value: false,
+                      child: Text(
+                        'BASE · ${FoodNutritionFormatter.quantityUnit(baseUnit)}',
+                      ),
+                    ),
+                    if (entry.packageBaseQuantity != null)
+                      const DropdownMenuItem(
+                        value: true,
+                        child: Text('PACKAGE'),
+                      ),
+                  ],
+                  onChanged: _isSaving ? null : _changePendingUsageUnit,
+                );
+              },
+            ),
             FoodNumericStepperRow(
               key: const ValueKey('food-db-used-amount-stepper-row'),
               inputKey: const ValueKey('food-db-pending-used-amount'),
               controller: _pendingUsedAmountController,
               label:
-                  'USED AMOUNT (${FoodNutritionFormatter.quantityUnit(_catalogSourceUnit(pending.value as FoodCatalogEntry))})',
+                  'AMOUNT (${_pendingUsageIsPackage ? 'PACKAGE' : FoodNutritionFormatter.quantityUnit(_catalogSourceUnit(pending.value as FoodCatalogEntry))})',
               onChanged: (_) => setState(() => inputError = null),
               incrementKey: const ValueKey('food-db-used-amount-increment'),
               incrementTooltip: 'Increase used amount',
@@ -3093,14 +3312,19 @@ class _FoodInputFormState extends State<FoodInputForm> {
                 final quantity = _FoodNumericTextValue.parse(
                   _pendingQuantityController.text,
                 ).value;
-                final unit = FoodNutritionFormatter.quantityUnit(
-                  _catalogSourceUnit(entry),
-                );
+                final baseUnit = _catalogSourceUnit(entry);
+                final selectedUnit = _pendingUsageIsPackage
+                    ? FoodQuantityUnit.pack
+                    : baseUnit;
                 final total = used == null || quantity == null
                     ? null
-                    : FoodMealUsage.totalUsedUnits(
-                        usedAmount: used,
+                    : FoodMealUsage.physicalTotal(
+                        amount: used,
                         quantity: quantity,
+                        selectedUnit: selectedUnit,
+                        baseUnit: baseUnit,
+                        usePackage: _pendingUsageIsPackage,
+                        packageBaseQuantity: entry.packageBaseQuantity,
                       );
                 final preview = total == null
                     ? null
@@ -3113,10 +3337,10 @@ class _FoodInputFormState extends State<FoodInputForm> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'BASIS ${_formatAmount(_catalogSourceBaseAmount(entry))}$unit\n'
-                      'USED ${used == null ? '—' : _formatAmount(used)}$unit × '
+                      'BASE ${_formatAmount(_catalogSourceBaseAmount(entry))}${FoodNutritionFormatter.quantityUnit(baseUnit)}\n'
+                      'AMOUNT ${used == null ? '—' : _formatAmount(used)}${_pendingUsageIsPackage ? ' PACKAGE' : FoodNutritionFormatter.quantityUnit(baseUnit)} × '
                       'QUANTITY ${quantity == null ? '—' : _formatAmount(quantity)}\n'
-                      '= TOTAL ${total == null ? '—' : _formatAmount(total)}$unit',
+                      '= TOTAL ${total == null ? '—' : _formatAmount(total)}${FoodNutritionFormatter.quantityUnit(baseUnit)}',
                       key: const ValueKey('food-db-usage-summary'),
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
@@ -3198,6 +3422,11 @@ class _FoodInputFormState extends State<FoodInputForm> {
     final editable = recipe != null || item.hasMeasuredAmount;
     final isRecipe = recipe != null;
     final unit = isRecipe ? FoodQuantityUnit.serving : _sourceUnit(index);
+    final usePackage = !isRecipe && (_usageSetUsesPackage[index] ?? false);
+    final selectedUnit = isRecipe ? unit : _usageSetUnits[index] ?? unit;
+    final amountUnitLabel = usePackage
+        ? 'PACKAGE'
+        : FoodNutritionFormatter.quantityUnit(unit);
     final usedAmount = _FoodNumericTextValue.parse(
       _mealItemUsedAmountController.text,
     ).value;
@@ -3212,6 +3441,48 @@ class _FoodInputFormState extends State<FoodInputForm> {
             item.multiplier,
           )
         : _editedMealItem();
+    final amountControl = FoodNumericStepperRow(
+      key: const ValueKey('meal-item-used-amount-stepper'),
+      inputKey: const ValueKey('meal-item-used-amount-input'),
+      controller: _mealItemUsedAmountController,
+      label: 'AMOUNT ($amountUnitLabel)',
+      onChanged: _changeMealItemUsedAmount,
+      incrementKey: const ValueKey('meal-item-used-amount-increment'),
+      incrementTooltip: 'Increase amount',
+      onIncrement: () => _adjustMealItemValue(usedAmount: true, delta: 1),
+      decrementKey: const ValueKey('meal-item-used-amount-decrement'),
+      decrementTooltip: 'Decrease amount',
+      onDecrement: () => _adjustMealItemValue(usedAmount: true, delta: -1),
+    );
+    final quantityControl = FoodNumericStepperRow(
+      key: const ValueKey('meal-item-quantity-stepper'),
+      inputKey: const ValueKey('meal-item-quantity-input'),
+      controller: _mealItemQuantityController,
+      label: 'QUANTITY',
+      onChanged: _changeMealItemQuantity,
+      incrementKey: const ValueKey('meal-item-quantity-increment'),
+      incrementTooltip: 'Increase quantity',
+      onIncrement: () => _adjustMealItemValue(usedAmount: false, delta: 1),
+      decrementKey: const ValueKey('meal-item-quantity-decrement'),
+      decrementTooltip: 'Decrease quantity',
+      onDecrement: () => _adjustMealItemValue(usedAmount: false, delta: -1),
+    );
+    double? physicalTotal;
+    if (usedAmount != null && quantity != null) {
+      try {
+        physicalTotal = FoodMealUsage.physicalTotal(
+          amount: usedAmount,
+          quantity: quantity,
+          selectedUnit: selectedUnit,
+          baseUnit: unit,
+          usePackage: usePackage,
+          packageBaseQuantity:
+              _packageBaseQuantities[index] ?? catalog?.packageBaseQuantity,
+        );
+      } on ArgumentError {
+        physicalTotal = null;
+      }
+    }
     return OperationCard(
       key: const ValueKey('food-meal-item-editor'),
       child: Column(
@@ -3258,48 +3529,55 @@ class _FoodInputFormState extends State<FoodInputForm> {
               onAdjust: _adjustMealItemRecipeIngredient,
             ),
           ] else ...[
-            FoodNumericStepperRow(
-              key: const ValueKey('meal-item-used-amount-stepper'),
-              inputKey: const ValueKey('meal-item-used-amount-input'),
-              controller: _mealItemUsedAmountController,
-              label:
-                  'USED AMOUNT (${FoodNutritionFormatter.quantityUnit(unit)})',
-              onChanged: _changeMealItemUsedAmount,
-              incrementKey: const ValueKey('meal-item-used-amount-increment'),
-              incrementTooltip: 'Increase used amount',
-              onIncrement: () =>
-                  _adjustMealItemValue(usedAmount: true, delta: 1),
-              decrementKey: const ValueKey('meal-item-used-amount-decrement'),
-              decrementTooltip: 'Decrease used amount',
-              onDecrement: () =>
-                  _adjustMealItemValue(usedAmount: true, delta: -1),
-            ),
-            AppSpacing.gapSM,
-            FoodNumericStepperRow(
-              key: const ValueKey('meal-item-quantity-stepper'),
-              inputKey: const ValueKey('meal-item-quantity-input'),
-              controller: _mealItemQuantityController,
-              label: 'QUANTITY',
-              onChanged: _changeMealItemQuantity,
-              incrementKey: const ValueKey('meal-item-quantity-increment'),
-              incrementTooltip: 'Increase quantity',
-              onIncrement: () =>
-                  _adjustMealItemValue(usedAmount: false, delta: 1),
-              decrementKey: const ValueKey('meal-item-quantity-decrement'),
-              decrementTooltip: 'Decrease quantity',
-              onDecrement: () =>
-                  _adjustMealItemValue(usedAmount: false, delta: -1),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final canFitInline =
+                    constraints.maxWidth >= 340 &&
+                    MediaQuery.textScalerOf(context).scale(12) <= 14;
+                if (canFitInline) {
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(flex: 5, child: amountControl),
+                      const SizedBox(width: 3),
+                      const Text('×'),
+                      const SizedBox(width: 3),
+                      Expanded(flex: 5, child: quantityControl),
+                      const SizedBox(width: 3),
+                      const Text('='),
+                      const SizedBox(width: 4),
+                      SizedBox(
+                        width: 52,
+                        child: Text(
+                          '${physicalTotal == null ? '—' : _formatAmount(physicalTotal)}${FoodNutritionFormatter.quantityUnit(unit)}',
+                          key: const ValueKey('meal-item-edit-total'),
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                          maxLines: 2,
+                        ),
+                      ),
+                    ],
+                  );
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    amountControl,
+                    AppSpacing.gapSM,
+                    quantityControl,
+                    AppSpacing.gapXS,
+                    Text(
+                      'TOTAL ${physicalTotal == null ? '—' : _formatAmount(physicalTotal)}${FoodNutritionFormatter.quantityUnit(unit)}',
+                      key: const ValueKey('meal-item-edit-total'),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                );
+              },
             ),
             AppSpacing.gapXS,
             Text(
-              _quantitySemantics[index] ==
-                      FoodMealQuantitySemantics.multiplicativeV21
-                  ? 'BASIS ${_formatAmount(item.baseAmount!)}${FoodNutritionFormatter.quantityUnit(unit)}\n'
-                        'USED ${usedAmount == null ? '—' : _formatAmount(usedAmount)}${FoodNutritionFormatter.quantityUnit(unit)} × '
-                        'QUANTITY ${quantity == null ? '—' : _formatAmount(quantity)}\n'
-                        '= TOTAL ${usedAmount == null || quantity == null ? '—' : _formatAmount(FoodMealUsage.totalUsedUnits(usedAmount: usedAmount, quantity: quantity))}${FoodNutritionFormatter.quantityUnit(unit)}'
-                  : 'LEGACY USED ${usedAmount == null ? '—' : _formatAmount(usedAmount)}${FoodNutritionFormatter.quantityUnit(unit)} / '
-                        'QUANTITY ${quantity == null ? '—' : _formatAmount(quantity)}${FoodNutritionFormatter.quantityUnit(unit)}',
+              'BASE ${_formatAmount(item.baseAmount ?? item.physicalAmount ?? 1)}${FoodNutritionFormatter.quantityUnit(unit)}',
               key: const ValueKey('meal-item-edit-basis'),
               style: Theme.of(context).textTheme.bodySmall,
             ),
@@ -3314,9 +3592,14 @@ class _FoodInputFormState extends State<FoodInputForm> {
           if (editable) ...[
             AppSpacing.gapSM,
             Text(
+              'CURRENT TOTAL ${item.physicalAmount == null ? '—' : _formatAmount(item.physicalAmount!)}${FoodNutritionFormatter.quantityUnit(unit)} · ${FoodNutritionFormatter.calories(item.totalCalories)}kcal',
+              key: const ValueKey('meal-item-edit-current-total'),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            Text(
               candidate == null
                   ? '— kcal  P —  F —  C —'
-                  : '${FoodNutritionFormatter.calories(candidate.totalCalories)}kcal'
+                  : 'NEW TOTAL ${candidate.physicalAmount == null ? '—' : _formatAmount(candidate.physicalAmount!)}${FoodNutritionFormatter.quantityUnit(unit)} · ${FoodNutritionFormatter.calories(candidate.totalCalories)}kcal'
                         '  P ${FoodNutritionFormatter.macro(candidate.totalProtein)}g'
                         '  F ${FoodNutritionFormatter.macro(candidate.totalFat)}g'
                         '  C ${FoodNutritionFormatter.macro(candidate.totalCarbohydrate)}g',
@@ -3488,15 +3771,21 @@ class _FoodInputFormState extends State<FoodInputForm> {
                     brandController: brandController,
                     barcodeController: barcodeController,
                     packageQuantityController: packageQuantityController,
+                    packageBaseQuantityController:
+                        packageBaseQuantityController,
                     calorieController: calorieController,
                     proteinController: proteinController,
                     fatController: fatController,
                     carbohydrateController: carbohydrateController,
                     baseAmountController: baseAmountController,
                     amountController: amountController,
+                    quantityController: quantityController,
                     foodMemoController: foodMemoController,
                     category: category,
                     packageUnit: packageUnit,
+                    packageBaseUnit: packageBaseUnit,
+                    usageUnit: _currentUsageUnit,
+                    packageUsageSelected: _currentUsageIsPackage,
                     baseUnit: baseUnit,
                     recipeSelected: _currentRecipeSource != null,
                     onBaseAmountChanged: _onBaseAmountChanged,
@@ -3506,6 +3795,20 @@ class _FoodInputFormState extends State<FoodInputForm> {
                     }),
                     onPackageQuantityChanged: _onPackageQuantityChanged,
                     onPackageUnitChanged: _onPackageUnitChanged,
+                    onPackageBaseQuantityChanged: _onPackageBaseQuantityChanged,
+                    onPackageBaseUnitChanged: (unit) => setState(() {
+                      packageBaseUnit = unit;
+                      if (unit != baseUnit && _currentUsageIsPackage) {
+                        _currentUsageIsPackage = false;
+                        _currentUsageUnit = baseUnit;
+                      }
+                      inputError = null;
+                    }),
+                    onPackageUsageChanged: (usePackage) => setState(() {
+                      _currentUsageIsPackage = usePackage;
+                      if (!usePackage) _currentUsageUnit = baseUnit;
+                      inputError = null;
+                    }),
                     onCaloriesChanged: () => _rawCalories = null,
                     onProteinChanged: () => _rawProtein = null,
                     onFatChanged: () => _rawFat = null,
@@ -3537,7 +3840,11 @@ class _FoodInputFormState extends State<FoodInputForm> {
                     onBaseUnitChanged: (unit) {
                       setState(() {
                         baseUnit = unit;
-                        _basisLinkedToPackage = false;
+                        if (!_currentUsageIsPackage ||
+                            packageBaseUnit != unit) {
+                          _currentUsageIsPackage = false;
+                          _currentUsageUnit = unit;
+                        }
                         inputError = null;
                       });
                     },

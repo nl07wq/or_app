@@ -23,6 +23,9 @@ class FoodEntrySources {
     List<String?>? memos,
     List<double?>? usageSetAmounts,
     List<double?>? usageSetQuantities,
+    List<FoodQuantityUnit?>? usageSetUnits,
+    List<bool?>? usageSetUsesPackage,
+    List<FoodQuantityDefinition?>? packageBaseQuantities,
     List<FoodMealQuantitySemantics?>? quantitySemantics,
   }) : catalogSources = List.unmodifiable(catalogSources),
        recipeSources = List.unmodifiable(recipeSources),
@@ -64,6 +67,17 @@ class FoodEntrySources {
        usageSetQuantities = List.unmodifiable(
          usageSetQuantities ?? List<double?>.filled(quantityUnits.length, null),
        ),
+       usageSetUnits = List.unmodifiable(
+         usageSetUnits ??
+             List<FoodQuantityUnit?>.filled(quantityUnits.length, null),
+       ),
+       usageSetUsesPackage = List.unmodifiable(
+         usageSetUsesPackage ?? List<bool?>.filled(quantityUnits.length, null),
+       ),
+       packageBaseQuantities = List.unmodifiable(
+         packageBaseQuantities ??
+             List<FoodQuantityDefinition?>.filled(quantityUnits.length, null),
+       ),
        quantitySemantics = List.unmodifiable(
          quantitySemantics ??
              List<FoodMealQuantitySemantics?>.filled(
@@ -86,6 +100,9 @@ class FoodEntrySources {
       this.memos.length,
       this.usageSetAmounts.length,
       this.usageSetQuantities.length,
+      this.usageSetUnits.length,
+      this.usageSetUsesPackage.length,
+      this.packageBaseQuantities.length,
       this.quantitySemantics.length,
     ].any((value) => value != length)) {
       throw ArgumentError('FOOD entry source lists must have the same length.');
@@ -106,5 +123,8 @@ class FoodEntrySources {
   final List<String?> memos;
   final List<double?> usageSetAmounts;
   final List<double?> usageSetQuantities;
+  final List<FoodQuantityUnit?> usageSetUnits;
+  final List<bool?> usageSetUsesPackage;
+  final List<FoodQuantityDefinition?> packageBaseQuantities;
   final List<FoodMealQuantitySemantics?> quantitySemantics;
 }

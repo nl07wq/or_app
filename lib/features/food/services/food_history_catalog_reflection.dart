@@ -239,12 +239,18 @@ abstract final class FoodHistoryCatalogReflection {
     DailyMealItemSnapshot item,
     FoodCatalogEntry saved,
   ) {
+    final packageBaseQuantity =
+        saved.packageBaseQuantity ?? item.packageBaseQuantitySnapshot;
     final multiplier = item.usageSetAmount != null
-        ? FoodMealUsage.nutritionMultiplier(
-            usedAmount: item.usageSetAmount!,
-            quantity: item.usageSetQuantity!,
-            registeredBasisAmount: saved.baseQuantity.value,
-          )
+        ? FoodMealUsage.physicalTotal(
+                amount: item.usageSetAmount!,
+                quantity: item.usageSetQuantity!,
+                selectedUnit: item.usageSetUnit ?? item.quantity.unit,
+                baseUnit: saved.baseQuantity.unit,
+                usePackage: item.usageSetUsesPackage ?? false,
+                packageBaseQuantity: packageBaseQuantity,
+              ) /
+              saved.baseQuantity.value
         : item.quantity.value / saved.baseQuantity.value;
     double? scale(double? value) => value == null ? null : value * multiplier;
     return DailyMealItemSnapshot(
@@ -257,6 +263,9 @@ abstract final class FoodHistoryCatalogReflection {
       nutritionBasisQuantity: saved.baseQuantity,
       usageSetAmount: item.usageSetAmount,
       usageSetQuantity: item.usageSetQuantity,
+      usageSetUnit: item.usageSetUnit,
+      usageSetUsesPackage: item.usageSetUsesPackage,
+      packageBaseQuantitySnapshot: packageBaseQuantity,
       quantitySemantics: item.quantitySemantics,
       nutritionPerBase: saved.nutrition,
       nutritionConsumed: NutritionSnapshot(

@@ -2,10 +2,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:or_app/core/models/food_item.dart';
 import 'package:or_app/core/models/meal_data.dart';
 import 'package:or_app/features/food/models/daily_meal_v2_models.dart';
+import 'package:or_app/features/food/models/food_catalog_models.dart';
 import 'package:or_app/features/food/models/food_provenance_models.dart';
 import 'package:or_app/features/food/models/food_quantity_models.dart';
 import 'package:or_app/features/food/models/nutrition_models.dart';
 import 'package:or_app/features/food/services/daily_meal_v2_editor.dart';
+import 'package:or_app/features/food/repository/food_meal_id_generator.dart';
+import 'package:or_app/features/food/services/food_catalog_meal_mapper.dart';
 
 void main() {
   double calories({
@@ -89,8 +92,314 @@ void main() {
     );
   });
 
+  test('BASE and explicit PACKAGE conversions preserve physical nutrition', () {
+    final base = FoodMealUsage.physicalTotal(
+      amount: 10,
+      quantity: 8,
+      selectedUnit: FoodQuantityUnit.gram,
+      baseUnit: FoodQuantityUnit.gram,
+    );
+    final package = FoodMealUsage.physicalTotal(
+      amount: 1,
+      quantity: 1,
+      selectedUnit: FoodQuantityUnit.pack,
+      baseUnit: FoodQuantityUnit.gram,
+      packageBaseQuantity: FoodQuantityDefinition(
+        value: 80,
+        unit: FoodQuantityUnit.gram,
+      ),
+    );
+    expect(base, 80);
+    expect(package, base);
+    expect(
+      calories(used: base, quantity: 1, basis: 10, registeredCalories: 51),
+      408,
+    );
+    expect(
+      () => FoodMealUsage.physicalTotal(
+        amount: 1,
+        quantity: 1,
+        selectedUnit: FoodQuantityUnit.pack,
+        baseUnit: FoodQuantityUnit.gram,
+      ),
+      throwsArgumentError,
+    );
+    expect(
+      calories(used: 50, quantity: 2, basis: 50, registeredCalories: 174),
+      348,
+    );
+    expect(
+      calories(used: 125, quantity: 1, basis: 50, registeredCalories: 174),
+      435,
+    );
+    expect(
+      FoodMealUsage.physicalTotal(
+        amount: 1,
+        quantity: 82,
+        selectedUnit: FoodQuantityUnit.gram,
+        baseUnit: FoodQuantityUnit.gram,
+      ),
+      FoodMealUsage.physicalTotal(
+        amount: 82,
+        quantity: 1,
+        selectedUnit: FoodQuantityUnit.gram,
+        baseUnit: FoodQuantityUnit.gram,
+      ),
+    );
+    expect(
+      calories(used: 82, quantity: 1, basis: 10, registeredCalories: 51),
+      calories(used: 1, quantity: 82, basis: 10, registeredCalories: 51),
+    );
+  });
+
+  test('manual BASE examples retain AMOUNT, QUANTITY, TOTAL, and calories', () {
+    final timestamp = DateTime.utc(2026, 12, 28);
+    final nutrition = NutritionSnapshot(
+      calories: 174,
+      protein: 7.25,
+      fat: 0.75,
+      carbohydrate: 45.5,
+    );
+    final catalog = FoodCatalogEntry(
+      foodId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+      name: 'Measured Food',
+      category: FoodCatalogCategory.preparedFood,
+      baseQuantity: FoodQuantityDefinition(
+        value: 50,
+        unit: FoodQuantityUnit.gram,
+      ),
+      nutrition: nutrition,
+      nutritionStatus: NutritionStatus.declared,
+      provenance: FoodDataProvenance(
+        sourceType: FoodProvenanceSourceType.userInput,
+        capturedAt: timestamp,
+      ),
+      isArchived: false,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    );
+    final examples = [
+      (amount: 50.0, quantity: 2.0, total: 100.0, calories: 348.0),
+      (amount: 125.0, quantity: 1.0, total: 125.0, calories: 435.0),
+      (amount: 1.0, quantity: 82.0, total: 82.0, calories: 285.36),
+    ];
+    var idByte = 0;
+    for (final example in examples) {
+      final meal = FoodCatalogMealMapper.map(
+        meal: MealData(
+          id: '',
+          date: '2026-12-28',
+          mealType: 'Lunch',
+          memo: '',
+          items: [
+            FoodItem(
+              name: catalog.name,
+              calories: nutrition.calories!,
+              protein: nutrition.protein!,
+              fat: nutrition.fat!,
+              carbohydrate: nutrition.carbohydrate!,
+              amount: example.total,
+              baseAmount: 50,
+              baseUnit: FoodBaseUnit.g,
+              amountMode: FoodAmountMode.physicalAmount,
+            ),
+          ],
+        ),
+        catalogSources: [catalog],
+        usageSetAmounts: [example.amount],
+        usageSetQuantities: [example.quantity],
+        usageSetUnits: [FoodQuantityUnit.gram],
+        usageSetUsesPackage: [false],
+        quantitySemantics: [FoodMealQuantitySemantics.multiplicativeV22],
+        localDate: '2026-12-28',
+        timestamp: timestamp,
+        idGenerator: FoodMealIdGenerator(nextInt: (_) => idByte++ % 256),
+      );
+      final savedItem = DailyMealV2.fromJson(meal.toJson()).items.single;
+      expect(savedItem.usageSetAmount, example.amount);
+      expect(savedItem.usageSetQuantity, example.quantity);
+      expect(savedItem.quantity.value, example.total);
+      expect(savedItem.usageSetUnit, FoodQuantityUnit.gram);
+      expect(
+        savedItem.nutritionConsumed.calories,
+        closeTo(example.calories, 1e-10),
+      );
+    }
+  });
+
+  test('BASE can be pack without an ambiguous package conversion snapshot', () {
+    final timestamp = DateTime.utc(2026, 12, 28);
+    final item = DailyMealItemSnapshot(
+      mealItemId: '22222222-2222-4222-8222-222222222222',
+      nameSnapshot: 'Legacy package BASE',
+      quantity: FoodQuantityDefinition(value: 2, unit: FoodQuantityUnit.pack),
+      nutritionBasisQuantity: FoodQuantityDefinition(
+        value: 1,
+        unit: FoodQuantityUnit.pack,
+      ),
+      usageSetAmount: 1,
+      usageSetQuantity: 2,
+      usageSetUnit: FoodQuantityUnit.pack,
+      usageSetUsesPackage: false,
+      quantitySemantics: FoodMealQuantitySemantics.multiplicativeV22,
+      nutritionPerBase: NutritionSnapshot(calories: 100),
+      nutritionConsumed: NutritionSnapshot(calories: 200),
+      provenanceSnapshot: FoodDataProvenance(
+        sourceType: FoodProvenanceSourceType.userInput,
+        capturedAt: timestamp,
+      ),
+      nutritionStatusSnapshot: NutritionStatus.declared,
+      sortOrder: 0,
+    );
+    expect(
+      DailyMealItemSnapshot.fromJson(item.toJson()).quantitySemantics,
+      FoodMealQuantitySemantics.multiplicativeV22,
+    );
+    expect(
+      FoodMealUsage.physicalTotal(
+        amount: 1,
+        quantity: 1,
+        selectedUnit: FoodQuantityUnit.pack,
+        baseUnit: FoodQuantityUnit.pack,
+        usePackage: true,
+        packageBaseQuantity: FoodQuantityDefinition(
+          value: 2,
+          unit: FoodQuantityUnit.pack,
+        ),
+      ),
+      2,
+    );
+  });
+
   test(
-    'V2.1 usage components persist while legacy snapshots remain unmarked',
+    'meal snapshot round-trips BASE amount and explicit PACKAGE conversion',
+    () {
+      final timestamp = DateTime.utc(2026, 12, 28);
+      final provenance = FoodDataProvenance(
+        sourceType: FoodProvenanceSourceType.userInput,
+        capturedAt: timestamp,
+      );
+      final catalog = FoodCatalogEntry(
+        foodId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        name: 'Food',
+        category: FoodCatalogCategory.packagedFood,
+        baseQuantity: FoodQuantityDefinition(
+          value: 10,
+          unit: FoodQuantityUnit.gram,
+        ),
+        packageQuantity: 1,
+        packageUnit: FoodQuantityUnit.pack,
+        packageBaseQuantity: FoodQuantityDefinition(
+          value: 80,
+          unit: FoodQuantityUnit.gram,
+        ),
+        nutrition: NutritionSnapshot(
+          calories: 51,
+          protein: .6,
+          fat: 3,
+          carbohydrate: 5.5,
+        ),
+        nutritionStatus: NutritionStatus.declared,
+        provenance: provenance,
+        isArchived: false,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      );
+      var randomByte = 0;
+      final mapperId = FoodMealIdGenerator(nextInt: (_) => randomByte++ % 256);
+      final mapped = FoodCatalogMealMapper.map(
+        meal: MealData(
+          date: '2026-12-28',
+          mealType: '朝食',
+          memo: '',
+          id: '',
+          items: [
+            const FoodItem(
+              name: 'Food',
+              calories: 51,
+              protein: .6,
+              fat: 3,
+              carbohydrate: 5.5,
+              amount: 80,
+              baseAmount: 10,
+              baseUnit: FoodBaseUnit.g,
+              amountMode: FoodAmountMode.physicalAmount,
+            ),
+          ],
+        ),
+        catalogSources: [catalog],
+        usageSetAmounts: [1],
+        usageSetQuantities: [1],
+        usageSetUnits: [FoodQuantityUnit.pack],
+        usageSetUsesPackage: [true],
+        packageBaseQuantities: [catalog.packageBaseQuantity],
+        quantitySemantics: [FoodMealQuantitySemantics.multiplicativeV22],
+        localDate: '2026-12-28',
+        timestamp: timestamp,
+        idGenerator: mapperId,
+      );
+      final restored = DailyMealV2.fromJson(mapped.toJson());
+      final item = restored.items.single;
+      expect(item.quantity.value, 80);
+      expect(item.nutritionBasisQuantity?.value, 10);
+      expect(item.usageSetUnit, FoodQuantityUnit.pack);
+      expect(item.usageSetAmount, 1);
+      expect(item.usageSetQuantity, 1);
+      expect(item.packageBaseQuantitySnapshot?.value, 80);
+      expect(item.nutritionConsumed.calories, 408);
+      expect(item.nutritionConsumed.protein, closeTo(4.8, 0.000001));
+      expect(item.nutritionConsumed.fat, 24);
+      expect(item.nutritionConsumed.carbohydrate, 44);
+
+      final editSources = DailyMealV2Editor.sources(restored);
+      expect(editSources.usageSetUnits.single, FoodQuantityUnit.pack);
+      expect(editSources.packageBaseQuantities.single?.value, 80);
+
+      final baseMapped = FoodCatalogMealMapper.map(
+        meal: MealData(
+          date: '2026-12-28',
+          mealType: '朝食',
+          memo: '',
+          id: '',
+          items: [
+            const FoodItem(
+              name: 'Food',
+              calories: 51,
+              protein: .6,
+              fat: 3,
+              carbohydrate: 5.5,
+              amount: 80,
+              baseAmount: 10,
+              baseUnit: FoodBaseUnit.g,
+              amountMode: FoodAmountMode.physicalAmount,
+            ),
+          ],
+        ),
+        catalogSources: [catalog],
+        usageSetAmounts: [10],
+        usageSetQuantities: [8],
+        usageSetUnits: [FoodQuantityUnit.gram],
+        usageSetUsesPackage: [false],
+        packageBaseQuantities: [catalog.packageBaseQuantity],
+        quantitySemantics: [FoodMealQuantitySemantics.multiplicativeV22],
+        localDate: '2026-12-28',
+        timestamp: timestamp,
+        idGenerator: mapperId,
+      );
+      final baseItem = DailyMealV2.fromJson(baseMapped.toJson()).items.single;
+      expect(baseItem.quantity.value, 80);
+      expect(baseItem.usageSetAmount, 10);
+      expect(baseItem.usageSetQuantity, 8);
+      expect(baseItem.usageSetUnit, FoodQuantityUnit.gram);
+      expect(baseItem.nutritionConsumed.calories, 408);
+      expect(baseItem.nutritionConsumed.protein, closeTo(4.8, 0.000001));
+      expect(baseItem.nutritionConsumed.fat, 24);
+      expect(baseItem.nutritionConsumed.carbohydrate, 44);
+    },
+  );
+
+  test(
+    'V2.2 usage components persist while legacy snapshots remain unmarked',
     () {
       final timestamp = DateTime.utc(2026, 9, 26);
       final current = DailyMealItemSnapshot(
@@ -106,7 +415,9 @@ void main() {
         ),
         usageSetAmount: 1,
         usageSetQuantity: 4,
-        quantitySemantics: FoodMealQuantitySemantics.multiplicativeV21,
+        usageSetUnit: FoodQuantityUnit.piece,
+        usageSetUsesPackage: false,
+        quantitySemantics: FoodMealQuantitySemantics.multiplicativeV22,
         nutritionPerBase: NutritionSnapshot(
           calories: 280,
           protein: 23.2,
@@ -129,14 +440,17 @@ void main() {
       final decoded = DailyMealItemSnapshot.fromJson(current.toJson());
       expect(decoded.usageSetAmount, 1);
       expect(decoded.usageSetQuantity, 4);
+      expect(decoded.usageSetUnit, FoodQuantityUnit.piece);
       expect(
         decoded.quantitySemantics,
-        FoodMealQuantitySemantics.multiplicativeV21,
+        FoodMealQuantitySemantics.multiplicativeV22,
       );
 
       final legacyJson = current.toJson()
         ..remove('usageSetAmount')
         ..remove('usageSetQuantity')
+        ..remove('usageSetUnit')
+        ..remove('usageSetUsesPackage')
         ..remove('quantitySemantics');
       final legacy = DailyMealItemSnapshot.fromJson(legacyJson);
       expect(legacy.quantitySemantics, isNull);
@@ -144,7 +458,7 @@ void main() {
     },
   );
 
-  test('V2.1 edit round trip retains components and calculated nutrition', () {
+  test('V2.2 edit round trip retains components and calculated nutrition', () {
     final timestamp = DateTime.utc(2026, 9, 26);
     final original = DailyMealV2(
       mealId: '11111111-1111-4111-8111-111111111111',
@@ -164,7 +478,9 @@ void main() {
           ),
           usageSetAmount: 1,
           usageSetQuantity: 4,
-          quantitySemantics: FoodMealQuantitySemantics.multiplicativeV21,
+          usageSetUnit: FoodQuantityUnit.piece,
+          usageSetUsesPackage: false,
+          quantitySemantics: FoodMealQuantitySemantics.multiplicativeV22,
           nutritionPerBase: NutritionSnapshot(
             calories: 280,
             protein: 23.2,
@@ -193,6 +509,7 @@ void main() {
     expect(data.items.single.totalCalories, 140);
     expect(sources.usageSetAmounts.single, 1);
     expect(sources.usageSetQuantities.single, 4);
+    expect(sources.usageSetUnits.single, FoodQuantityUnit.piece);
 
     final saved = DailyMealV2Editor.update(
       original: original,
@@ -221,7 +538,9 @@ void main() {
     final item = saved.items.single;
     expect(item.usageSetAmount, 1);
     expect(item.usageSetQuantity, 4);
-    expect(item.quantitySemantics, FoodMealQuantitySemantics.multiplicativeV21);
+    expect(item.quantitySemantics, FoodMealQuantitySemantics.multiplicativeV22);
+    expect(item.usageSetUnit, FoodQuantityUnit.piece);
+    expect(item.usageSetUsesPackage, false);
     expect(item.quantity.value, 4);
     expect(item.nutritionConsumed.calories, 140);
   });

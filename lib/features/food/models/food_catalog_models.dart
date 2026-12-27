@@ -72,7 +72,8 @@ enum FoodBarcodeFormat {
 class FoodCatalogEntry {
   static const recordVersion1 = 1;
   static const recordVersion2 = 2;
-  static const currentRecordVersion = recordVersion2;
+  static const recordVersion3 = 3;
+  static const currentRecordVersion = recordVersion3;
   static const _version1Fields = {
     'foodId',
     'recordVersion',
@@ -96,6 +97,7 @@ class FoodCatalogEntry {
     'packageUnit',
     'visualKey',
   };
+  static const _version3Fields = {..._version2Fields, 'packageBaseQuantity'};
 
   final String foodId;
   final int recordVersion;
@@ -112,6 +114,10 @@ class FoodCatalogEntry {
   final FoodBarcodeFormat? barcodeFormat;
   final double? packageQuantity;
   final FoodQuantityUnit? packageUnit;
+
+  /// Explicit edible physical amount in one package. Old package metadata is
+  /// intentionally not promoted to this field because it may include tare.
+  final FoodQuantityDefinition? packageBaseQuantity;
   final FoodVisualKey? visualKey;
   final DateTime createdAt;
   final DateTime updatedAt;
@@ -132,12 +138,15 @@ class FoodCatalogEntry {
     this.barcodeFormat,
     this.packageQuantity,
     this.packageUnit,
+    this.packageBaseQuantity,
     this.visualKey,
     required this.createdAt,
     required this.updatedAt,
   }) {
     validateStableId(foodId, 'foodId');
-    if (recordVersion != recordVersion1 && recordVersion != recordVersion2) {
+    if (recordVersion != recordVersion1 &&
+        recordVersion != recordVersion2 &&
+        recordVersion != recordVersion3) {
       throw ArgumentError.value(recordVersion, 'recordVersion');
     }
     if (recordVersion == recordVersion1 &&
@@ -145,8 +154,14 @@ class FoodCatalogEntry {
             barcodeFormat != null ||
             packageQuantity != null ||
             packageUnit != null ||
+            packageBaseQuantity != null ||
             visualKey != null)) {
       throw ArgumentError('FOOD catalog v1 cannot contain v2 fields.');
+    }
+    if (recordVersion < recordVersion3 && packageBaseQuantity != null) {
+      throw ArgumentError(
+        'Explicit PACKAGE edible content requires FOOD catalog v3.',
+      );
     }
     if (barcodeValue != null &&
         (barcodeValue!.trim() != barcodeValue || barcodeValue!.isEmpty)) {
@@ -163,6 +178,14 @@ class FoodCatalogEntry {
     if (packageQuantity != null &&
         (!packageQuantity!.isFinite || packageQuantity! <= 0)) {
       throw ArgumentError.value(packageQuantity, 'packageQuantity');
+    }
+    if (packageBaseQuantity != null &&
+        (packageQuantity == null ||
+            packageUnit == null ||
+            packageBaseQuantity!.unit != baseQuantity.unit)) {
+      throw ArgumentError(
+        'PACKAGE BASE quantity requires package details and the BASE unit.',
+      );
     }
     validateRequiredText(name, 'name');
     validateNutritionStatus(nutrition, nutritionStatus);
@@ -188,6 +211,8 @@ class FoodCatalogEntry {
       'packageUnit': packageUnit?.stableId,
       'visualKey': visualKey?.stableId,
     },
+    if (recordVersion >= recordVersion3)
+      'packageBaseQuantity': packageBaseQuantity?.toJson(),
     'createdAt': createdAt.toIso8601String(),
     'updatedAt': updatedAt.toIso8601String(),
   };
@@ -197,6 +222,7 @@ class FoodCatalogEntry {
     final fields = switch (version) {
       recordVersion1 => _version1Fields,
       recordVersion2 => _version2Fields,
+      recordVersion3 => _version3Fields,
       _ => throw FormatException(
         'Unsupported FOOD catalog recordVersion: $version.',
       ),
@@ -254,6 +280,12 @@ class FoodCatalogEntry {
               final value? => FoodVisualKey.fromStableId(value),
               null => null,
             },
+      packageBaseQuantity:
+          version < recordVersion3 || json['packageBaseQuantity'] == null
+          ? null
+          : FoodQuantityDefinition.fromJson(
+              requireMap(json, 'packageBaseQuantity', 'FOOD catalog'),
+            ),
       createdAt: requireUtcDateTime(json, 'createdAt', 'FOOD catalog'),
       updatedAt: requireUtcDateTime(json, 'updatedAt', 'FOOD catalog'),
     );

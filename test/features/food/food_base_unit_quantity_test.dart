@@ -418,7 +418,7 @@ void main() {
       expect(saveCount, 0);
     });
 
-    testWidgets('package prefills basis until manual basis override', (
+    testWidgets('package quantity never overwrites nutrition BASE', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -440,7 +440,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('g').last);
       await tester.pump();
-      expect(_controllerText(tester, 'NUTRITION BASIS'), '500');
+      expect(_controllerText(tester, 'NUTRITION BASIS'), '100');
 
       await tester.enterText(_field('NUTRITION BASIS'), '100');
       await tester.enterText(_field('PACKAGE QUANTITY'), '600');
@@ -513,30 +513,22 @@ void main() {
         ),
       );
 
-      expect(
-        tester.widget<TextField>(_field('NUTRITION BASIS')).controller!.text,
-        '100',
-      );
+      expect(_controllerText(tester, 'NUTRITION BASIS'), '100');
       expect(tester.widget<TextField>(_field('AMOUNT')).controller!.text, '1');
+      expect(_controllerText(tester, 'QUANTITY'), '1');
 
       await tester.enterText(_field('Food Name'), 'Chicken Breast');
-      await tester.enterText(_field('NUTRITION BASIS'), '100');
-      await tester.enterText(_field('Calories'), '165');
-      await tester.enterText(_field('Protein'), '31');
-      await tester.enterText(_field('Fat'), '3.6');
-      await tester.enterText(_field('Carbohydrate'), '0');
+      await tester.enterText(_field('NUTRITION BASIS'), '50');
+      await tester.enterText(_field('Calories'), '174');
+      await tester.enterText(_field('Protein'), '7.25');
+      await tester.enterText(_field('Fat'), '0.75');
+      await tester.enterText(_field('Carbohydrate'), '45.5');
+      await tester.enterText(_field('AMOUNT'), '50');
+      await tester.enterText(_field('QUANTITY'), '2');
       await tester.pump();
 
-      expect(find.text('100gあたりの栄養成分'), findsOneWidget);
-      expect(tester.widget<TextField>(_field('AMOUNT')).controller!.text, '1');
-      expect(find.text('1 AMOUNT = 100g'), findsOneWidget);
-      expect(find.text('実使用量: 100g'), findsOneWidget);
-
-      await tester.enterText(_field('AMOUNT'), '2.5');
-      await tester.pump();
-      expect(find.text('実使用量: 250g'), findsOneWidget);
-      expect(find.text('AMOUNT 2.5'), findsOneWidget);
-      expect(find.textContaining('413kcal'), findsOneWidget);
+      expect(find.text('TOTAL  100g'), findsOneWidget);
+      expect(find.textContaining('348kcal'), findsOneWidget);
       expect(find.text('ADD FOOD'), findsOneWidget);
       expect(find.text('Add Another Food'), findsNothing);
       expect(find.text('+ ADD FOOD'), findsNothing);
@@ -548,12 +540,12 @@ void main() {
 
       expect(saved, isNotNull);
       final item = saved!.items.single;
-      expect(item.amount, 2.5);
-      expect(item.baseAmount, 100);
+      expect(item.amount, 100);
+      expect(item.baseAmount, 50);
       expect(item.baseUnit, FoodBaseUnit.g);
-      expect(item.amountMode, FoodAmountMode.baseMultiplier);
-      expect(item.physicalAmount, 250);
-      expect(item.totalCalories, 412.5);
+      expect(item.amountMode, FoodAmountMode.physicalAmount);
+      expect(item.physicalAmount, 100);
+      expect(item.totalCalories, 348);
     });
 
     testWidgets(
@@ -708,8 +700,8 @@ void main() {
 
       await tester.enterText(_field('Food Name'), 'Tea');
       await tester.enterText(_field('NUTRITION BASIS'), '100');
-      final unitDropdown = find.byType(
-        DropdownButtonFormField<FoodQuantityUnit>,
+      final unitDropdown = find.byKey(
+        const ValueKey('food-entry-base-unit-gram'),
       );
       await tester.ensureVisible(unitDropdown);
       await tester.tap(unitDropdown);
@@ -725,23 +717,22 @@ void main() {
       await tester.enterText(_field('AMOUNT'), '0');
       await tester.pump();
 
-      expect(find.text('100mLあたりの栄養成分'), findsOneWidget);
-      expect(find.text('SAVE MEAL'), findsNothing);
+      expect(find.text('TOTAL  —'), findsOneWidget);
       expect(saved, isNull);
 
       await tester.enterText(_field('AMOUNT'), '7.5');
+      await tester.enterText(_field('QUANTITY'), '2');
       await tester.pump();
-      expect(find.text('1 AMOUNT = 100mL'), findsOneWidget);
-      expect(find.text('実使用量: 750mL'), findsOneWidget);
+      expect(find.text('TOTAL  15mL'), findsOneWidget);
       await tester.ensureVisible(find.text('SAVE MEAL'));
       await tester.tap(find.text('SAVE MEAL'));
       await tester.pump();
 
-      expect(saved!.items.single.amount, 7.5);
+      expect(saved!.items.single.amount, 15);
       expect(saved!.items.single.baseAmount, 100);
       expect(saved!.items.single.baseUnit, FoodBaseUnit.ml);
-      expect(saved!.items.single.amountMode, FoodAmountMode.baseMultiplier);
-      expect(saved!.items.single.physicalAmount, 750);
+      expect(saved!.items.single.amountMode, FoodAmountMode.physicalAmount);
+      expect(saved!.items.single.physicalAmount, 15);
       expect(saved!.items.single.toJson()['baseUnit'], 'mL');
     });
 
@@ -829,8 +820,34 @@ void main() {
       await tester.ensureVisible(find.text('Measured'));
       await tester.tap(find.text('Measured'));
       await tester.pump();
-      expect(_controllerText(tester, 'USED AMOUNT (g)'), '10');
-      expect(find.text('BASIS  100g × 0.1 = 10g'), findsOneWidget);
+      expect(
+        tester
+            .widget<TextField>(
+              find.descendant(
+                of: find.byKey(const ValueKey('meal-item-used-amount-input')),
+                matching: find.byType(TextField),
+              ),
+            )
+            .controller!
+            .text,
+        '10',
+      );
+      expect(
+        tester
+            .widget<TextField>(
+              find.descendant(
+                of: find.byKey(const ValueKey('meal-item-quantity-input')),
+                matching: find.byType(TextField),
+              ),
+            )
+            .controller!
+            .text,
+        '1',
+      );
+      expect(find.text('BASE 100g'), findsOneWidget);
+      expect(find.textContaining('CURRENT TOTAL 10g'), findsOneWidget);
+      expect(find.textContaining('USED AMOUNT'), findsNothing);
+      expect(find.textContaining('LEGACY QUANTITY'), findsNothing);
 
       await tester.tap(find.byKey(const ValueKey('meal-item-edit-save')));
       await tester.ensureVisible(find.text('UPDATE MEAL'));
@@ -1713,6 +1730,12 @@ Finder _field(String label) {
   if (label == 'AMOUNT') {
     return find.descendant(
       of: find.byKey(const ValueKey('food-amount-input')),
+      matching: find.byType(TextField),
+    );
+  }
+  if (label == 'QUANTITY') {
+    return find.descendant(
+      of: find.byKey(const ValueKey('food-quantity-input')),
       matching: find.byType(TextField),
     );
   }

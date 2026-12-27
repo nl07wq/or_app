@@ -1202,13 +1202,13 @@ void main() {
       ),
     );
 
-    expect(find.text('PACKAGE SIZE'), findsOneWidget);
-    expect(find.text('NUTRITION BASIS'), findsOneWidget);
+    expect(find.text('BASE · NUTRITION BASIS'), findsOneWidget);
+    expect(find.text('PACKAGE'), findsOneWidget);
     expect(find.text('市販・包装食品'), findsOneWidget);
     for (final label in [
       'CATEGORY',
-      'NUTRITION BASIS',
-      'PACKAGE SIZE',
+      'BASE · NUTRITION BASIS',
+      'PACKAGE',
       'BRAND',
       'BARCODE / JAN',
       'MEMO',
@@ -1492,7 +1492,7 @@ void main() {
     }
   });
 
-  testWidgets('direct entry saves v2 with userInput provenance', (
+  testWidgets('direct entry saves v3 with userInput provenance', (
     tester,
   ) async {
     final repository = _MemoryCatalogRepository(const []);
@@ -1516,7 +1516,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final saved = (await repository.list()).single;
-    expect(saved.recordVersion, 2);
+    expect(saved.recordVersion, FoodCatalogEntry.recordVersion3);
     expect(saved.barcodeValue, '0012345678905');
     expect(saved.barcodeFormat, FoodBarcodeFormat.ean13);
     expect(saved.provenance.sourceType, FoodProvenanceSourceType.userInput);
@@ -1996,10 +1996,20 @@ void main() {
   }
 }
 
-String _fieldText(WidgetTester tester, String label) => tester
-    .widget<TextField>(find.widgetWithText(TextField, label))
-    .controller!
-    .text;
+String _fieldText(WidgetTester tester, String label) {
+  final key = switch (label) {
+    'PACKAGE QUANTITY' => const ValueKey('food-catalog-package-quantity'),
+    'NUTRITION BASIS' => const ValueKey('food-catalog-base-quantity'),
+    'PACKAGE EDIBLE CONTENT' => const ValueKey(
+      'food-catalog-package-edible-quantity',
+    ),
+    _ => null,
+  };
+  final field = key == null
+      ? find.widgetWithText(TextField, label)
+      : find.byKey(key);
+  return tester.widget<TextField>(field).controller!.text;
+}
 
 Future<void> _tapThumbnailChoice(WidgetTester tester, String stableId) async {
   final choice = find.byKey(ValueKey('food-thumbnail-choice-$stableId'));

@@ -36,6 +36,9 @@ class DailyMealItemSnapshot {
     'nutritionBasisQuantity',
     'usageSetAmount',
     'usageSetQuantity',
+    'usageSetUnit',
+    'usageSetUsesPackage',
+    'packageBaseQuantitySnapshot',
     'quantitySemantics',
     'recipeInstanceSnapshot',
     'nutritionPerBase',
@@ -62,6 +65,12 @@ class DailyMealItemSnapshot {
   /// values identify legacy records and must not be reinterpreted.
   final double? usageSetAmount;
   final double? usageSetQuantity;
+
+  /// The user's selected BASE or PACKAGE unit. Absent on legacy and V2.1
+  /// snapshots, which retain their original interpretation.
+  final FoodQuantityUnit? usageSetUnit;
+  final bool? usageSetUsesPackage;
+  final FoodQuantityDefinition? packageBaseQuantitySnapshot;
   final FoodMealQuantitySemantics? quantitySemantics;
 
   /// A recipe is a reusable master.  This optional copy records the concrete
@@ -85,6 +94,9 @@ class DailyMealItemSnapshot {
     this.nutritionBasisQuantity,
     this.usageSetAmount,
     this.usageSetQuantity,
+    this.usageSetUnit,
+    this.usageSetUsesPackage,
+    this.packageBaseQuantitySnapshot,
     this.quantitySemantics,
     this.recipeInstanceSnapshot,
     required this.nutritionPerBase,
@@ -112,14 +124,44 @@ class DailyMealItemSnapshot {
     final usageFieldsPresent =
         usageSetAmount != null ||
         usageSetQuantity != null ||
+        usageSetUnit != null ||
+        usageSetUsesPackage != null ||
+        packageBaseQuantitySnapshot != null ||
         quantitySemantics != null;
     if (usageFieldsPresent &&
         (usageSetAmount == null ||
             usageSetQuantity == null ||
-            quantitySemantics != FoodMealQuantitySemantics.multiplicativeV21)) {
+            quantitySemantics == null ||
+            quantitySemantics == FoodMealQuantitySemantics.legacyDivision ||
+            quantitySemantics == FoodMealQuantitySemantics.multiplicativeV22 &&
+                (usageSetUnit == null || usageSetUsesPackage == null) ||
+            quantitySemantics == FoodMealQuantitySemantics.multiplicativeV22 &&
+                usageSetUsesPackage == true &&
+                packageBaseQuantitySnapshot == null)) {
       throw ArgumentError(
-        'V2.1 FOOD usage fields must be complete and multiplicative.',
+        'FOOD usage fields must be complete and multiplicative.',
       );
+    }
+    if (quantitySemantics == FoodMealQuantitySemantics.multiplicativeV21 &&
+        (usageSetUnit != null ||
+            usageSetUsesPackage != null ||
+            packageBaseQuantitySnapshot != null)) {
+      throw ArgumentError('V2.1 FOOD usage cannot include V2.2 fields.');
+    }
+    if (quantitySemantics == FoodMealQuantitySemantics.multiplicativeV22) {
+      if (usageSetUsesPackage == true &&
+          (packageBaseQuantitySnapshot == null ||
+              packageBaseQuantitySnapshot?.unit !=
+                  nutritionBasisQuantity?.unit ||
+              usageSetUnit != FoodQuantityUnit.pack)) {
+        throw ArgumentError(
+          'V2.2 PACKAGE usage must retain an explicit BASE conversion.',
+        );
+      }
+      if (usageSetUsesPackage == false &&
+          usageSetUnit != nutritionBasisQuantity?.unit) {
+        throw ArgumentError('V2.2 BASE usage must use the BASE unit.');
+      }
     }
     if (usageSetAmount != null &&
         (!usageSetAmount!.isFinite ||
@@ -145,6 +187,9 @@ class DailyMealItemSnapshot {
     'nutritionBasisQuantity': nutritionBasisQuantity?.toJson(),
     'usageSetAmount': usageSetAmount,
     'usageSetQuantity': usageSetQuantity,
+    'usageSetUnit': usageSetUnit?.stableId,
+    'usageSetUsesPackage': usageSetUsesPackage,
+    'packageBaseQuantitySnapshot': packageBaseQuantitySnapshot?.toJson(),
     'quantitySemantics': quantitySemantics?.stableId,
     'recipeInstanceSnapshot': recipeInstanceSnapshot?.toJson(),
     'nutritionPerBase': nutritionPerBase.toJson(),
@@ -201,6 +246,19 @@ class DailyMealItemSnapshot {
       usageSetQuantity: json['usageSetQuantity'] == null
           ? null
           : requireNumber(json, 'usageSetQuantity', 'FOOD meal item'),
+      usageSetUnit: json['usageSetUnit'] == null
+          ? null
+          : FoodQuantityUnit.fromStableId(
+              requireString(json, 'usageSetUnit', 'FOOD meal item'),
+            ),
+      usageSetUsesPackage: json['usageSetUsesPackage'] == null
+          ? null
+          : requireBool(json, 'usageSetUsesPackage', 'FOOD meal item'),
+      packageBaseQuantitySnapshot: json['packageBaseQuantitySnapshot'] == null
+          ? null
+          : FoodQuantityDefinition.fromJson(
+              requireMap(json, 'packageBaseQuantitySnapshot', 'FOOD meal item'),
+            ),
       quantitySemantics: json['quantitySemantics'] == null
           ? null
           : FoodMealQuantitySemantics.fromStableId(

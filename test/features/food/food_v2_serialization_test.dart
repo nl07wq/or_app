@@ -50,6 +50,76 @@ void main() {
       expect(restored.memo, isNull);
     });
 
+    test('catalog v3 round-trips explicit edible package content only', () {
+      final entry = FoodCatalogEntry(
+        foodId: _foodId,
+        name: 'Snack',
+        category: FoodCatalogCategory.packagedFood,
+        baseQuantity: FoodQuantityDefinition(
+          value: 10,
+          unit: FoodQuantityUnit.gram,
+        ),
+        nutrition: NutritionSnapshot(calories: 51),
+        nutritionStatus: NutritionStatus.declared,
+        provenance: _provenance(),
+        isArchived: false,
+        packageQuantity: 8,
+        packageUnit: FoodQuantityUnit.piece,
+        packageBaseQuantity: FoodQuantityDefinition(
+          value: 80,
+          unit: FoodQuantityUnit.gram,
+        ),
+        createdAt: _createdAt,
+        updatedAt: _updatedAt,
+      );
+      final restored = FoodCatalogEntry.fromJson(entry.toJson());
+      expect(restored.recordVersion, FoodCatalogEntry.recordVersion3);
+      expect(restored.packageQuantity, 8);
+      expect(restored.packageUnit, FoodQuantityUnit.piece);
+      expect(restored.packageBaseQuantity?.value, 80);
+      expect(restored.packageBaseQuantity?.unit, FoodQuantityUnit.gram);
+    });
+
+    test('catalog v2 package metadata does not imply edible content', () {
+      final v2 = _catalog().toJson()
+        ..['recordVersion'] = FoodCatalogEntry.recordVersion2
+        ..['packageQuantity'] = 82
+        ..['packageUnit'] = FoodQuantityUnit.gram.stableId
+        ..remove('packageBaseQuantity');
+      final decoded = FoodCatalogEntry.fromJson(v2);
+      expect(decoded.packageQuantity, 82);
+      expect(decoded.packageBaseQuantity, isNull);
+      expect(decoded.toJson(), isNot(contains('packageBaseQuantity')));
+    });
+
+    test('catalog v2 rejects an explicit v3 edible-content field', () {
+      expect(
+        () => FoodCatalogEntry(
+          foodId: _foodId,
+          recordVersion: FoodCatalogEntry.recordVersion2,
+          name: 'Rice',
+          category: FoodCatalogCategory.ingredient,
+          baseQuantity: FoodQuantityDefinition(
+            value: 100,
+            unit: FoodQuantityUnit.gram,
+          ),
+          packageQuantity: 82,
+          packageUnit: FoodQuantityUnit.gram,
+          packageBaseQuantity: FoodQuantityDefinition(
+            value: 80,
+            unit: FoodQuantityUnit.gram,
+          ),
+          nutrition: NutritionSnapshot(calories: 156),
+          nutritionStatus: NutritionStatus.declared,
+          provenance: _provenance(),
+          isArchived: false,
+          createdAt: _createdAt,
+          updatedAt: _updatedAt,
+        ),
+        throwsArgumentError,
+      );
+    });
+
     test('visual key is optional and all approved values round-trip', () {
       final legacy = Map<String, Object?>.from(_catalog().toJson())
         ..remove('visualKey');

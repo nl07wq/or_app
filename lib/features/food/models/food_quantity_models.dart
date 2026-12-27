@@ -24,7 +24,11 @@ enum FoodQuantityUnit {
 /// formal records have no marker and retain their stored consumed nutrition.
 enum FoodMealQuantitySemantics {
   legacyDivision,
-  multiplicativeV21;
+  multiplicativeV21,
+  multiplicativeV22;
+
+  bool get isMultiplicative =>
+      this == multiplicativeV21 || this == multiplicativeV22;
 
   String get stableId => name;
 
@@ -37,9 +41,34 @@ enum FoodMealQuantitySemantics {
   }
 }
 
-/// Shared V2.1 Meal usage calculation.  Registered basis remains immutable;
-/// both editor controls contribute positively to the consumed total.
+/// Shared Meal usage calculation. Registered basis remains immutable; AMOUNT
+/// and QUANTITY both contribute positively to consumed TOTAL.
 abstract final class FoodMealUsage {
+  static double physicalTotal({
+    required double amount,
+    required double quantity,
+    required FoodQuantityUnit selectedUnit,
+    required FoodQuantityUnit baseUnit,
+    bool usePackage = false,
+    FoodQuantityDefinition? packageBaseQuantity,
+  }) {
+    _validatePositive(amount, 'amount');
+    _validatePositive(quantity, 'quantity');
+    if (!usePackage && selectedUnit == baseUnit) {
+      final total = amount * quantity;
+      _validatePositive(total, 'total');
+      return total;
+    }
+    if ((usePackage || selectedUnit == FoodQuantityUnit.pack) &&
+        packageBaseQuantity != null &&
+        packageBaseQuantity.unit == baseUnit) {
+      final total = packageBaseQuantity.value * amount * quantity;
+      _validatePositive(total, 'total');
+      return total;
+    }
+    throw ArgumentError('Selected FOOD unit has no explicit base conversion.');
+  }
+
   static double totalUsedUnits({
     required double usedAmount,
     required double quantity,

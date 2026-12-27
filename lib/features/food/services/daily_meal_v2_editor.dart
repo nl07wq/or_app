@@ -58,6 +58,13 @@ class DailyMealV2Editor {
     usageSetQuantities: meal.items
         .map((item) => item.usageSetQuantity)
         .toList(),
+    usageSetUnits: meal.items.map((item) => item.usageSetUnit).toList(),
+    usageSetUsesPackage: meal.items
+        .map((item) => item.usageSetUsesPackage)
+        .toList(),
+    packageBaseQuantities: meal.items
+        .map((item) => item.packageBaseQuantitySnapshot)
+        .toList(),
     quantitySemantics: meal.items
         .map((item) => item.quantitySemantics)
         .toList(),
@@ -109,6 +116,10 @@ class DailyMealV2Editor {
           previous.quantity.unit == sources.quantityUnits[index] &&
           previous.usageSetAmount == sources.usageSetAmounts[index] &&
           previous.usageSetQuantity == sources.usageSetQuantities[index] &&
+          previous.usageSetUnit == sources.usageSetUnits[index] &&
+          previous.usageSetUsesPackage == sources.usageSetUsesPackage[index] &&
+          previous.packageBaseQuantitySnapshot ==
+              sources.packageBaseQuantities[index] &&
           previous.quantitySemantics == sources.quantitySemantics[index]) {
         items.add(
           DailyMealItemSnapshot.fromJson({
@@ -143,6 +154,9 @@ class DailyMealV2Editor {
           ),
           usageSetAmount: sources.usageSetAmounts[index],
           usageSetQuantity: sources.usageSetQuantities[index],
+          usageSetUnit: sources.usageSetUnits[index],
+          usageSetUsesPackage: sources.usageSetUsesPackage[index],
+          packageBaseQuantitySnapshot: sources.packageBaseQuantities[index],
           quantitySemantics: sources.quantitySemantics[index],
           nutritionPerBase: NutritionSnapshot(
             calories: entry.calories.toDouble(),

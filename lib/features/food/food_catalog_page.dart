@@ -1120,6 +1120,7 @@ class FoodCatalogDraft {
     this.barcodeFormat,
     this.packageQuantity,
     this.packageUnit,
+    this.packageBaseQuantity,
     this.visualKey,
     this.memo,
   }) : assert(
@@ -1136,6 +1137,7 @@ class FoodCatalogDraft {
   final FoodBarcodeFormat? barcodeFormat;
   final double? packageQuantity;
   final FoodQuantityUnit? packageUnit;
+  final FoodQuantityDefinition? packageBaseQuantity;
   final FoodVisualKey? visualKey;
   final String? memo;
 }
@@ -1145,6 +1147,7 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
   final _brand = TextEditingController();
   final _barcode = TextEditingController();
   final _packageQuantity = TextEditingController();
+  final _packageBaseQuantity = TextEditingController();
   final _baseQuantity = TextEditingController();
   final _calories = TextEditingController();
   final _protein = TextEditingController();
@@ -1158,11 +1161,10 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
   FoodCatalogCategory _category = FoodCatalogCategory.packagedFood;
   FoodVisualKey? _visualKey;
   FoodQuantityUnit? _packageUnit;
+  FoodQuantityUnit _packageBaseUnit = FoodQuantityUnit.gram;
   FoodQuantityUnit _baseUnit = FoodQuantityUnit.gram;
   bool _saving = false;
   bool _capturing = false;
-  bool _nutritionUnitManuallyOverridden = false;
-  bool _nutritionBasisManuallyEdited = false;
   double? _rawCalories;
   double? _rawProtein;
   double? _rawFat;
@@ -1178,26 +1180,28 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
     final entry = widget.initialEntry;
     final draft = widget.draft;
     if (draft != null) {
-      _nutritionUnitManuallyOverridden = true;
-      _nutritionBasisManuallyEdited = true;
       _name.text = draft.name;
       _baseQuantity.text = _number(draft.baseQuantity.value);
       _setNutrition(draft.nutrition);
       _brand.text = draft.brand ?? '';
       _barcode.text = draft.barcodeValue ?? '';
       _packageQuantity.text = _number(draft.packageQuantity);
+      _packageBaseQuantity.text = _number(draft.packageBaseQuantity?.value);
+      _packageBaseUnit =
+          draft.packageBaseQuantity?.unit ?? FoodQuantityUnit.gram;
       _memo.text = draft.memo ?? '';
       _category = draft.category;
       _visualKey = draft.visualKey ?? entry?.visualKey;
       _packageUnit = draft.packageUnit;
       _baseUnit = draft.baseQuantity.unit;
     } else if (entry != null) {
-      _nutritionUnitManuallyOverridden = true;
-      _nutritionBasisManuallyEdited = true;
       _name.text = entry.name;
       _brand.text = entry.brand ?? '';
       _barcode.text = entry.barcodeValue ?? '';
       _packageQuantity.text = _number(entry.packageQuantity);
+      _packageBaseQuantity.text = _number(entry.packageBaseQuantity?.value);
+      _packageBaseUnit =
+          entry.packageBaseQuantity?.unit ?? FoodQuantityUnit.gram;
       _baseQuantity.text = _number(entry.baseQuantity.value);
       _setNutrition(entry.nutrition);
       _memo.text = entry.memo ?? '';
@@ -1214,36 +1218,30 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
     setState(() {});
   }
 
+  void _packageBaseQuantityChanged(String value) {
+    setState(() {});
+  }
+
   void _packageUnitChanged(FoodQuantityUnit? value) {
     setState(() {
       _packageUnit = value;
-      if (!_nutritionUnitManuallyOverridden && value != null) {
-        _baseUnit = value;
-        if (!_nutritionBasisManuallyEdited) {
-          _baseQuantity.text = _defaultNutritionBasis(value);
-        }
+      if (value == null) {
+        _packageBaseQuantity.clear();
+        _packageBaseUnit = _baseUnit;
       }
     });
   }
 
   void _baseQuantityChanged(String _) {
-    setState(() => _nutritionBasisManuallyEdited = true);
+    setState(() {});
   }
 
   void _baseUnitChanged(FoodQuantityUnit? value) {
     if (value == null) return;
     setState(() {
       _baseUnit = value;
-      _nutritionUnitManuallyOverridden = true;
     });
   }
-
-  String _defaultNutritionBasis(FoodQuantityUnit unit) => switch (unit) {
-    FoodQuantityUnit.gram || FoodQuantityUnit.milliliter => '100',
-    FoodQuantityUnit.piece ||
-    FoodQuantityUnit.pack ||
-    FoodQuantityUnit.serving => '1',
-  };
 
   Future<void> _selectThumbnail() async {
     final baseCampArtwork =
@@ -1407,18 +1405,10 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
       if (draft.packageQuantity != null && draft.packageUnit != null) {
         _packageQuantity.text = _number(draft.packageQuantity);
         _packageUnit = draft.packageUnit;
-        if (!_nutritionUnitManuallyOverridden) {
-          _baseUnit = draft.packageUnit!;
-          if (!_nutritionBasisManuallyEdited) {
-            _baseQuantity.text = _defaultNutritionBasis(draft.packageUnit!);
-          }
-        }
       }
       if (draft.basisQuantity != null && draft.basisUnit != null) {
         _baseQuantity.text = _number(draft.basisQuantity);
         _baseUnit = draft.basisUnit!;
-        _nutritionUnitManuallyOverridden = true;
-        _nutritionBasisManuallyEdited = true;
       }
       if (draft.calories != null) {
         _rawCalories = draft.calories;
@@ -1446,12 +1436,6 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
       if (draft.packageQuantity != null && draft.packageUnit != null) {
         _packageQuantity.text = _number(draft.packageQuantity);
         _packageUnit = draft.packageUnit;
-        if (!_nutritionUnitManuallyOverridden) {
-          _baseUnit = draft.packageUnit!;
-          if (!_nutritionBasisManuallyEdited) {
-            _baseQuantity.text = _defaultNutritionBasis(draft.packageUnit!);
-          }
-        }
       }
     });
   }
@@ -1498,6 +1482,8 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
     return FoodNutritionRecalculation.blockedReason(
       packageQuantity: double.tryParse(_packageQuantity.text.trim()),
       packageUnit: _packageUnit,
+      packageBaseQuantity: double.tryParse(_packageBaseQuantity.text.trim()),
+      packageBaseUnit: _packageBaseUnit,
       basisQuantity: double.tryParse(_baseQuantity.text.trim()),
       basisUnit: _baseUnit,
       nutrition: _editableNutrition(),
@@ -1508,6 +1494,8 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
     final preview = FoodNutritionRecalculation.preview(
       packageQuantity: double.tryParse(_packageQuantity.text.trim()),
       packageUnit: _packageUnit,
+      packageBaseQuantity: double.tryParse(_packageBaseQuantity.text.trim()),
+      packageBaseUnit: _packageBaseUnit,
       basisQuantity: double.tryParse(_baseQuantity.text.trim()),
       basisUnit: _baseUnit,
       nutrition: _editableNutrition(),
@@ -1520,7 +1508,7 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'FROM  ${_number(preview.packageQuantity)}${_unit(preview.packageUnit)}',
+              'FROM  ${_number(preview.packageBaseQuantity)}${_unit(preview.packageBaseUnit)} edible/package',
             ),
             Text(
               'TO  ${_number(preview.basisQuantity)}${_unit(preview.basisUnit)}',
@@ -1598,6 +1586,7 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
       _brand,
       _barcode,
       _packageQuantity,
+      _packageBaseQuantity,
       _baseQuantity,
       _calories,
       _protein,
@@ -1633,6 +1622,20 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
       _showSaveFailure('ENTER VALID FOOD AND QUANTITY VALUES');
       return;
     }
+    final packageBaseText = _packageBaseQuantity.text.trim();
+    final packageBaseValue = packageBaseText.isEmpty
+        ? null
+        : double.tryParse(packageBaseText);
+    if ((packageBaseText.isNotEmpty &&
+            (packageBaseValue == null || packageBaseValue <= 0)) ||
+        (packageBaseValue != null && package == null)) {
+      _showSaveFailure('ENTER A VALID EDIBLE PACKAGE CONTENT AMOUNT.');
+      return;
+    }
+    if (packageBaseValue != null && _packageBaseUnit != _baseUnit) {
+      _showSaveFailure('PACKAGE EDIBLE CONTENT MUST USE THE BASE UNIT.');
+      return;
+    }
     final barcode = _barcode.text.trim().isEmpty ? null : _barcode.text.trim();
     if (barcode != null) {
       final duplicate = (await widget.repository.list()).where(
@@ -1665,7 +1668,7 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
     FocusScope.of(context).unfocus();
     final entry = FoodCatalogEntry(
       foodId: existing?.foodId ?? FoodMealIdGenerator().generate().substring(5),
-      recordVersion: FoodCatalogEntry.recordVersion2,
+      recordVersion: FoodCatalogEntry.recordVersion3,
       name: name,
       category: _category,
       brand: _nullable(_brand.text),
@@ -1686,6 +1689,12 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
       barcodeFormat: barcode == null ? null : _detectBarcodeFormat(barcode),
       packageQuantity: package,
       packageUnit: _packageUnit,
+      packageBaseQuantity: packageBaseValue == null
+          ? null
+          : FoodQuantityDefinition(
+              value: packageBaseValue,
+              unit: _packageBaseUnit,
+            ),
       visualKey: _visualKey,
       createdAt: existing?.createdAt ?? timestamp,
       updatedAt: timestamp,
@@ -1895,6 +1904,25 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
                             onChanged: _baseUnitChanged,
                           ),
                         ),
+                        AppSpacing.gapSM,
+                        _quantityRow(
+                          controller: _packageBaseQuantity,
+                          label: 'PACKAGE EDIBLE CONTENT',
+                          value: _packageBaseQuantity.text.isEmpty
+                              ? FoodQuantityUnit.gram
+                              : _packageBaseUnit,
+                          physicalOnly: _baseUnit != FoodQuantityUnit.pack,
+                          fieldId: 'package-edible',
+                          onTextChanged: _packageBaseQuantityChanged,
+                          onChanged: (unit) {
+                            if (unit == null) return;
+                            setState(() => _packageBaseUnit = unit);
+                          },
+                        ),
+                        Text(
+                          'OPTIONAL · edible amount in one package; does not infer from gross weight',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
                         FoodFormMetrics.gap,
                         _nutritionEditorPanel(),
                         FoodFormMetrics.gap,
@@ -1992,40 +2020,41 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
     required ValueChanged<FoodQuantityUnit?> onChanged,
     ValueChanged<String>? onTextChanged,
     bool allowNull = false,
-  }) => FoodQuantityUnitField<FoodQuantityUnit?>(
-    key: ValueKey(
-      allowNull
-          ? 'food-catalog-package-compound'
-          : 'food-catalog-base-compound',
-    ),
-    controller: controller,
-    group: allowNull ? 'package' : 'base',
-    label: label,
-    quantityKey: ValueKey(
-      allowNull
-          ? 'food-catalog-package-quantity'
-          : 'food-catalog-base-quantity',
-    ),
-    unitKey: ValueKey(
-      'food-catalog-${allowNull ? 'package' : 'base'}-unit-${value?.name ?? 'none'}',
-    ),
-    value: value,
-    valueLabel: value == null ? 'NOT SET' : _unit(value).trim(),
-    fitLabels: foodQuantityUnitDisplayLabels,
-    items: [if (allowNull) null, ...FoodQuantityUnit.values]
-        .map(
-          (unit) => DropdownMenuItem<FoodQuantityUnit?>(
-            value: unit,
-            child: Text(
-              unit == null ? 'NOT SET' : _unit(unit).trim(),
-              style: const TextStyle(fontSize: 14),
-            ),
-          ),
-        )
-        .toList(growable: false),
-    onUnitChanged: onChanged,
-    onQuantityChanged: onTextChanged ?? (_) {},
-  );
+    bool physicalOnly = false,
+    String? fieldId,
+  }) {
+    final id = fieldId ?? (allowNull ? 'package' : 'base');
+    return FoodQuantityUnitField<FoodQuantityUnit?>(
+      key: ValueKey('food-catalog-$id-compound'),
+      controller: controller,
+      group: id,
+      label: label,
+      quantityKey: ValueKey('food-catalog-$id-quantity'),
+      unitKey: ValueKey('food-catalog-$id-unit-${value?.name ?? 'none'}'),
+      value: value,
+      valueLabel: value == null ? 'NOT SET' : _unit(value).trim(),
+      fitLabels: foodQuantityUnitDisplayLabels,
+      items:
+          [
+                if (allowNull) null,
+                ...FoodQuantityUnit.values.where(
+                  (unit) => !physicalOnly || unit != FoodQuantityUnit.pack,
+                ),
+              ]
+              .map(
+                (unit) => DropdownMenuItem<FoodQuantityUnit?>(
+                  value: unit,
+                  child: Text(
+                    unit == null ? 'NOT SET' : _unit(unit).trim(),
+                    style: const TextStyle(fontSize: 14),
+                  ),
+                ),
+              )
+              .toList(growable: false),
+      onUnitChanged: onChanged,
+      onQuantityChanged: onTextChanged ?? (_) {},
+    );
+  }
 
   Widget _nutritionEditorPanel() {
     return Builder(
@@ -2617,13 +2646,18 @@ class FoodCatalogDetailPage extends StatelessWidget {
                         foodCatalogCategoryLabel(entry.category),
                       ),
                       _detail(
-                        'NUTRITION BASIS',
-                        '${_basis(entry.baseQuantity)} PER BASIS',
+                        'BASE · NUTRITION BASIS',
+                        _basis(entry.baseQuantity),
                       ),
                       if (entry.packageQuantity != null)
                         _detail(
-                          'PACKAGE SIZE',
+                          'PACKAGE',
                           '${_format(entry.packageQuantity!)}${_unit(entry.packageUnit!)}',
+                        ),
+                      if (entry.packageBaseQuantity != null)
+                        _detail(
+                          'PACKAGE EDIBLE CONTENT',
+                          '${_basis(entry.packageBaseQuantity!)} PER PACKAGE',
                         ),
                       if (entry.barcodeValue != null)
                         _detail(
