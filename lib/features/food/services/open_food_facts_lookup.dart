@@ -4,8 +4,15 @@ import '../models/food_catalog_models.dart';
 import '../models/food_quantity_models.dart';
 import '../models/nutrition_models.dart';
 import 'open_food_facts_client.dart';
+import 'open_food_facts_exceptions.dart';
 
-enum OpenFoodFactsLookupState { found, notFound, insufficientNutrition, failed }
+enum OpenFoodFactsLookupState {
+  found,
+  notFound,
+  insufficientNutrition,
+  invalidResponse,
+  failed,
+}
 
 FoodCatalogEntry? findExactOpenFoodFactsCatalogMatch(
   Iterable<FoodCatalogEntry> entries,
@@ -140,26 +147,28 @@ class OpenFoodFactsLookup {
     try {
       final body = await _client.getProduct(code);
       final root = _map(jsonDecode(body));
-      if (root == null) throw const FormatException('Invalid response.');
-      final product = _map(root['product']);
-      if (product == null || root['status'] != 1) {
+      if (root == null) {
+        return _invalidResponse();
+      }
+      final status = _string(root['status']);
+      final resultId = _string(_map(root['result'])?['id']);
+      if ((status == 'success' || status == 'failure') &&
+          resultId == 'product_not_found') {
         return const OpenFoodFactsLookupResult(
           OpenFoodFactsLookupState.notFound,
           message: 'Open Food Factsに商品が登録されていません。',
         );
       }
-      if (_string(product['code']) != code) {
-        return const OpenFoodFactsLookupResult(
-          OpenFoodFactsLookupState.notFound,
-          message: 'JANコードが一致する商品は見つかりませんでした。',
-        );
+      if (status != 'success' || resultId != 'product_found') {
+        return _invalidResponse();
+      }
+      final product = _map(root['product']);
+      if (product == null || _string(product['code']) != code) {
+        return _invalidResponse();
       }
       final candidate = OpenFoodFactsCandidate.fromProduct(product);
       if (candidate == null) {
-        return const OpenFoodFactsLookupResult(
-          OpenFoodFactsLookupState.failed,
-          message: '商品情報の形式を確認できませんでした。',
-        );
+        return _invalidResponse();
       }
       if (candidate.basis == null ||
           candidate.nutrition.calories == null ||
@@ -176,6 +185,11 @@ class OpenFoodFactsLookup {
         OpenFoodFactsLookupState.found,
         candidate: candidate,
       );
+    } on OpenFoodFactsProductNotFoundException {
+      return const OpenFoodFactsLookupResult(
+        OpenFoodFactsLookupState.notFound,
+        message: 'Open Food Factsに商品が登録されていません。',
+      );
     } catch (_) {
       return const OpenFoodFactsLookupResult(
         OpenFoodFactsLookupState.failed,
@@ -184,6 +198,11 @@ class OpenFoodFactsLookup {
     }
   }
 }
+
+OpenFoodFactsLookupResult _invalidResponse() => const OpenFoodFactsLookupResult(
+  OpenFoodFactsLookupState.invalidResponse,
+  message: 'Open Food Factsから不正な商品応答が返されました。手入力できます。',
+);
 
 NutritionSnapshot _readNutrition(Map<String, Object?> values, String suffix) =>
     NutritionSnapshot(

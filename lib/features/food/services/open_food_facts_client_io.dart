@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'open_food_facts_exceptions.dart';
+
 abstract interface class OpenFoodFactsHttpClient {
   Future<String> getProduct(String code);
 }
@@ -24,6 +26,9 @@ class PlatformOpenFoodFactsHttpClient implements OpenFoodFactsHttpClient {
       final body = await utf8
           .decodeStream(response)
           .timeout(const Duration(seconds: 20));
+      if (response.statusCode == HttpStatus.notFound) {
+        throw const OpenFoodFactsProductNotFoundException();
+      }
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw HttpException('HTTP ${response.statusCode}');
       }

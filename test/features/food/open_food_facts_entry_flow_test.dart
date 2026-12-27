@@ -194,5 +194,5 @@ class _Client implements OpenFoodFactsHttpClient {
 }
 
 String _response() => '''
-{"status":1,"product":{"code":"4902888711114","product_name":"ENERGY inゼリー エネルギーマスカット味","brands":"Morinaga","quantity":"180 g","serving_size":"180 g","nutrition_data_per":"100g","nutriments":{"energy-kcal_100g":100,"proteins_100g":0,"fat_100g":0,"carbohydrates_100g":25,"energy-kcal_serving":180,"proteins_serving":0,"fat_serving":0,"carbohydrates_serving":45}}}
+{"status":"success","result":{"id":"product_found"},"product":{"code":"4902888711114","product_name":"ENERGY inゼリー エネルギーマスカット味","brands":"Morinaga","quantity":"180 g","serving_size":"180 g","nutrition_data_per":"100g","nutriments":{"energy-kcal_100g":100,"proteins_100g":0,"fat_100g":0,"carbohydrates_100g":25,"energy-kcal_serving":180,"proteins_serving":0,"fat_serving":0,"carbohydrates_serving":45}}}
 ''';

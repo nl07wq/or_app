@@ -1,5 +1,7 @@
 import 'dart:js_interop';
 
+import 'open_food_facts_exceptions.dart';
+
 abstract interface class OpenFoodFactsHttpClient {
   Future<String> getProduct(String code);
 }
@@ -16,6 +18,9 @@ class PlatformOpenFoodFactsHttpClient implements OpenFoodFactsHttpClient {
     final response = await _fetch(
       uri.toString().toJS,
     ).toDart.timeout(const Duration(seconds: 15));
+    if (response.status.toDartInt == 404) {
+      throw const OpenFoodFactsProductNotFoundException();
+    }
     if (!response.ok.toDart) {
       throw StateError('HTTP ${response.status.toDartInt}');
     }
