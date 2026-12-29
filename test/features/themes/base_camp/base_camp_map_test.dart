@@ -10,9 +10,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:or_app/core/services/device_settings_controller.dart';
 import 'package:or_app/core/services/system_diagnostics.dart';
 import 'package:or_app/features/themes/base_camp/base_camp_facility_assets.dart';
+import 'package:or_app/features/themes/base_camp/base_camp_lighting_configuration.dart';
 import 'package:or_app/features/themes/base_camp/base_camp_map_configuration.dart';
 import 'package:or_app/features/themes/base_camp/base_camp_map_editor_page.dart';
 import 'package:or_app/features/themes/base_camp/widgets/base_camp_map.dart';
+import 'package:or_app/features/themes/base_camp/widgets/base_camp_lighting_layer.dart';
 import 'package:or_app/features/themes/base_camp/widgets/base_camp_water_surface_v3b.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -1761,34 +1763,37 @@ void main() {
     }
   });
 
-  test('approved v2 object defaults retain the frozen placements', () {
-    final objects = BaseCampMapConfiguration.defaults().objects;
-    expect(
-      objects['status']!.position,
-      const Offset(293.9966913479477, 397.1475629664179),
-    );
-    expect(objects['status']!.animationRate, .5);
-    expect(
-      objects['food']!.position,
-      const Offset(673.9635319496268, 280.3980099502487),
-    );
-    expect(objects['food']!.assetId, 'command-center');
-    expect(
-      objects['command-center']!.position,
-      const Offset(938.2420903296019, 640.1990049751244),
-    );
-    expect(objects['command-center']!.assetId, 'food');
-    expect(
-      objects['flag']!.position,
-      const Offset(1195.0912430037313, 563.7810945273632),
-    );
-  });
+  test(
+    'approved object defaults retain facility slots and frozen placements',
+    () {
+      final objects = BaseCampMapConfiguration.defaults().objects;
+      expect(
+        objects['status']!.position,
+        const Offset(293.9966913479477, 397.1475629664179),
+      );
+      expect(objects['status']!.animationRate, .5);
+      expect(
+        objects['food']!.position,
+        const Offset(673.9635319496268, 280.3980099502487),
+      );
+      expect(objects['food']!.assetId, 'command-center');
+      expect(
+        objects['command-center']!.position,
+        const Offset(938.2420903296019, 640.1990049751244),
+      );
+      expect(objects['command-center']!.assetId, 'food');
+      expect(
+        objects['flag']!.position,
+        const Offset(1195.0912430037313, 563.7810945273632),
+      );
+    },
+  );
 
-  test('building selection follows visible artwork and its matching plate', () {
+  test('building selection follows facility slot, not legacy image ID', () {
     final configuration = BaseCampMapConfiguration.defaults();
     for (final (slot, facility) in [
-      ('food', 'command-center'),
-      ('command-center', 'food'),
+      ('food', 'food'),
+      ('command-center', 'command-center'),
       ('status', 'status'),
       ('training', 'training'),
       ('activity', 'activity'),
@@ -1800,7 +1805,75 @@ void main() {
         slot,
       );
     }
+    final restored = BaseCampMapConfiguration.tryParse(configuration.toJson())!;
+    expect(
+      restored.objects['food']!.position,
+      configuration.objects['food']!.position,
+    );
+    expect(
+      restored.objects['command-center']!.position,
+      configuration.objects['command-center']!.position,
+    );
+    for (final facility in baseCampFacilities) {
+      final slot = baseCampFacilityObjectIdForSelection(facility.id, restored);
+      expect(slot, facility.id);
+      expect(
+        baseCampFacilityForObject(restored.objects[slot]!).id,
+        facility.id,
+      );
+    }
   });
+
+  testWidgets(
+    'selected facility artwork is painted above its day lighting mask',
+    (tester) async {
+      final configuration = BaseCampMapConfiguration.defaults();
+      final geometry = BaseCampMapGeometry.contain(baseCampMapArtworkSize);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BaseCampObjectLayer(
+              configuration: configuration,
+              geometry: geometry,
+              highlightedObjectId: 'food',
+              highlightOpacity: 1,
+              lighting: BaseCampLightingConfiguration.defaults,
+              lightingPreview: BaseCampLightingPreview.day,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      List<Widget> objectLayers(String id) {
+        final positioned = tester.widget<Positioned>(
+          find.byKey(ValueKey('base-camp-object-$id')),
+        );
+        final rotated = positioned.child as Transform;
+        return (rotated.child as Stack).children;
+      }
+
+      final selectedLayers = objectLayers('food');
+      final selectedLighting = selectedLayers.indexWhere(
+        (child) => child is BaseCampLightingLayer,
+      );
+      final selectedArtwork = selectedLayers.indexWhere(
+        (child) => child is BaseCampMapObjectImage,
+      );
+      expect(selectedLighting, greaterThanOrEqualTo(0));
+      expect(selectedArtwork, greaterThan(selectedLighting));
+
+      final unselectedLayers = objectLayers('command-center');
+      final unselectedLighting = unselectedLayers.indexWhere(
+        (child) => child is BaseCampLightingLayer,
+      );
+      final unselectedArtwork = unselectedLayers.indexWhere(
+        (child) => child is BaseCampMapObjectImage,
+      );
+      expect(unselectedArtwork, greaterThanOrEqualTo(0));
+      expect(unselectedLighting, greaterThan(unselectedArtwork));
+    },
+  );
 
   test(
     'v2 facility identity migration is idempotent and preserves art slots',
@@ -1832,6 +1905,11 @@ void main() {
       final migrated = BaseCampMapConfiguration.tryParse(v2)!;
       expect(migrated.objects['food']!.assetId, 'command-center');
       expect(migrated.objects['command-center']!.assetId, 'food');
+      expect(baseCampFacilityForObject(migrated.objects['food']!).id, 'food');
+      expect(
+        baseCampFacilityForObject(migrated.objects['command-center']!).id,
+        'command-center',
+      );
       expect(migrated.objects['status']!.assetId, 'status');
       expect(
         BaseCampMapConfiguration.tryParse(migrated.toJson())!.toJson(),

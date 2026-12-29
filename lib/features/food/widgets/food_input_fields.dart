@@ -39,6 +39,7 @@ class FoodInputFields extends StatelessWidget {
   final bool recipeSelected;
 
   final ValueChanged<String> onChanged;
+  final ValueChanged<String>? onAmountChanged;
   final ValueChanged<String> onBaseAmountChanged;
   final ValueChanged<FoodQuantityUnit> onBaseUnitChanged;
   final ValueChanged<FoodCatalogCategory> onCategoryChanged;
@@ -83,6 +84,7 @@ class FoodInputFields extends StatelessWidget {
     required this.baseUnit,
     this.recipeSelected = false,
     required this.onChanged,
+    this.onAmountChanged,
     required this.onBaseAmountChanged,
     required this.onBaseUnitChanged,
     required this.onCategoryChanged,
@@ -406,7 +408,7 @@ class FoodInputFields extends StatelessWidget {
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
-              onChanged: onChanged,
+              onChanged: onAmountChanged ?? onChanged,
             );
             final stepper = FoodNumericStepper(
               key: const ValueKey('food-amount-stepper-column'),
@@ -613,7 +615,7 @@ class FoodInputFields extends StatelessWidget {
       text: value,
       selection: TextSelection.collapsed(offset: value.length),
     );
-    onChanged(value);
+    (onAmountChanged ?? onChanged)(value);
   }
 }
 

@@ -418,7 +418,7 @@ void main() {
       expect(saveCount, 0);
     });
 
-    testWidgets('package quantity never overwrites nutrition BASE', (
+    testWidgets('package unit syncs only the untouched nutrition basis', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -440,7 +440,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('g').last);
       await tester.pump();
-      expect(_controllerText(tester, 'NUTRITION BASIS'), '100');
+      expect(_controllerText(tester, 'NUTRITION BASIS'), '500');
 
       await tester.enterText(_field('NUTRITION BASIS'), '100');
       await tester.enterText(_field('PACKAGE QUANTITY'), '600');
@@ -514,7 +514,10 @@ void main() {
       );
 
       expect(_controllerText(tester, 'NUTRITION BASIS'), '100');
-      expect(tester.widget<TextField>(_field('AMOUNT')).controller!.text, '1');
+      expect(
+        tester.widget<TextField>(_field('AMOUNT')).controller!.text,
+        '100',
+      );
       expect(_controllerText(tester, 'QUANTITY'), '1');
 
       await tester.enterText(_field('Food Name'), 'Chicken Breast');
@@ -549,7 +552,7 @@ void main() {
     });
 
     testWidgets(
-      'base amount changes rescale nutrition without changing quantity',
+      'basis changes follow untouched amount without recalculating nutrition',
       (tester) async {
         await tester.pumpWidget(
           MaterialApp(
@@ -569,15 +572,12 @@ void main() {
 
         await tester.enterText(_field('NUTRITION BASIS'), '10');
         await tester.pump();
-        expect(_controllerText(tester, 'Calories'), '26');
-        expect(_controllerText(tester, 'Protein'), '1.4');
-        expect(_controllerText(tester, 'Fat'), '1.1');
-        expect(_controllerText(tester, 'Carbohydrate'), '2.7');
-        expect(_controllerText(tester, 'AMOUNT'), '1');
-        expect(find.text('10gあたりの栄養成分'), findsOneWidget);
-        expect(find.text('1 AMOUNT = 10g'), findsOneWidget);
-        expect(find.text('実使用量: 10g'), findsOneWidget);
-        expect(find.textContaining('26kcal'), findsOneWidget);
+        expect(_controllerText(tester, 'Calories'), '258');
+        expect(_controllerText(tester, 'Protein'), '14');
+        expect(_controllerText(tester, 'Fat'), '11');
+        expect(_controllerText(tester, 'Carbohydrate'), '27');
+        expect(_controllerText(tester, 'AMOUNT'), '10');
+        expect(find.text('NUTRITION DATA · 10g'), findsOneWidget);
 
         await tester.enterText(_field('NUTRITION BASIS'), '100');
         await tester.pump();
@@ -589,13 +589,12 @@ void main() {
           double.parse(_controllerText(tester, 'Protein')),
           closeTo(14, 1e-9),
         );
-        expect(_controllerText(tester, 'AMOUNT'), '1');
-        expect(find.textContaining('258kcal'), findsOneWidget);
+        expect(_controllerText(tester, 'AMOUNT'), '100');
 
         await tester.enterText(_field('NUTRITION BASIS'), '1');
         await tester.pump();
-        expect(_controllerText(tester, 'Calories'), '3');
-        expect(_controllerText(tester, 'Protein'), '0.1');
+        expect(_controllerText(tester, 'Calories'), '258');
+        expect(_controllerText(tester, 'Protein'), '14');
         expect(_controllerText(tester, 'AMOUNT'), '1');
 
         await tester.enterText(_field('NUTRITION BASIS'), '100');
@@ -613,7 +612,7 @@ void main() {
           double.parse(_controllerText(tester, 'Carbohydrate')),
           closeTo(27, 1e-9),
         );
-        expect(_controllerText(tester, 'AMOUNT'), '1');
+        expect(_controllerText(tester, 'AMOUNT'), '100');
       },
     );
 
@@ -709,7 +708,7 @@ void main() {
       await tester.tap(find.text('mL').last);
       await tester.pump();
       expect(_controllerText(tester, 'NUTRITION BASIS'), '100');
-      expect(_controllerText(tester, 'AMOUNT'), '1');
+      expect(_controllerText(tester, 'AMOUNT'), '100');
       await tester.enterText(_field('Calories'), '0');
       await tester.enterText(_field('Protein'), '0');
       await tester.enterText(_field('Fat'), '0');
@@ -882,10 +881,10 @@ void main() {
       expect(find.text('serving'), findsOneWidget);
       await tester.tap(find.text('piece'));
       await tester.pump();
-      expect(find.text('100pieceあたりの栄養成分'), findsOneWidget);
+      expect(find.text('NUTRITION DATA · 100piece'), findsOneWidget);
     });
 
-    testWidgets('discrete package unit suggests a one-unit basis', (
+    testWidgets('discrete package unit synchronizes an untouched basis unit', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -898,8 +897,8 @@ void main() {
         ),
       );
 
-      final packageDropdown = find.byType(
-        DropdownButtonFormField<FoodQuantityUnit?>,
+      final packageDropdown = find.byKey(
+        const ValueKey('food-entry-package-unit-none'),
       );
       await tester.ensureVisible(packageDropdown);
       await tester.tap(packageDropdown);
@@ -907,12 +906,195 @@ void main() {
       await tester.tap(find.text('pack').last);
       await tester.pump();
 
-      expect(_controllerText(tester, 'NUTRITION BASIS'), '1');
+      expect(_controllerText(tester, 'NUTRITION BASIS'), '100');
       expect(
         find.byKey(const ValueKey('food-entry-base-unit-pack')),
         findsOneWidget,
       );
-      expect(find.text('1packあたりの栄養成分'), findsOneWidget);
+      expect(find.text('NUTRITION DATA · 100pack'), findsOneWidget);
+    });
+
+    testWidgets('amount follows the basis until the user edits it', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: FoodInputForm(onSave: (_) async => true),
+            ),
+          ),
+        ),
+      );
+
+      await tester.enterText(_field('NUTRITION BASIS'), '105');
+      await tester.pump();
+      expect(_controllerText(tester, 'AMOUNT'), '105');
+
+      await tester.enterText(_field('PACKAGE QUANTITY'), '500');
+      final packageUnitDropdown = find.byKey(
+        const ValueKey('food-entry-package-unit-none'),
+      );
+      await tester.ensureVisible(packageUnitDropdown);
+      await tester.tap(packageUnitDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('g').last);
+      await tester.pump();
+
+      final baseUsageDropdown = find.byKey(
+        const ValueKey('food-entry-usage-unit-gram'),
+      );
+      await tester.ensureVisible(baseUsageDropdown);
+      await tester.tap(baseUsageDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('PACKAGE').last);
+      await tester.pump();
+      expect(_controllerText(tester, 'AMOUNT'), '1');
+
+      final packageUsageDropdown = find.byKey(
+        const ValueKey('food-entry-usage-unit-package'),
+      );
+      await tester.tap(packageUsageDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('BASE · g').last);
+      await tester.pump();
+      expect(_controllerText(tester, 'AMOUNT'), '105');
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('food-amount-increment')),
+      );
+      await tester.tap(find.byKey(const ValueKey('food-amount-increment')));
+      await tester.pump();
+      expect(_controllerText(tester, 'AMOUNT'), '106');
+      await tester.enterText(_field('NUTRITION BASIS'), '120');
+      await tester.pump();
+      expect(_controllerText(tester, 'AMOUNT'), '106');
+    });
+
+    testWidgets('package unit syncs only an untouched basis unit', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: FoodInputForm(onSave: (_) async => true),
+            ),
+          ),
+        ),
+      );
+
+      final packageDropdown = find.byKey(
+        const ValueKey('food-entry-package-unit-none'),
+      );
+      await tester.ensureVisible(packageDropdown);
+      await tester.tap(packageDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('serving').last);
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('food-entry-base-unit-serving')),
+        findsOneWidget,
+      );
+
+      final baseDropdown = find.byKey(
+        const ValueKey('food-entry-base-unit-serving'),
+      );
+      await tester.ensureVisible(baseDropdown);
+      await tester.tap(baseDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('g').last);
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('food-entry-base-unit-gram')),
+        findsOneWidget,
+      );
+
+      final selectedPackageUnit = find.byKey(
+        const ValueKey('food-entry-package-unit-serving'),
+      );
+      await tester.ensureVisible(selectedPackageUnit);
+      await tester.tap(selectedPackageUnit);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('serving').last);
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('food-entry-base-unit-gram')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('package quantity synchronizes the untouched basis amount', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: FoodInputForm(onSave: (_) async => true),
+            ),
+          ),
+        ),
+      );
+
+      await tester.enterText(_field('PACKAGE QUANTITY'), '180');
+      final packageDropdown = find.byKey(
+        const ValueKey('food-entry-package-unit-none'),
+      );
+      await tester.ensureVisible(packageDropdown);
+      await tester.tap(packageDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('g').last);
+      await tester.pump();
+
+      expect(_controllerText(tester, 'NUTRITION BASIS'), '180');
+      expect(_controllerText(tester, 'AMOUNT'), '180');
+      expect(
+        find.byKey(const ValueKey('food-entry-base-unit-gram')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('explicit basis edit blocks package unit and amount sync', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: FoodInputForm(onSave: (_) async => true),
+            ),
+          ),
+        ),
+      );
+
+      await tester.enterText(_field('PACKAGE QUANTITY'), '180');
+      final packageDropdown = find.byKey(
+        const ValueKey('food-entry-package-unit-none'),
+      );
+      await tester.ensureVisible(packageDropdown);
+      await tester.tap(packageDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('g').last);
+      await tester.pump();
+      await tester.enterText(_field('NUTRITION BASIS'), '75');
+      await tester.pump();
+
+      final selectedPackageUnit = find.byKey(
+        const ValueKey('food-entry-package-unit-gram'),
+      );
+      await tester.ensureVisible(selectedPackageUnit);
+      await tester.tap(selectedPackageUnit);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('serving').last);
+      await tester.pump();
+
+      expect(_controllerText(tester, 'NUTRITION BASIS'), '75');
+      expect(_controllerText(tester, 'AMOUNT'), '75');
+      expect(
+        find.byKey(const ValueKey('food-entry-base-unit-gram')),
+        findsOneWidget,
+      );
     });
 
     testWidgets(
@@ -1011,6 +1193,8 @@ void main() {
       );
       expect(increment.left, greaterThan(amountField.right));
       expect(increment.center.dy, lessThan(amountField.center.dy));
+      await tester.enterText(_field('AMOUNT'), '1');
+      await tester.pump();
       await tester.tap(find.byKey(const ValueKey('food-amount-increment')));
       await tester.pump();
       expect(_controllerText(tester, 'AMOUNT'), '2');
@@ -1195,6 +1379,136 @@ void main() {
     });
 
     tearDown(AppRepositoryRegistry.resetForTesting);
+
+    testWidgets(
+      'manual basis amount survives catalog registration and meal add',
+      (tester) async {
+        await tester.pumpWidget(const MaterialApp(home: FoodEntryPage()));
+        await tester.pumpAndSettle();
+
+        await tester.enterText(_field('Food Name'), 'Manual 105g Food');
+        await tester.enterText(_field('NUTRITION BASIS'), '105');
+        await tester.enterText(_field('Calories'), '473');
+        await tester.enterText(_field('Protein'), '12.2');
+        await tester.enterText(_field('Fat'), '18.8');
+        await tester.enterText(_field('Carbohydrate'), '63.8');
+        await tester.pump();
+        expect(_controllerText(tester, 'AMOUNT'), '105');
+
+        final saveToCatalog = find.byKey(
+          const ValueKey('food-save-to-catalog'),
+        );
+        await tester.ensureVisible(saveToCatalog);
+        await tester.tap(saveToCatalog);
+        await tester.pumpAndSettle();
+        expect(find.byType(FoodCatalogEditorPage), findsOneWidget);
+        await tester.ensureVisible(find.text('SAVE'));
+        await tester.tap(find.text('SAVE'));
+        await tester.pumpAndSettle();
+
+        expect(_controllerText(tester, 'AMOUNT'), '105');
+        await tester.ensureVisible(find.text('ADD FOOD'));
+        await tester.tap(find.text('ADD FOOD'));
+        await tester.pump();
+        await tester.ensureVisible(find.text('SAVE MEAL'));
+        await tester.tap(find.text('SAVE MEAL'));
+        await tester.pumpAndSettle();
+        final savedMeals = await AppRepositoryRegistry.container.dailyMealsV2
+            .findAll();
+        expect(savedMeals, hasLength(1));
+        final savedItem = savedMeals.single.items.single;
+        expect(savedItem.usageSetAmount, 105);
+        expect(savedItem.usageSetQuantity, 1);
+        expect(savedItem.nutritionConsumed.calories, 473);
+      },
+    );
+
+    testWidgets('explicit one gram amount survives catalog return and save', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const MaterialApp(home: FoodEntryPage()));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(_field('Food Name'), 'Manual One Gram Food');
+      await tester.enterText(_field('NUTRITION BASIS'), '105');
+      await tester.enterText(_field('Calories'), '473');
+      await tester.enterText(_field('Protein'), '12.2');
+      await tester.enterText(_field('Fat'), '18.8');
+      await tester.enterText(_field('Carbohydrate'), '63.8');
+      await tester.enterText(_field('AMOUNT'), '1');
+      await tester.pump();
+
+      final saveToCatalog = find.byKey(const ValueKey('food-save-to-catalog'));
+      await tester.ensureVisible(saveToCatalog);
+      await tester.tap(saveToCatalog);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('SAVE'));
+      await tester.tap(find.text('SAVE'));
+      await tester.pumpAndSettle();
+
+      expect(_controllerText(tester, 'AMOUNT'), '1');
+      await tester.tap(find.text('ADD FOOD'));
+      await tester.pump();
+      await tester.ensureVisible(find.text('SAVE MEAL'));
+      await tester.tap(find.text('SAVE MEAL'));
+      await tester.pumpAndSettle();
+
+      final savedMeals = await AppRepositoryRegistry.container.dailyMealsV2
+          .findAll();
+      final savedItem = savedMeals.single.items.single;
+      expect(savedItem.usageSetAmount, 1);
+      expect(savedItem.nutritionConsumed.calories, closeTo(473 / 105, 1e-9));
+    });
+
+    testWidgets('untouched amount follows basis edited in catalog round trip', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const MaterialApp(home: FoodEntryPage()));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(_field('Food Name'), 'Catalog Basis Food');
+      await tester.enterText(_field('NUTRITION BASIS'), '100');
+      await tester.enterText(_field('Calories'), '360');
+      await tester.enterText(_field('Protein'), '10');
+      await tester.enterText(_field('Fat'), '12');
+      await tester.enterText(_field('Carbohydrate'), '48');
+      await tester.pump();
+      expect(_controllerText(tester, 'AMOUNT'), '100');
+
+      final saveToCatalog = find.byKey(const ValueKey('food-save-to-catalog'));
+      await tester.ensureVisible(saveToCatalog);
+      await tester.tap(saveToCatalog);
+      await tester.pumpAndSettle();
+      final catalogBasis = find.byKey(
+        const ValueKey('food-catalog-base-quantity'),
+      );
+      await tester.ensureVisible(catalogBasis);
+      await tester.enterText(catalogBasis, '180');
+      await tester.pump();
+      await tester.ensureVisible(find.text('SAVE'));
+      await tester.tap(find.text('SAVE'));
+      await tester.pumpAndSettle();
+
+      expect(_controllerText(tester, 'NUTRITION BASIS'), '180');
+      expect(_controllerText(tester, 'AMOUNT'), '180');
+      expect(_controllerText(tester, 'QUANTITY'), '1');
+
+      await tester.enterText(_field('PACKAGE QUANTITY'), '1');
+      final packageUnitDropdown = find.byKey(
+        const ValueKey('food-entry-package-unit-none'),
+      );
+      await tester.ensureVisible(packageUnitDropdown);
+      await tester.tap(packageUnitDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('serving').last);
+      await tester.pump();
+      expect(_controllerText(tester, 'NUTRITION BASIS'), '180');
+      expect(_controllerText(tester, 'AMOUNT'), '180');
+      expect(
+        find.byKey(const ValueKey('food-entry-base-unit-gram')),
+        findsOneWidget,
+      );
+    });
 
     testWidgets('Operation Date gate hides FOOD form until resolved', (
       tester,

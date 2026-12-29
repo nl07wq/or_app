@@ -539,15 +539,11 @@ bool baseCampFacilityOutlineContains(
   Offset normalizedPosition,
 ) => (Path()..addPolygon(normalizedOutline, true)).contains(normalizedPosition);
 
-/// The two legacy slots contain each other's artwork. Resolve their visible
-/// building identity from the asset, while keeping placement and plates intact.
-BaseCampFacility baseCampFacilityForObject(BaseCampMapObject object) {
-  final swapped =
-      (object.id == 'food' && object.assetId == 'command-center') ||
-      (object.id == 'command-center' && object.assetId == 'food');
-  final id = swapped ? object.assetId : object.id;
-  return baseCampFacilities.firstWhere((facility) => facility.id == id);
-}
+/// Facility identity belongs to the calibrated object slot. Image asset IDs
+/// are retained separately because historical map configurations can pair a
+/// slot with an asset whose filename uses the other facility's legacy name.
+BaseCampFacility baseCampFacilityForObject(BaseCampMapObject object) =>
+    baseCampFacilities.firstWhere((facility) => facility.id == object.id);
 
 String? baseCampFacilityObjectIdForSelection(
   String facilityId,
@@ -2555,6 +2551,19 @@ class _BaseCampMapObjectPositioned extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final asset = baseCampObjectAssets[object.assetId];
+    final selected = highlightOpacity > 0;
+    final lightingLayer =
+        lighting != null &&
+            asset != null &&
+            baseCampLightingTargets.contains(object.assetId)
+        ? BaseCampLightingLayer(
+            source: AssetImage(asset),
+            configuration: lighting,
+            target: object.assetId,
+            preview: lightingPreview,
+            clock: lightingClock,
+          )
+        : null;
     final position = geometry.sourceToViewport(object.position);
     final width =
         baseCampObjectNominalSize.width * geometry.scale * object.scale;
@@ -2586,6 +2595,10 @@ class _BaseCampMapObjectPositioned extends StatelessWidget {
                   painter: _FacilityGroundLight(highlightOpacity),
                 ),
               ),
+            // Environmental lighting remains above ordinary buildings. Keep
+            // the selected object's cyan artwork glow above that mask so its
+            // state stays visible without changing the map's day/night clock.
+            if (selected && lightingLayer != null) lightingLayer,
             BaseCampMapObjectImage(
               assetId: object.assetId,
               bundledAsset: asset,
@@ -2595,16 +2608,7 @@ class _BaseCampMapObjectPositioned extends StatelessWidget {
               onFirstFrameResolved: onResolved,
               highlightOpacity: highlightOpacity,
             ),
-            if (lighting != null &&
-                asset != null &&
-                baseCampLightingTargets.contains(object.assetId))
-              BaseCampLightingLayer(
-                source: AssetImage(asset),
-                configuration: lighting,
-                target: object.assetId,
-                preview: lightingPreview,
-                clock: lightingClock,
-              ),
+            if (!selected && lightingLayer != null) lightingLayer,
           ],
         ),
       ),

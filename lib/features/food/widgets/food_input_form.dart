@@ -214,6 +214,8 @@ class _FoodInputFormState extends State<FoodInputForm> {
   FoodQuantityUnit? packageUnit;
   FoodQuantityUnit _currentUsageUnit = FoodQuantityUnit.gram;
   bool _currentUsageIsPackage = false;
+  bool _amountWasManuallyEdited = false;
+  bool _basisWasManuallyEdited = false;
 
   int? _mealItemEditingIndex;
   String? _mealItemEditError;
@@ -525,6 +527,8 @@ class _FoodInputFormState extends State<FoodInputForm> {
     packageUnit = null;
     _currentUsageUnit = baseUnit;
     _currentUsageIsPackage = false;
+    _amountWasManuallyEdited = false;
+    _basisWasManuallyEdited = false;
     _setDefaultMeasurementInputs();
     inputError = null;
     _currentCatalogSource = null;
@@ -533,11 +537,30 @@ class _FoodInputFormState extends State<FoodInputForm> {
 
   void _setDefaultMeasurementInputs() {
     baseAmountController.text = _formatAmount(_defaultBaseAmount);
-    amountController.text = _formatAmount(_defaultAmount);
+    amountController.text = _formatAmount(_defaultBaseAmount);
     quantityController.text = '1';
   }
 
+  void _onAmountChanged(String _) {
+    setState(() {
+      _amountWasManuallyEdited = true;
+      inputError = null;
+    });
+  }
+
+  void _syncUntouchedAmountToUsage() {
+    if (_amountWasManuallyEdited) return;
+    if (_currentUsageIsPackage) {
+      amountController.text = '1';
+      return;
+    }
+    final baseAmount = double.tryParse(baseAmountController.text.trim());
+    if (baseAmount == null || !baseAmount.isFinite || baseAmount <= 0) return;
+    amountController.text = _formatAmount(baseAmount);
+  }
+
   void _onBaseAmountChanged(String source) {
+    _basisWasManuallyEdited = true;
     _updateBaseAmount(source);
   }
 
@@ -550,6 +573,7 @@ class _FoodInputFormState extends State<FoodInputForm> {
           nextBaseAmount <= 0) {
         return;
       }
+      _syncUntouchedAmountToUsage();
     });
   }
 
@@ -631,6 +655,22 @@ class _FoodInputFormState extends State<FoodInputForm> {
   void _onPackageUnitChanged(FoodQuantityUnit? unit) {
     setState(() {
       packageUnit = unit;
+      if (unit != null && !_basisWasManuallyEdited) {
+        baseUnit = unit;
+        final packageAmount = double.tryParse(
+          packageQuantityController.text.trim(),
+        );
+        if (packageAmount != null &&
+            packageAmount.isFinite &&
+            packageAmount > 0) {
+          baseAmountController.text = _formatAmount(packageAmount);
+        }
+        if (_currentUsageIsPackage && _currentUsageUnit != unit) {
+          _currentUsageIsPackage = false;
+        }
+        _currentUsageUnit = unit;
+        _syncUntouchedAmountToUsage();
+      }
       if (unit == null) {
         _currentUsageUnit = baseUnit;
         _currentUsageIsPackage = false;
@@ -1238,9 +1278,7 @@ class _FoodInputFormState extends State<FoodInputForm> {
       category = FoodCatalogCategory.packagedFood;
       baseUnit = basis.unit;
       baseAmountController.text = _formatAmount(basis.value);
-      // The selected candidate describes one nutrition basis. Set the use
-      // amount to that same physical quantity so preview totals remain aligned.
-      amountController.text = _formatAmount(basis.value);
+      _syncUntouchedAmountToUsage();
       final package = parseOpenFoodFactsQuantityText(candidate.quantityText);
       packageQuantityController.text = package == null
           ? ''
@@ -1278,7 +1316,8 @@ class _FoodInputFormState extends State<FoodInputForm> {
       }
       if (draft.basisQuantity != null && draft.basisUnit != null) {
         baseAmountController.text = _formatAmount(draft.basisQuantity!);
-        baseUnit = draft.basisUnit!;
+        if (!_basisWasManuallyEdited) baseUnit = draft.basisUnit!;
+        _syncUntouchedAmountToUsage();
       }
       if (draft.calories != null) {
         _rawCalories = draft.calories;
@@ -1901,6 +1940,8 @@ class _FoodInputFormState extends State<FoodInputForm> {
     }
     final enteredAmount = double.parse(amountController.text.trim());
     final enteredQuantity = double.parse(quantityController.text.trim());
+    final enteredBasisAmount = double.parse(baseAmountController.text.trim());
+    final enteredBasisUnit = baseUnit;
     final selectedUsageUnit = _currentUsageUnit;
     final selectedUsePackage = _currentUsageIsPackage;
     ActionableFeedbackRegion.dismissDeferred();
@@ -1944,6 +1985,8 @@ class _FoodInputFormState extends State<FoodInputForm> {
         saved,
         enteredAmount: enteredAmount,
         enteredQuantity: enteredQuantity,
+        enteredBasisAmount: enteredBasisAmount,
+        enteredBasisUnit: enteredBasisUnit,
         selectedUsageUnit: selectedUsageUnit,
         selectedUsePackage: selectedUsePackage,
       );
@@ -1974,10 +2017,16 @@ class _FoodInputFormState extends State<FoodInputForm> {
     FoodCatalogEntry entry, {
     required double enteredAmount,
     required double enteredQuantity,
+    required double enteredBasisAmount,
+    required FoodQuantityUnit enteredBasisUnit,
     required FoodQuantityUnit selectedUsageUnit,
     required bool selectedUsePackage,
   }) {
     setState(() {
+      _basisWasManuallyEdited =
+          _basisWasManuallyEdited ||
+          entry.baseQuantity.value != enteredBasisAmount ||
+          entry.baseQuantity.unit != enteredBasisUnit;
       _currentCatalogSource = entry;
       _currentRecipeSource = null;
       foodNameController.text = entry.name;
@@ -1994,7 +2043,11 @@ class _FoodInputFormState extends State<FoodInputForm> {
           : entry.baseQuantity.unit;
       _currentUsageIsPackage =
           selectedUsePackage && _catalogPackageQuantityInBase(entry) != null;
-      amountController.text = _formatAmount(enteredAmount);
+      if (_amountWasManuallyEdited) {
+        amountController.text = _formatAmount(enteredAmount);
+      } else {
+        _syncUntouchedAmountToUsage();
+      }
       quantityController.text = _formatAmount(enteredQuantity);
       foodMemoController.text = entry.memo ?? '';
       category = entry.category;
@@ -3764,6 +3817,7 @@ class _FoodInputFormState extends State<FoodInputForm> {
                     onPackageUsageChanged: (usePackage) => setState(() {
                       _currentUsageIsPackage = usePackage;
                       if (!usePackage) _currentUsageUnit = baseUnit;
+                      _syncUntouchedAmountToUsage();
                       inputError = null;
                     }),
                     onCaloriesChanged: () => _rawCalories = null,
@@ -3794,13 +3848,16 @@ class _FoodInputFormState extends State<FoodInputForm> {
                         inputError = null;
                       });
                     },
+                    onAmountChanged: _onAmountChanged,
                     onBaseUnitChanged: (unit) {
                       setState(() {
+                        _basisWasManuallyEdited = true;
                         baseUnit = unit;
                         if (!_currentUsageIsPackage || packageUnit != unit) {
                           _currentUsageIsPackage = false;
                           _currentUsageUnit = unit;
                         }
+                        _syncUntouchedAmountToUsage();
                         inputError = null;
                       });
                     },
