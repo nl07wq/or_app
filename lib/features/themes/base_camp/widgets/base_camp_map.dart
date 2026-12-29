@@ -2621,8 +2621,9 @@ class _FacilityGroundLight extends CustomPainter {
   bool shouldRepaint(_FacilityGroundLight old) => old.opacity != opacity;
 }
 
-/// One input surface per facility combines its plate and building contour.
-/// Both portions resolve to the same slot identity and confirmation action.
+/// One input surface per facility combines its plate and visible artwork area.
+/// Stored editor contours may be stale or assigned to the historical opposite
+/// slot, so taps use the object's actual image transform instead.
 class _BaseCampFacilityTarget extends StatelessWidget {
   const _BaseCampFacilityTarget({
     required this.facility,
@@ -2650,21 +2651,33 @@ class _BaseCampFacilityTarget extends StatelessWidget {
       path.addRect(baseCampFacilityLabelRect(plate, geometry));
     }
     if (buildingEnabled && object?.visible == true) {
-      path.addPolygon(
-        baseCampFacilityOutlineForConfiguration(
-              baseCampFacilities.singleWhere((slot) => slot.id == object!.id),
-              configuration,
-            )
-            .map(
-              (point) => geometry.sourceToViewport(
-                Offset(
-                  point.dx * baseCampMapSourceSize.width,
-                  point.dy * baseCampMapSourceSize.height,
+      final building = Path()
+        ..addPolygon(
+          const <Offset>[
+            Offset(.10, .12),
+            Offset(.90, .12),
+            Offset(.90, .94),
+            Offset(.10, .94),
+          ]
+              .map(
+                (local) => geometry.sourceToViewport(
+                  baseCampObjectLocalToSource(object!, local),
                 ),
-              ),
-            )
-            .toList(growable: false),
-        true,
+              )
+              .toList(growable: false),
+          true,
+        );
+      // Plates take priority even when an old building contour or a moved
+      // image crosses another facility's label.
+      final otherPlates = Path();
+      for (final entry in configuration.labels.entries) {
+        if (entry.key != facility.id && entry.value.visible) {
+          otherPlates.addRect(baseCampFacilityLabelRect(entry.value, geometry));
+        }
+      }
+      path.addPath(
+        Path.combine(PathOperation.difference, building, otherPlates),
+        Offset.zero,
       );
     }
     return Positioned.fill(

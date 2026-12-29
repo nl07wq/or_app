@@ -1877,6 +1877,13 @@ void main() {
     );
     baseCampMapConfigurationController.resetForTesting(
       defaults.copyWith(
+        // A saved contour can still refer to the opposite historical slot.
+        // Input must follow visible objects and plates, not these contours.
+        facilityOutlines: <String, List<Offset>>{
+          ...defaults.facilityOutlines,
+          'food': defaults.facilityOutlines['command-center']!,
+          'command-center': defaults.facilityOutlines['food']!,
+        },
         objects: <String, BaseCampMapObject>{
           ...defaults.objects,
           'food': const BaseCampMapObject(
@@ -1923,15 +1930,29 @@ void main() {
       );
       final geometry = BaseCampMapGeometry.contain(mapRect.size);
       final label = baseCampMapConfigurationController.value.labels[id]!;
-      await tester.tapAt(
-        mapRect.topLeft + baseCampFacilityLabelRect(label, geometry).center,
-      );
-      await tester.pump();
-      expect(find.text(id == 'food' ? 'FOOD' : 'COMMAND CENTER'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('base-camp-confirm-yes')));
-      await tester.pump();
+      final plate = baseCampFacilityLabelRect(label, geometry);
+      for (final dx in <double>[.18, .82]) {
+        await tester.tapAt(
+          mapRect.topLeft +
+              Offset(plate.left + plate.width * dx, plate.center.dy),
+        );
+        await tester.pump();
+        expect(
+          find.text(id == 'food' ? 'FOOD' : 'COMMAND CENTER'),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const ValueKey('base-camp-confirm-yes')));
+        await tester.pump();
+      }
     }
-    expect(navigated, ['food', 'food', 'command-center', 'command-center']);
+    expect(navigated, [
+      'food',
+      'food',
+      'food',
+      'command-center',
+      'command-center',
+      'command-center',
+    ]);
   });
 
   testWidgets(
@@ -2430,14 +2451,8 @@ Future<void> _tapOpaqueFacility(WidgetTester tester, String facilityId) async {
         baseCampFacilities.any((f) => f.id == object.id) &&
         baseCampFacilityForObject(object, configuration).id == facilityId,
   );
-  final slot = baseCampFacilities.singleWhere((f) => f.id == object.id);
-  final source = baseCampFacilityOutlineForConfiguration(slot, configuration);
-  final center = source.reduce((a, b) => a + b) / source.length.toDouble();
   final point = geometry.sourceToViewport(
-    Offset(
-      center.dx * baseCampMapSourceSize.width,
-      center.dy * baseCampMapSourceSize.height,
-    ),
+    baseCampObjectLocalToSource(object, const Offset(.5, .55)),
   );
   await tester.tapAt(rect.topLeft + point);
   await tester.pump();
