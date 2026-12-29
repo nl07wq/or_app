@@ -29,9 +29,11 @@ import 'repository/food_recipe_repository.dart';
 import 'repository/food_meal_master_repository.dart';
 import 'services/food_input_capture_gateway.dart';
 import 'services/food_nutrition_recalculation.dart';
+import 'services/open_food_facts_lookup.dart';
 import 'services/japanese_nutrition_ocr_parser.dart';
 import 'services/japanese_package_ocr_parser.dart';
 import 'widgets/food_ocr_scanner.dart';
+import 'widgets/open_food_facts_candidate_page.dart';
 import 'widgets/food_pfc_balance_card.dart';
 import 'widgets/food_thumbnail.dart';
 import 'widgets/food_unified_pickers.dart';
@@ -1096,6 +1098,7 @@ class FoodCatalogEditorPage extends StatefulWidget {
     this.initialEntry,
     this.draft,
     this.captureGateway,
+    this.openFoodFactsLookup,
     this.supply = false,
   });
 
@@ -1103,6 +1106,7 @@ class FoodCatalogEditorPage extends StatefulWidget {
   final FoodCatalogEntry? initialEntry;
   final FoodCatalogDraft? draft;
   final FoodInputCaptureGateway? captureGateway;
+  final OpenFoodFactsLookup? openFoodFactsLookup;
   final bool supply;
 
   @override
@@ -1161,6 +1165,7 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
   FoodQuantityUnit _baseUnit = FoodQuantityUnit.gram;
   bool _saving = false;
   bool _capturing = false;
+  bool _searchingBarcode = false;
   double? _rawCalories;
   double? _rawProtein;
   double? _rawFat;
@@ -1377,6 +1382,76 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
       if (mounted) setState(() => _error = 'バーコードの読み取りに失敗しました');
     } finally {
       if (mounted) setState(() => _capturing = false);
+    }
+  }
+
+  Future<void> _searchBarcode() async {
+    if (_searchingBarcode || _saving || _capturing) return;
+    final code = _barcode.text.trim();
+    if (code.isEmpty) {
+      setState(() => _error = '検索するJANコードを入力してください');
+      return;
+    }
+    setState(() {
+      _searchingBarcode = true;
+      _error = null;
+    });
+    try {
+      final existing = findExactOpenFoodFactsCatalogMatch(
+        await widget.repository.list(),
+        code,
+      );
+      if (!mounted) return;
+      if (existing != null) {
+        await Navigator.push<void>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => FoodCatalogDetailPage(
+              entry: existing,
+              repository: widget.repository,
+              supply: widget.supply || isFoodSupply(context),
+            ),
+          ),
+        );
+        return;
+      }
+      final result = await (widget.openFoodFactsLookup ?? OpenFoodFactsLookup())
+          .lookup(code);
+      if (!mounted) return;
+      final candidate = result.candidate;
+      if (candidate == null) {
+        setState(() => _error = result.message ?? '商品情報を取得できませんでした。手入力できます。');
+        return;
+      }
+      final applied = await Navigator.push<OpenFoodFactsCandidate>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => OpenFoodFactsCandidatePage(
+            candidate: candidate,
+            supply: widget.supply || isFoodSupply(context),
+          ),
+        ),
+      );
+      if (applied == null || !mounted || applied.basis == null) return;
+      final package = parseOpenFoodFactsQuantityText(applied.quantityText);
+      setState(() {
+        _name.text = applied.name ?? '';
+        _brand.text = applied.brand ?? '';
+        _barcode.text = applied.code;
+        _category = FoodCatalogCategory.packagedFood;
+        _baseQuantity.text = _number(applied.basis!.value);
+        _baseUnit = applied.basis!.unit;
+        _packageQuantity.text = _number(package?.value);
+        _packageUnit = package?.unit;
+        _setNutrition(applied.nutrition);
+        _error = null;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = '商品検索に失敗しました。通信状態を確認して再試行してください。');
+      }
+    } finally {
+      if (mounted) setState(() => _searchingBarcode = false);
     }
   }
 
@@ -1929,7 +2004,26 @@ class _FoodCatalogEditorPageState extends State<FoodCatalogEditorPage> {
                                 onChanged: (_) => setState(() {}),
                               ),
                             ),
-                            FoodFormMetrics.horizontalGap,
+                            const SizedBox(width: 4),
+                            OutlinedButton.icon(
+                              key: const ValueKey('food-catalog-barcode-search'),
+                              onPressed: _capturing || _saving || _searchingBarcode
+                                  ? null
+                                  : _searchBarcode,
+                              icon: _searchingBarcode
+                                  ? const SizedBox.square(
+                                      dimension: 16,
+                                      child: CircularProgressIndicator(strokeWidth: 2),
+                                    )
+                                  : const Icon(Icons.search, size: 18),
+                              label: const Text('検索'),
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(62, 44),
+                                padding: const EdgeInsets.symmetric(horizontal: 5),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                            ).actionableFeedback(),
+                            const SizedBox(width: 4),
                             OutlinedButton.icon(
                               key: const ValueKey('food-catalog-barcode-scan'),
                               onPressed: _capturing || _saving

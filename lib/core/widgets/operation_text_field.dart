@@ -16,6 +16,7 @@ class OperationTextField extends StatelessWidget {
   final FocusNode? focusNode;
 
   final ValueChanged<String>? onChanged;
+  final Widget? suffixIcon;
 
   /// Applies the established translucent input surface without changing the
   /// input's focus, error, or keyboard contract.
@@ -31,6 +32,7 @@ class OperationTextField extends StatelessWidget {
     this.maxLines = 1,
     this.focusNode,
     this.onChanged,
+    this.suffixIcon,
     this.glass = false,
   });
 
@@ -68,6 +70,10 @@ class OperationTextField extends StatelessWidget {
           label: correctedLabel ? MixedScriptText(label!) : null,
           hintText: correctedHint ? null : hint,
           hint: correctedHint ? MixedScriptText(hint!) : null,
+          suffixIcon: suffixIcon,
+          suffixIconConstraints: suffixIcon == null
+              ? null
+              : const BoxConstraints.tightFor(width: 44, height: 56),
           filled: glass,
           fillColor: glass
               ? classicTerminal

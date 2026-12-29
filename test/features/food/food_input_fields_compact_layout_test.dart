@@ -49,13 +49,20 @@ void main() {
       final totalBounds = tester.getRect(
         find.byKey(const ValueKey('food-quantity-total')),
       );
-      expect(amountBounds.top, lessThan(quantityBounds.top));
+      expect(amountBounds.top, quantityBounds.top);
+      expect(amountBounds.right, lessThan(quantityBounds.left));
       expect(quantityBounds.bottom, lessThanOrEqualTo(totalBounds.top));
       expect(totalBounds.bottom, lessThanOrEqualTo(memoBounds.top));
       expect(stepperBounds.top, amountBounds.top);
       expect(stepperBounds.bottom, amountBounds.bottom);
       expect(stepperBounds.width, FoodNumericStepper.width);
       expect(memoBounds.width, greaterThan(amountBounds.width));
+      final quantityStepperBounds = tester.getRect(
+        find.byKey(const ValueKey('food-quantity-stepper-column')),
+      );
+      expect(quantityStepperBounds.right, lessThanOrEqualTo(quantityBounds.right));
+      expect(quantityStepperBounds.top, quantityBounds.top);
+      expect(quantityStepperBounds.bottom, quantityBounds.bottom);
       final incrementBounds = tester.getRect(
         find.byKey(const ValueKey('food-amount-increment')),
       );
@@ -274,6 +281,30 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('both inline steppers change their own value by one', (tester) async {
+    final controllers = _Controllers();
+    addTearDown(controllers.dispose);
+    await tester.pumpWidget(_subject(controllers, width: 320));
+    controllers.amount.text = '10';
+    controllers.quantity.text = '2';
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('food-amount-increment')));
+    await tester.pump();
+    expect(controllers.amount.text, '11');
+    expect(controllers.quantity.text, '2');
+    await tester.tap(find.byKey(const ValueKey('food-quantity-increment')));
+    await tester.pump();
+    expect(controllers.amount.text, '11');
+    expect(controllers.quantity.text, '3');
+    await tester.tap(find.byKey(const ValueKey('food-amount-decrement')));
+    await tester.tap(find.byKey(const ValueKey('food-quantity-decrement')));
+    await tester.pump();
+    expect(controllers.amount.text, '10');
+    expect(controllers.quantity.text, '2');
+    await tester.pumpWidget(_subject(controllers, width: 320));
+    expect(find.text('TOTAL  20g'), findsOneWidget);
+  });
+
   for (final width in [320.0, 390.0]) {
     for (final scale in [1.0, 1.5]) {
       testWidgets(
@@ -353,11 +384,12 @@ void main() {
       find.byKey(const ValueKey('food-quantity-total')),
     );
     final memo = tester.getRect(_field('MEMO'));
-    expect(amount.top, lessThan(quantity.top));
+    expect(amount.top, quantity.top);
+    expect(amount.right, lessThan(quantity.left));
     expect(quantity.bottom, lessThanOrEqualTo(total.top));
     expect(total.bottom, lessThanOrEqualTo(memo.top));
     expect(amount.width, greaterThan(200));
-    expect(quantity.width, greaterThan(amount.width));
+    expect(quantity.width, closeTo(amount.width, .01));
   });
 
   testWidgets(

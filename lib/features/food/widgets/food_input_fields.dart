@@ -409,16 +409,16 @@ class FoodInputFields extends StatelessWidget {
                 decimal: true,
               ),
               onChanged: onAmountChanged ?? onChanged,
-            );
-            final stepper = FoodNumericStepper(
-              key: const ValueKey('food-amount-stepper-column'),
-              fillParent: true,
-              incrementKey: const ValueKey('food-amount-increment'),
-              incrementTooltip: 'Increase amount',
-              onIncrement: () => _stepAmount(1),
-              decrementKey: const ValueKey('food-amount-decrement'),
-              decrementTooltip: 'Decrease amount',
-              onDecrement: _canDecrement ? () => _stepAmount(-1) : null,
+              suffixIcon: FoodNumericStepper(
+                key: const ValueKey('food-amount-stepper-column'),
+                fillParent: true,
+                incrementKey: const ValueKey('food-amount-increment'),
+                incrementTooltip: 'Increase amount',
+                onIncrement: () => _stepAmount(1),
+                decrementKey: const ValueKey('food-amount-decrement'),
+                decrementTooltip: 'Decrease amount',
+                onDecrement: _canDecrement ? () => _stepAmount(-1) : null,
+              ),
             );
             final memo = OperationTextField(
               controller: foodMemoController,
@@ -427,50 +427,13 @@ class FoodInputFields extends StatelessWidget {
               maxLines: 2,
               onChanged: onChanged,
             );
-            if (constraints.maxWidth < 300) {
-              return Column(
-                children: [
-                  SizedBox(
-                    height: 56,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(child: amount),
-                        stepper,
-                      ],
-                    ),
-                  ),
-                  if (!recipeSelected) ...[
-                    _compactGap,
-                    OperationTextField(
-                      key: const ValueKey('food-quantity-input'),
-                      controller: quantityController,
-                      label: 'QUANTITY',
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      onChanged: onChanged,
-                    ),
-                    _totalSummary(
-                      amountController.text,
-                      quantityController.text,
-                      baseUnit,
-                      usageUnit,
-                      packageUsageSelected,
-                      packageQuantityController.text,
-                      packageUnit,
-                    ),
-                  ],
-                  _compactGap,
-                  memo,
-                ],
-              );
-            }
             if (recipeSelected) {
+              if (constraints.maxWidth < 300) {
+                return Column(children: [amount, _compactGap, memo]);
+              }
               return Row(
                 children: [
                   Expanded(child: amount),
-                  stepper,
                   const SizedBox(width: AppSpacing.xs),
                   Expanded(child: memo),
                 ],
@@ -484,21 +447,28 @@ class FoodInputFields extends StatelessWidget {
                 decimal: true,
               ),
               onChanged: onChanged,
+              suffixIcon: FoodNumericStepper(
+                key: const ValueKey('food-quantity-stepper-column'),
+                fillParent: true,
+                incrementKey: const ValueKey('food-quantity-increment'),
+                incrementTooltip: 'Increase quantity',
+                onIncrement: () => _stepQuantity(1),
+                decrementKey: const ValueKey('food-quantity-decrement'),
+                decrementTooltip: 'Decrease quantity',
+                onDecrement: _canDecrementQuantity
+                    ? () => _stepQuantity(-1)
+                    : null,
+              ),
             );
             return Column(
               children: [
-                SizedBox(
-                  height: 56,
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(child: amount),
-                      stepper,
-                    ],
-                  ),
+                Row(
+                  children: [
+                    Expanded(child: amount),
+                    const SizedBox(width: AppSpacing.xs),
+                    Expanded(child: quantity),
+                  ],
                 ),
-                _compactGap,
-                quantity,
                 _totalSummary(
                   amountController.text,
                   quantityController.text,
@@ -616,6 +586,24 @@ class FoodInputFields extends StatelessWidget {
       selection: TextSelection.collapsed(offset: value.length),
     );
     (onAmountChanged ?? onChanged)(value);
+  }
+
+  bool get _canDecrementQuantity {
+    final value = double.tryParse(quantityController.text.trim());
+    return value != null && value.isFinite && value - 1 > 0;
+  }
+
+  void _stepQuantity(double delta) {
+    final current = double.tryParse(quantityController.text.trim());
+    if (current == null || !current.isFinite) return;
+    final next = current + delta;
+    if (next <= 0) return;
+    final value = _formatNumber(next);
+    quantityController.value = TextEditingValue(
+      text: value,
+      selection: TextSelection.collapsed(offset: value.length),
+    );
+    onChanged(value);
   }
 }
 

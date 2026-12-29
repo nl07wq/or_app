@@ -7,10 +7,48 @@ import 'package:or_app/features/food/models/food_quantity_models.dart';
 import 'package:or_app/features/food/models/nutrition_models.dart';
 import 'package:or_app/features/food/repository/food_catalog_repository.dart';
 import 'package:or_app/features/food/services/food_input_capture_gateway.dart';
+import 'package:or_app/features/food/services/open_food_facts_client.dart';
+import 'package:or_app/features/food/services/open_food_facts_lookup.dart';
 import 'package:or_app/features/food/widgets/food_supply_v13.dart';
 import 'package:or_app/features/themes/base_camp/base_camp_presentation.dart';
 
 void main() {
+  testWidgets('catalog barcode search reuses candidate review before applying', (
+    tester,
+  ) async {
+    final client = _BarcodeLookupClient();
+    final repository = _Repository();
+    await tester.pumpWidget(MaterialApp(
+      home: FoodCatalogEditorPage(
+        repository: repository,
+        openFoodFactsLookup: OpenFoodFactsLookup(client: client),
+      ),
+    ));
+    await tester.enterText(_field('NAME'), 'draft');
+    await tester.enterText(_field('BARCODE / JAN'), '4902888711114');
+    final search = find.byKey(const ValueKey('food-catalog-barcode-search'));
+    await tester.ensureVisible(search);
+    await tester.tap(search);
+    await tester.pumpAndSettle();
+    expect(find.text('ENERGY inゼリー エネルギーマスカット味'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('off-candidate-cancel')));
+    await tester.pumpAndSettle();
+    expect(_fieldText(tester, 'NAME'), 'draft');
+    expect(repository.entries, isEmpty);
+
+    await tester.ensureVisible(search);
+    await tester.tap(search);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('off-candidate-apply')));
+    await tester.tap(find.byKey(const ValueKey('off-candidate-apply')));
+    await tester.pumpAndSettle();
+    expect(_fieldText(tester, 'NAME'), 'ENERGY inゼリー エネルギーマスカット味');
+    expect(_fieldText(tester, 'NUTRITION BASIS'), '180');
+    expect(repository.entries, isEmpty);
+    expect(client.calls, 2);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('blocked catalog recalculation retains unavailable feedback', (
     tester,
   ) async {
@@ -597,4 +635,14 @@ class _Repository implements FoodCatalogRepository {
 
   @override
   Future<void> update(FoodCatalogEntry entry) async {}
+}
+
+class _BarcodeLookupClient implements OpenFoodFactsHttpClient {
+  int calls = 0;
+
+  @override
+  Future<String> getProduct(String code) async {
+    calls++;
+    return '''{"status":"success","result":{"id":"product_found"},"product":{"code":"4902888711114","product_name":"ENERGY inゼリー エネルギーマスカット味","brands":"Morinaga","quantity":"180 g","serving_size":"180 g","nutrition_data_per":"100g","nutriments":{"energy-kcal_100g":100,"proteins_100g":0,"fat_100g":0,"carbohydrates_100g":25,"energy-kcal_serving":180,"proteins_serving":0,"fat_serving":0,"carbohydrates_serving":45}}}''';
+  }
 }
