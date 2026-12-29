@@ -30,6 +30,8 @@ const _divider = Color(0xff357230);
 const _blue = Color(0xff539dff);
 const _red = Color(0xffff554d);
 const _amber = Color(0xffd4b65d);
+const _finalizeDividerThickness = 1.0;
+const _finalizeIndicatorThickness = _finalizeDividerThickness * 1.25;
 
 TextStyle _pixel(double size, [Color color = _green]) => TextStyle(
   fontFamily: CommandConsoleTypography.family,
@@ -396,7 +398,11 @@ class _DailyCommandConsoleState extends State<DailyCommandConsole>
                     ),
                   ],
                 ),
-                Divider(color: color, height: 16),
+                Divider(
+                  color: color,
+                  height: 16,
+                  thickness: _finalizeDividerThickness,
+                ),
                 if (finalized)
                   Text(model.operationDate, style: _prose(12, color))
                 else if (ready)
@@ -602,7 +608,7 @@ class _FinalizeDayButtonState extends State<_FinalizeDayButton>
                           }
                         : null,
                     style: ButtonStyle(
-                      minimumSize: const WidgetStatePropertyAll(Size(0, 44)),
+                      minimumSize: const WidgetStatePropertyAll(Size(0, 52)),
                       shape: const WidgetStatePropertyAll(
                         RoundedRectangleBorder(
                           borderRadius: BorderRadius.all(Radius.circular(3)),
@@ -621,16 +627,21 @@ class _FinalizeDayButtonState extends State<_FinalizeDayButton>
                         ),
                       ),
                     ),
-                    child: Text(
-                      widget.busy || _pressed
-                          ? 'DAILY CLOSE IN PROGRESS'
-                          : 'FINALIZE DAY',
-                      textAlign: TextAlign.center,
-                      style: _pixel(
-                        11,
-                        widget.ready && widget.onPressed != null
-                            ? _peak
-                            : const Color(0xff607957),
+                    child: Padding(
+                      // Leave a separate line of air below the centered title
+                      // before the indicator at the bottom of the button.
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        widget.busy || _pressed
+                            ? 'DAILY CLOSE IN PROGRESS'
+                            : 'FINALIZE DAY',
+                        textAlign: TextAlign.center,
+                        style: _pixel(
+                          11,
+                          widget.ready && widget.onPressed != null
+                              ? _peak
+                              : const Color(0xff607957),
+                        ),
                       ),
                     ),
                   ),
@@ -643,8 +654,8 @@ class _FinalizeDayButtonState extends State<_FinalizeDayButton>
                   Positioned(
                     left: 8,
                     right: 8,
-                    bottom: 6,
-                    height: 3,
+                    bottom: 8,
+                    height: _finalizeIndicatorThickness,
                     child: LayoutBuilder(
                       builder: (context, constraints) => IgnorePointer(
                         child: SizedBox.expand(
@@ -663,7 +674,7 @@ class _FinalizeDayButtonState extends State<_FinalizeDayButton>
                                   'daily-command-finalize-indicator',
                                 ),
                                 width: constraints.maxWidth * indicatorProgress,
-                                height: 3,
+                                height: _finalizeIndicatorThickness,
                               ),
                             ),
                           ),
@@ -699,8 +710,8 @@ class _FinalizeIndicatorPainter extends CustomPainter {
     final dim = Paint()..color = _peak.withValues(alpha: .22);
     final lit = Paint()..color = _peak;
     final halo = Paint()
-      ..color = _peak.withValues(alpha: .55)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2);
+      ..color = _peak.withValues(alpha: .35)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, .6);
 
     for (var i = 0; i < segments; i++) {
       final left = i * (segmentWidth + gap);

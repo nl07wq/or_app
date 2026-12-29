@@ -58,6 +58,11 @@ void main() {
     final trackRect = tester.getRect(
       find.byKey(const ValueKey('daily-command-finalize-indicator-track')),
     );
+    final titleRect = tester.getRect(find.text('FINALIZE DAY'));
+    expect(buttonRect.height, greaterThanOrEqualTo(52));
+    expect(trackRect.height, closeTo(1.25, .01));
+    expect(titleRect.center.dy, lessThan(buttonRect.center.dy));
+    expect(trackRect.top - titleRect.bottom, greaterThan(8));
     expect(trackRect.top, greaterThan(buttonRect.center.dy));
     expect(trackRect.right, closeTo(buttonRect.right - 8, 2));
     await tester.pump(const Duration(milliseconds: 750));
