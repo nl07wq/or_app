@@ -539,31 +539,54 @@ bool baseCampFacilityOutlineContains(
   Offset normalizedPosition,
 ) => (Path()..addPolygon(normalizedOutline, true)).contains(normalizedPosition);
 
-/// The bundled FOOD and COMMAND CENTER filenames contain each other's
-/// buildings. Resolve taps and selection from the visible artwork so restored
-/// maps with either slot arrangement route to the building the user touched.
-/// Imported artwork still uses its configured facility slot.
-BaseCampFacility baseCampFacilityForObject(BaseCampMapObject object) {
-  final id = switch (object.assetId) {
-    'command-center' => 'food',
-    'food' => 'command-center',
-    _ => object.id,
-  };
-  return baseCampFacilities.firstWhere((facility) => facility.id == id);
+/// Map the two historically reversed slots by their plate connectors. Asset
+/// names cannot establish identity because bundled image names are reversed.
+String _facilitySlotForSelection(
+  String facilityId,
+  BaseCampMapConfiguration configuration,
+) {
+  if (facilityId != 'food' && facilityId != 'command-center') {
+    return facilityId;
+  }
+  final food = configuration.objects['food'];
+  final command = configuration.objects['command-center'];
+  final foodPlate = configuration.labels['food'];
+  final commandPlate = configuration.labels['command-center'];
+  if (food == null ||
+      command == null ||
+      foodPlate == null ||
+      commandPlate == null) {
+    return facilityId;
+  }
+  double squared(Offset a, Offset b) => (a - b).distanceSquared;
+  final direct = squared(food.position, foodPlate.connectorEnd) +
+      squared(command.position, commandPlate.connectorEnd);
+  final reversed = squared(command.position, foodPlate.connectorEnd) +
+      squared(food.position, commandPlate.connectorEnd);
+  if (reversed >= direct) return facilityId;
+  return facilityId == 'food' ? 'command-center' : 'food';
+}
+
+BaseCampFacility baseCampFacilityForObject(
+  BaseCampMapObject object, [
+  BaseCampMapConfiguration? configuration,
+]) {
+  final resolved = configuration == null
+      ? object.id
+      : _facilitySlotForSelection('food', configuration) == object.id
+      ? 'food'
+      : _facilitySlotForSelection('command-center', configuration) == object.id
+      ? 'command-center'
+      : object.id;
+  return baseCampFacilities.firstWhere((facility) => facility.id == resolved);
 }
 
 String? baseCampFacilityObjectIdForSelection(
   String facilityId,
   BaseCampMapConfiguration configuration,
 ) {
-  for (final object in configuration.objects.values) {
-    if (object.visible &&
-        baseCampFacilities.any((facility) => facility.id == object.id) &&
-        baseCampFacilityForObject(object).id == facilityId) {
-      return object.id;
-    }
-  }
-  return null;
+  final id = _facilitySlotForSelection(facilityId, configuration);
+  return configuration.objects[id]?.visible == true ? id : null;
 }
 
 class BaseCampMap extends StatefulWidget {
@@ -1688,39 +1711,23 @@ class _BaseCampMapState extends State<BaseCampMap>
                           fit: StackFit.expand,
                           children: [
                             for (final facility in baseCampFacilities)
-                              if (configuration.objects[facility.id]
-                                  case final object? when object.visible)
-                                _BaseCampAlphaFacilityTarget(
-                                  facility: baseCampFacilityForObject(object),
-                                  object: object,
+                              if (configuration.objects[facility.id]?.visible ==
+                                      true ||
+                                  configuration.labels[facility.id]?.visible ==
+                                      true)
+                                _BaseCampFacilityTarget(
+                                  facility: facility,
+                                  object: configuration.objects[
+                                      _facilitySlotForSelection(
+                                        facility.id,
+                                        configuration,
+                                      )],
+                                  label: configuration.labels[facility.id],
                                   geometry: geometry,
                                   configuration: configuration,
-                                  assetResolver: _assetResolver,
-                                  enabled: _facilityLayerRevealed,
-                                  onPressed: () => _openFacility(
-                                    baseCampFacilityForObject(object),
-                                  ),
+                                  buildingEnabled: _facilityLayerRevealed,
+                                  onPressed: () => _openFacility(facility),
                                 ),
-                            for (final facility in baseCampFacilities)
-                              if (configuration.labels[facility.id]
-                                  case final label? when label.visible)
-                                for (final rect in baseCampLabelTapRects(
-                                  label,
-                                  geometry,
-                                  configuration.objects.values
-                                      .map(
-                                        (object) => baseCampObjectViewportRect(
-                                          object,
-                                          geometry,
-                                        ),
-                                      )
-                                      .toList(growable: false),
-                                ))
-                                  _BaseCampFacilityLabelTarget(
-                                    facility: facility,
-                                    rect: rect,
-                                    onPressed: () => _openFacility(facility),
-                                  ),
                           ],
                         ),
                       );
@@ -2287,47 +2294,14 @@ Rect baseCampFacilityLabelRect(
   return Rect.fromCenter(center: point, width: width, height: height);
 }
 
-/// Returns bounded, plate-only input rectangles. Facility object layout boxes
-/// are subtracted first so transparent facility margins remain transparent to
-/// interaction and alpha hit testing stays the source of truth.
+/// Returns the visible plate rectangle in the same map coordinates as the
+/// building contour. Both are merged into one target per facility.
 List<Rect> baseCampLabelTapRects(
   BaseCampFacilityLabel label,
   BaseCampMapGeometry geometry,
   List<Rect> objectRects,
 ) {
-  // Facility alpha targets are painted above this bounded target and win any
-  // overlap. Keeping this list API allows a future rotated-object clip while
-  // retaining the shared plate geometry today.
   return <Rect>[baseCampFacilityLabelRect(label, geometry)];
-}
-
-class _BaseCampFacilityLabelTarget extends StatelessWidget {
-  const _BaseCampFacilityLabelTarget({
-    required this.facility,
-    required this.rect,
-    required this.onPressed,
-  });
-  final BaseCampFacility facility;
-  final Rect rect;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) => Positioned(
-    left: rect.left,
-    top: rect.top,
-    width: rect.width,
-    height: rect.height,
-    child: Semantics(
-      button: true,
-      label: '${facility.label} label',
-      child: GestureDetector(
-        key: ValueKey('base-camp-label-target-${facility.id}'),
-        behavior: HitTestBehavior.opaque,
-        onTap: onPressed,
-        child: const SizedBox.expand(),
-      ),
-    ),
-  );
 }
 
 class _BaseCampFacilityLabelPainter extends CustomPainter {
@@ -2647,34 +2621,38 @@ class _FacilityGroundLight extends CustomPainter {
   bool shouldRepaint(_FacilityGroundLight old) => old.opacity != opacity;
 }
 
-/// A transparent, alpha-aware hit surface over the facility art.  It shares
-/// the exact source transform, anchor, scale and rotation used by the image,
-/// but never paints a rectangular affordance of its own.
-class _BaseCampAlphaFacilityTarget extends StatelessWidget {
-  const _BaseCampAlphaFacilityTarget({
+/// One input surface per facility combines its plate and building contour.
+/// Both portions resolve to the same slot identity and confirmation action.
+class _BaseCampFacilityTarget extends StatelessWidget {
+  const _BaseCampFacilityTarget({
     required this.facility,
     required this.object,
+    required this.label,
     required this.geometry,
     required this.configuration,
-    required this.assetResolver,
-    required this.enabled,
+    required this.buildingEnabled,
     required this.onPressed,
   });
 
   final BaseCampFacility facility;
-  final BaseCampMapObject object;
+  final BaseCampMapObject? object;
+  final BaseCampFacilityLabel? label;
   final BaseCampMapGeometry geometry;
   final BaseCampMapConfiguration configuration;
-  final BaseCampMapAssetResolver assetResolver;
-  final bool enabled;
+  final bool buildingEnabled;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
-    final path = Path()
-      ..addPolygon(
+    final path = Path();
+    final plate = label;
+    if (plate != null && plate.visible) {
+      path.addRect(baseCampFacilityLabelRect(plate, geometry));
+    }
+    if (buildingEnabled && object?.visible == true) {
+      path.addPolygon(
         baseCampFacilityOutlineForConfiguration(
-              baseCampFacilities.firstWhere((slot) => slot.id == object.id),
+              baseCampFacilities.singleWhere((slot) => slot.id == object!.id),
               configuration,
             )
             .map(
@@ -2688,17 +2666,19 @@ class _BaseCampAlphaFacilityTarget extends StatelessWidget {
             .toList(growable: false),
         true,
       );
+    }
     return Positioned.fill(
-      key: ValueKey('base-camp-facility-${facility.id}'),
+      key: ValueKey('base-camp-facility-target-${facility.id}'),
       child: _FacilityPathHitRegion(
         path: path,
-        enabled: enabled,
+        enabled: plate?.visible == true ||
+                (buildingEnabled && object?.visible == true),
         child: Semantics(
           button: true,
-          label: '${facility.label} facility',
+          label: facility.label,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: enabled ? onPressed : null,
+            onTap: onPressed,
             child: const SizedBox.expand(),
           ),
         ),

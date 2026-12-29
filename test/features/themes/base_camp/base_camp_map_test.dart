@@ -1214,10 +1214,18 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     for (final facility in baseCampFacilities) {
       final target = find
-          .byKey(ValueKey('base-camp-label-target-${facility.id}'))
+          .byKey(ValueKey('base-camp-facility-target-${facility.id}'))
           .first;
       expect(target, findsOneWidget);
-      await tester.tap(target);
+      final mapRect = tester.getRect(
+        find.byKey(const ValueKey('base-camp-map')),
+      );
+      final geometry = BaseCampMapGeometry.contain(mapRect.size);
+      final plate = baseCampFacilityLabelRect(
+        baseCampMapConfigurationController.value.labels[facility.id]!,
+        geometry,
+      );
+      await tester.tapAt(mapRect.topLeft + plate.center);
       await tester.pump();
       expect(find.text('BASE CAMP / FACILITY SELECT'), findsOneWidget);
       expect(find.text(facility.label), findsOneWidget);
@@ -1251,7 +1259,7 @@ void main() {
       ),
     );
 
-    final status = find.byKey(const ValueKey('base-camp-facility-status'));
+    final status = find.byKey(const ValueKey('base-camp-facility-target-status'));
     final gesture = await tester.startGesture(tester.getCenter(status));
     await gesture.moveBy(const Offset(56, 8));
     await gesture.up();
@@ -1269,7 +1277,7 @@ void main() {
       ),
     );
     await _pumpUntilFacilityLayer(tester);
-    final status = find.byKey(const ValueKey('base-camp-facility-status'));
+    final status = find.byKey(const ValueKey('base-camp-facility-target-status'));
     final rect = tester.getRect(status);
     await tester.tapAt(rect.topLeft + const Offset(2, 2));
     await tester.pump();
@@ -1842,11 +1850,11 @@ void main() {
     );
     expect(priorSlots.objects['food']!.assetId, 'food');
     expect(
-      baseCampFacilityForObject(priorSlots.objects['food']!).id,
+      baseCampFacilityForObject(priorSlots.objects['food']!, priorSlots).id,
       'command-center',
     );
     expect(
-      baseCampFacilityForObject(priorSlots.objects['command-center']!).id,
+      baseCampFacilityForObject(priorSlots.objects['command-center']!, priorSlots).id,
       'food',
     );
     expect(
@@ -1899,6 +1907,10 @@ void main() {
     );
     await _pumpUntilFacilityLayer(tester);
     for (final id in ['food', 'command-center']) {
+      expect(
+        find.byKey(ValueKey('base-camp-facility-target-$id')),
+        findsOneWidget,
+      );
       await _tapOpaqueFacility(tester, id);
       expect(
         find.text(id == 'food' ? 'FOOD' : 'COMMAND CENTER'),
@@ -1906,8 +1918,20 @@ void main() {
       );
       await tester.tap(find.byKey(const ValueKey('base-camp-confirm-yes')));
       await tester.pump();
+      final mapRect = tester.getRect(
+        find.byKey(const ValueKey('base-camp-map')),
+      );
+      final geometry = BaseCampMapGeometry.contain(mapRect.size);
+      final label = baseCampMapConfigurationController.value.labels[id]!;
+      await tester.tapAt(
+        mapRect.topLeft + baseCampFacilityLabelRect(label, geometry).center,
+      );
+      await tester.pump();
+      expect(find.text(id == 'food' ? 'FOOD' : 'COMMAND CENTER'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('base-camp-confirm-yes')));
+      await tester.pump();
     }
-    expect(navigated, ['food', 'command-center']);
+    expect(navigated, ['food', 'food', 'command-center', 'command-center']);
   });
 
   testWidgets(
@@ -2395,7 +2419,7 @@ void main() {
 void _ignoreFacility(BaseCampFacility _) {}
 
 Future<void> _tapOpaqueFacility(WidgetTester tester, String facilityId) async {
-  final finder = find.byKey(ValueKey('base-camp-facility-$facilityId'));
+  final finder = find.byKey(ValueKey('base-camp-facility-target-$facilityId'));
   final rect = tester.getRect(finder);
   final facility = baseCampFacilities.singleWhere((f) => f.id == facilityId);
   final geometry = BaseCampMapGeometry.contain(rect.size);
@@ -2404,7 +2428,7 @@ Future<void> _tapOpaqueFacility(WidgetTester tester, String facilityId) async {
     (object) =>
         object.visible &&
         baseCampFacilities.any((f) => f.id == object.id) &&
-        baseCampFacilityForObject(object).id == facilityId,
+        baseCampFacilityForObject(object, configuration).id == facilityId,
   );
   final slot = baseCampFacilities.singleWhere((f) => f.id == object.id);
   final source = baseCampFacilityOutlineForConfiguration(slot, configuration);
