@@ -539,11 +539,18 @@ bool baseCampFacilityOutlineContains(
   Offset normalizedPosition,
 ) => (Path()..addPolygon(normalizedOutline, true)).contains(normalizedPosition);
 
-/// Facility identity belongs to the calibrated object slot. Image asset IDs
-/// are retained separately because historical map configurations can pair a
-/// slot with an asset whose filename uses the other facility's legacy name.
-BaseCampFacility baseCampFacilityForObject(BaseCampMapObject object) =>
-    baseCampFacilities.firstWhere((facility) => facility.id == object.id);
+/// The bundled FOOD and COMMAND CENTER filenames contain each other's
+/// buildings. Resolve taps and selection from the visible artwork so restored
+/// maps with either slot arrangement route to the building the user touched.
+/// Imported artwork still uses its configured facility slot.
+BaseCampFacility baseCampFacilityForObject(BaseCampMapObject object) {
+  final id = switch (object.assetId) {
+    'command-center' => 'food',
+    'food' => 'command-center',
+    _ => object.id,
+  };
+  return baseCampFacilities.firstWhere((facility) => facility.id == id);
+}
 
 String? baseCampFacilityObjectIdForSelection(
   String facilityId,

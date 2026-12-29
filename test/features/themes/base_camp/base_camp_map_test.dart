@@ -1789,7 +1789,7 @@ void main() {
     },
   );
 
-  test('building selection follows facility slot, not legacy image ID', () {
+  test('building selection follows visible artwork across saved slot layouts', () {
     final configuration = BaseCampMapConfiguration.defaults();
     for (final (slot, facility) in [
       ('food', 'food'),
@@ -1822,6 +1822,92 @@ void main() {
         facility.id,
       );
     }
+
+    // Some saved maps retain the pre-migration object identities. The actual
+    // bundled images are named oppositely to the buildings they depict.
+    final priorSlots = configuration.copyWith(
+      objects: <String, BaseCampMapObject>{
+        ...configuration.objects,
+        'food': const BaseCampMapObject(
+          id: 'food',
+          assetId: 'food',
+          position: Offset(938, 640),
+        ),
+        'command-center': const BaseCampMapObject(
+          id: 'command-center',
+          assetId: 'command-center',
+          position: Offset(674, 280),
+        ),
+      },
+    );
+    expect(priorSlots.objects['food']!.assetId, 'food');
+    expect(
+      baseCampFacilityForObject(priorSlots.objects['food']!).id,
+      'command-center',
+    );
+    expect(
+      baseCampFacilityForObject(priorSlots.objects['command-center']!).id,
+      'food',
+    );
+    expect(
+      baseCampFacilityObjectIdForSelection('food', priorSlots),
+      'command-center',
+    );
+    expect(
+      baseCampFacilityObjectIdForSelection('command-center', priorSlots),
+      'food',
+    );
+  });
+
+  testWidgets('saved reversed slots select and navigate by visible building', (
+    tester,
+  ) async {
+    final defaults = BaseCampMapConfiguration.defaults();
+    final previous = baseCampMapConfigurationController.value;
+    addTearDown(
+      () => baseCampMapConfigurationController.resetForTesting(previous),
+    );
+    baseCampMapConfigurationController.resetForTesting(
+      defaults.copyWith(
+        objects: <String, BaseCampMapObject>{
+          ...defaults.objects,
+          'food': const BaseCampMapObject(
+            id: 'food',
+            assetId: 'food',
+            position: Offset(938, 640),
+          ),
+          'command-center': const BaseCampMapObject(
+            id: 'command-center',
+            assetId: 'command-center',
+            position: Offset(674, 280),
+          ),
+        },
+      ),
+    );
+    final navigated = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 390,
+            child: BaseCampMap(
+              onFacilityPressed: (facility) => navigated.add(facility.id),
+            ),
+          ),
+        ),
+      ),
+    );
+    await _pumpUntilFacilityLayer(tester);
+    for (final id in ['food', 'command-center']) {
+      await _tapOpaqueFacility(tester, id);
+      expect(
+        find.text(id == 'food' ? 'FOOD' : 'COMMAND CENTER'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('base-camp-confirm-yes')));
+      await tester.pump();
+    }
+    expect(navigated, ['food', 'command-center']);
   });
 
   testWidgets(
