@@ -1,0 +1,22 @@
+name: Validate Meal package save
+
+on:
+  push:
+    branches:
+      - validation/meal-package-save-jan1
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - run: flutter test test/features/food/food_meal_master_test.dart --plain-name 'Meal with a packaged piece food saves its expanded items'
+      - run: flutter analyze lib/features/food/widgets/food_input_form.dart test/features/food/food_meal_master_test.dart
+      - run: flutter build web --release --base-href /or_app/ --pwa-strategy=none
