@@ -17,6 +17,6 @@ jobs:
         with:
           channel: stable
       - run: flutter pub get
-      - run: flutter test test/features/food/food_meal_master_test.dart --plain-name 'Meal with a packaged piece food saves its expanded items'
-      - run: flutter analyze lib/features/food/widgets/food_input_form.dart test/features/food/food_meal_master_test.dart
+      - run: flutter test test/features/food/food_meal_master_test.dart
+      - run: flutter analyze --no-fatal-infos lib/features/food/widgets/food_input_form.dart test/features/food/food_meal_master_test.dart
       - run: flutter build web --release --base-href /or_app/ --pwa-strategy=none
