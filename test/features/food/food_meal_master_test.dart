@@ -4,6 +4,7 @@ import 'package:or_app/core/models/meal_data.dart';
 import 'package:or_app/core/widgets/presentation_capabilities.dart';
 import 'package:or_app/data/indexed_db/indexed_db_store_names.dart';
 import 'package:or_app/features/food/models/food_catalog_models.dart';
+import 'package:or_app/features/food/models/daily_meal_v2_models.dart';
 import 'package:or_app/features/food/models/food_meal_master_models.dart';
 import 'package:or_app/features/food/models/food_provenance_models.dart';
 import 'package:or_app/features/food/models/food_quantity_models.dart';
@@ -258,6 +259,89 @@ void main() {
     );
     expect(find.text('ゆで卵'), findsOneWidget);
     expect(find.text('朝食レシピ'), findsOneWidget);
+  });
+
+  testWidgets('Meal with a packaged piece food saves its expanded items', (
+    tester,
+  ) async {
+    final database = FakeIndexedDbDatabase();
+    final egg = FoodCatalogEntry.fromJson({
+      ..._food(timestamp).toJson(),
+      'packageQuantity': 10,
+      'packageUnit': 'piece',
+    });
+    database.seed(
+      IndexedDbStoreNames.foodCatalogRecords,
+      _foodId,
+      egg.toJson(),
+    );
+    database.seed(
+      IndexedDbStoreNames.foodRecipeRecords,
+      _recipeId,
+      _recipe(timestamp).toJson(),
+    );
+    database.seed(
+      IndexedDbStoreNames.foodMealMasterRecords,
+      _mealId,
+      _meal(timestamp).toJson(),
+    );
+    AppRepositoryRegistry.install(AppRepositoryContainer.indexedDb(database));
+    tester.view.physicalSize = const Size(390, 1350);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    DailyMealV2? saved;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: FoodInputForm(
+              onSave: (_) async => false,
+              onSaveWithSources: (meal, sources) async {
+                final formal = FoodCatalogMealMapper.map(
+                  meal: meal,
+                  catalogSources: sources.catalogSources,
+                  recipeSources: sources.recipeSources,
+                  recipeInstanceSnapshots: sources.recipeInstanceSnapshots,
+                  quantityUnits: sources.quantityUnits,
+                  usageSetAmounts: sources.usageSetAmounts,
+                  usageSetQuantities: sources.usageSetQuantities,
+                  usageSetUnits: sources.usageSetUnits,
+                  usageSetUsesPackage: sources.usageSetUsesPackage,
+                  packageBaseQuantities: sources.packageBaseQuantities,
+                  quantitySemantics: sources.quantitySemantics,
+                  localDate: meal.date,
+                  timestamp: timestamp,
+                  idGenerator: FoodMealIdGenerator(),
+                );
+                await AppRepositoryRegistry.container.dailyMealsV2.create(
+                  formal,
+                );
+                saved = await AppRepositoryRegistry.container.dailyMealsV2
+                    .readById(formal.mealId);
+                return true;
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('food-entry-tab-databaseMeal')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('food-entry-inline-meal-$_mealId')),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('SAVE MEAL'));
+    await tester.tap(find.text('SAVE MEAL'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(saved?.items.map((item) => item.nameSnapshot), [
+      'ゆで卵',
+      '朝食レシピ',
+    ]);
+    expect(saved!.items.first.quantity.value, 2);
+    expect(saved!.items.first.packageBaseQuantitySnapshot, isNull);
   });
 
   testWidgets('manage a meal through the database and preserve its identity', (
