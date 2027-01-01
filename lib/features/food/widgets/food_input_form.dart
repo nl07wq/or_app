@@ -1780,10 +1780,7 @@ class _FoodInputFormState extends State<FoodInputForm> {
     );
     _packageBaseQuantities.addAll(
       packageBaseQuantities ??
-          foodSources.map(
-            (entry) =>
-                entry == null ? null : _catalogPackageQuantityInBase(entry),
-          ),
+          List<FoodQuantityDefinition?>.filled(newItems.length, null),
     );
     _quantitySemantics.addAll(
       quantitySemantics ??
